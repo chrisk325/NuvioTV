@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.screens.player.audiosync.AudioSyncTaps
 import android.content.Context
 import com.nuvio.tv.ui.reshaped.livetv.followLiveTvStart
 import com.nuvio.tv.ui.reshaped.livetv.reportLiveTvStart
@@ -2614,7 +2615,7 @@ private class SubtitleOffsetRenderersFactory(
         )
         playbackSpeedAwareAudioSink.setInitialPlaybackSpeed(playbackSpeedProvider())
         onPlaybackSpeedAwareAudioSinkCreated(playbackSpeedAwareAudioSink)
-        return playbackSpeedAwareAudioSink
+        return AudioSyncTaps.wrapAudioSink(playbackSpeedAwareAudioSink) // Audio sync hook
     }
 
     override fun buildAudioRenderers(
