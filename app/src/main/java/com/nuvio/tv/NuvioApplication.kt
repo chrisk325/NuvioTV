@@ -101,6 +101,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         CacheSettingsRepository.initialize(this)
         super.onCreate()
         com.nuvio.tv.ui.screens.player.seekpreview.SeekPreviewAndroid.initialize(this)
+        registerActivityLifecycleCallbacks(com.nuvio.tv.core.usenet.UsenetAppLifecycle())
         SentryInitializer.start(this, sentrySettingsDataStore)
         PluginRuntimeHooks.onApplicationCreate(this)
         androidTvChannelSyncService.start()
