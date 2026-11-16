@@ -187,6 +187,13 @@ jobs:
           ndk_version="$(sed -n -E 's/^[[:space:]]*ndkVersion[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts)"
           echo "y" | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${ndk_version}" > /dev/null
 
+      - name: Verify Usenet Android sidecars
+        if: inputs.mode != 'dry-run'
+        run: |
+          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+
       - name: Test updater and build full release APKs
         if: inputs.mode != 'dry-run'
         run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' :app:assembleFullRelease --stacktrace
