@@ -92,6 +92,8 @@ import org.checkerframework.checker.nullness.qual.RequiresNonNull;
   private boolean binaryContentStarted;
   // Bytes of the current block peeked by findBlockDamage.
   private int blockBytesPeeked;
+  private int elementIdLength;
+  private int elementContentSizeLength;
 
   public DefaultEbmlReader() {
     scratch = new byte[8];
@@ -142,6 +144,8 @@ import org.checkerframework.checker.nullness.qual.RequiresNonNull;
         }
         if (result == C.RESULT_MAX_LENGTH_EXCEEDED) {
           result = maybeResyncToNextLevel1Element(input);
+        } else {
+          elementIdLength = varintReader.getLastLength();
         }
         if (result == C.RESULT_END_OF_INPUT) {
           return false;
@@ -162,6 +166,7 @@ import org.checkerframework.checker.nullness.qual.RequiresNonNull;
           continue;
         }
         elementContentSize = size;
+        elementContentSizeLength = varintReader.getLastLength();
         elementState = ELEMENT_STATE_READ_CONTENT;
         binaryContentStarted = false;
       }
@@ -170,6 +175,12 @@ import org.checkerframework.checker.nullness.qual.RequiresNonNull;
       switch (type) {
         case EbmlProcessor.ELEMENT_TYPE_MASTER:
           long elementContentPosition = input.getPosition();
+          long elementPosition = elementContentPosition - elementIdLength - elementContentSizeLength;
+          if (processor.readWholeMasterElement(
+              elementId, elementPosition, elementContentPosition, elementContentSize, input)) {
+            elementState = ELEMENT_STATE_READ_ID;
+            return true;
+          }
           long elementEndPosition = elementContentPosition + elementContentSize;
           masterElementsStack.push(new MasterElement(elementId, elementEndPosition));
           processor.startMasterElement(elementId, elementContentPosition, elementContentSize);
@@ -419,6 +430,7 @@ import org.checkerframework.checker.nullness.qual.RequiresNonNull;
         int potentialId = (int) VarintReader.assembleVarint(scratch, varintLength, false);
         if (processor.isLevel1Element(potentialId)) {
           input.skipFully(varintLength);
+          elementIdLength = varintLength;
           return potentialId;
         }
       }
