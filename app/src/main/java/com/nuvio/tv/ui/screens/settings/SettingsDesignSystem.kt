@@ -1193,6 +1193,7 @@ internal fun SettingsDialogActionButton(
 ) {
     Button(
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
         modifier = modifier,
         colors = ButtonDefaults.colors(
