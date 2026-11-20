@@ -1146,6 +1146,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             .also { dolbyVisionActiveAreaProbe = it }
                     ).let { autoSyncExtractorsFactory(it, url, headers) } // AutoSync hook
             }
+            configureBdavAutoSync() // AutoSync hook for Blu-ray clips
 
             setLoadingStatus(
                 phase = "building_player",
