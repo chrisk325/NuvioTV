@@ -146,6 +146,29 @@ places:
 matches the AAR's but `AtlasLibassThread`, whose `bipush -4` the priority patch makes 5; the changed
 classes differ from it only in the code above.
 
+## Overlay on low-end boxes (`AtlasGlThread`, `AssAtlasPipeline`)
+
+Two more changes to `AssSubtitleAtlasPipeline.kt`. Neither changes a pixel that shows:
+
+- **No swap for content already on screen.** libass renders every video frame, and when it
+  reports no change, or nothing shows again, the libass thread hands the GL thread the same slot
+  with the same `contentSeq`. The GL thread still cleared the window, drew every quad, waited for
+  the frame's vsync and swapped an identical full-screen RGBA buffer, at the video's frame rate,
+  for the whole time a line stayed up and between lines. Now it returns at once when the payload
+  and its `contentSeq` are the ones it swapped last: SurfaceFlinger keeps showing that buffer.
+  Each write into a slot's buffers takes a new `contentSeq`, so the same pair is the same pixels.
+  A new surface size (whose cleared buffer replaces what showed) or a failed swap makes the next
+  payload draw again, and with a `preSwapProbe` set every pinned swap still happens. On a static
+  line this takes the GPU, the compositor and the GL thread's vsync waits from 24-60 swaps a
+  second to none.
+- **Smaller atlas pages on low-RAM devices.** A page texture is allocated whole on the GPU, which
+  on these boxes is system memory. With `isLowRamDevice`, a 1080p surface's pages are 2048×4096
+  (8 MB, the fallback size) instead of 2048×8192. A denser frame spills into further pages
+  exactly as before, so nothing is dropped. Pages never have fewer than 4096 rows.
+
+`build.sh` now also swaps in `AtlasGlThread`. Compiled from the unchanged file it matches the
+AAR's but for one local variable slot, and it keeps `THREAD_PRIORITY_DISPLAY` (it only draws).
+
 ## `AssCpuBlendSurfaceView` (Overlay (CPU Blend))
 
 Same public API and the same `AssRender.nativeCpuBlend*` natives. The patched class fixes four things:

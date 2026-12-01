@@ -68,6 +68,7 @@ for class in \
     com/nuvio/tv/libass/media/widget/AssAtlasPipeline.class \
     'com/nuvio/tv/libass/media/widget/AssAtlasPipeline$Companion.class' \
     com/nuvio/tv/libass/media/widget/AtlasLibassThread.class \
+    com/nuvio/tv/libass/media/widget/AtlasGlThread.class \
     com/nuvio/tv/libass/media/widget/AtlasPayload.class; do
     mkdir -p "$work/classes/$(dirname "$class")"
     cp "$work/kotlin/$class" "$work/classes/$class"
