@@ -58,6 +58,9 @@ typedef struct {
 
 #define QUEUE_SIZE 128
 
+// How long moments before the one showing are kept for a fallback, in milliseconds.
+#define FALLBACK_KEEP_MS 500
+
 typedef struct {
     // The rendering thread's.
     Picture *last;              // what it rendered last, which an unchanged moment shares
@@ -326,10 +329,31 @@ JNIEXPORT void JNICALL METHOD(dropFrom)(JNIEnv *env, jclass clazz, jlong handle,
     pthread_mutex_unlock(&surface->lock);
 }
 
-// The showing thread's: takes the queued moment for `timeMs` to show, dropping those before it. -1 when
-// it isn't queued, 1 when it differs from what shows, 0 when it doesn't. With `waitMs`, waits that long
-// for it to be queued.
-JNIEXPORT jint JNICALL METHOD(take)(JNIEnv *env, jclass clazz, jlong handle, jlong timeMs, jint waitMs) {
+// Under the lock: pops the oldest queued moment, handing its reference to the caller.
+static Picture *pop_first(Surface *surface) {
+    Picture *picture = surface->queue[surface->first].picture;
+    surface->first = (surface->first + 1) % QUEUE_SIZE;
+    surface->count--;
+    return picture;
+}
+
+// Under the lock: shows `picture`, whose reference it takes. 1 when it differs from what showed.
+static int show_picture(Surface *surface, Picture *picture) {
+    int changed = picture != surface->shown;
+    release_picture(surface, surface->shown);
+    surface->shown = picture;
+    return changed;
+}
+
+// The showing thread's: takes the queued moment for `timeMs` to show, dropping those before it. With
+// `waitMs`, waits that long for it to be queued. When it still isn't and `fallbackMs` is above 0, the
+// newest moment queued before it, no older than that, shows instead: a moment late beats one frozen
+// while libass catches up. 2 when that fallback was taken and differs from what showed, 3 when it
+// doesn't, 1 when the moment taken differs from what
+// shows, 0 when it doesn't, -1 when nothing was taken. Moments before `timeMs` are kept for a fallback
+// until something is taken, as long as they're recent.
+JNIEXPORT jint JNICALL METHOD(take)(
+        JNIEnv *env, jclass clazz, jlong handle, jlong timeMs, jint waitMs, jint fallbackMs) {
     Surface *surface = (Surface *) handle;
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
@@ -338,23 +362,38 @@ JNIEXPORT jint JNICALL METHOD(take)(JNIEnv *env, jclass clazz, jlong handle, jlo
     until.tv_nsec %= 1000000000;
     pthread_mutex_lock(&surface->lock);
     int taken = -1;
+    int last = 0;
     for (;;) {
-        while (surface->count && surface->queue[surface->first].time_ms < timeMs) {
-            release_picture(surface, surface->queue[surface->first].picture);
-            surface->first = (surface->first + 1) % QUEUE_SIZE;
-            surface->count--;
+        // Too old for a fallback: they go now.
+        while (surface->count && surface->queue[surface->first].time_ms < timeMs - FALLBACK_KEEP_MS) {
+            release_picture(surface, pop_first(surface));
         }
-        if (surface->count && surface->queue[surface->first].time_ms == timeMs) {
-            Picture *picture = surface->queue[surface->first].picture;
-            surface->first = (surface->first + 1) % QUEUE_SIZE;
-            surface->count--;
-            taken = picture != surface->shown;
-            release_picture(surface, surface->shown);
-            surface->shown = picture;
+        int exact = -1;
+        int before = -1;
+        for (int i = 0; i < surface->count; i++) {
+            long long at = surface->queue[(surface->first + i) % QUEUE_SIZE].time_ms;
+            if (at < timeMs) before = i;
+            else {
+                if (at == timeMs) exact = i;
+                break;
+            }
+        }
+        if (exact >= 0) {
+            for (int i = 0; i < exact; i++) release_picture(surface, pop_first(surface));
+            taken = show_picture(surface, pop_first(surface));
             break;
         }
-        // Later moments queued before an earlier one was asked for go once it comes.
-        if (!waitMs || pthread_cond_timedwait(&surface->queued, &surface->lock, &until) == ETIMEDOUT) break;
+        // Waited out: once more with what's queued now, then the fallback.
+        if (!last) {
+            last = !waitMs || pthread_cond_timedwait(&surface->queued, &surface->lock, &until) == ETIMEDOUT;
+            continue;
+        }
+        if (fallbackMs > 0 && before >= 0 &&
+                surface->queue[(surface->first + before) % QUEUE_SIZE].time_ms >= timeMs - fallbackMs) {
+            for (int i = 0; i < before; i++) release_picture(surface, pop_first(surface));
+            taken = show_picture(surface, pop_first(surface)) ? 2 : 3;
+        }
+        break;
     }
     pthread_mutex_unlock(&surface->lock);
     return taken;
