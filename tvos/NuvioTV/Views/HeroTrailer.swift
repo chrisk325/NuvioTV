@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import SwiftUI
 import UIKit
@@ -10,7 +11,7 @@ extension Notification.Name {
 
 /// The hero title's trailer, silent, over its artwork (Settings > Home > Hero trailers). The link
 /// is the one the Details page plays (looked up once per title and shared both ways), played by
-/// mpv like on the Details page. It starts after [delay] seconds on the same title and only
+/// AVPlayer like on the Details page. It starts after [delay] seconds on the same title and only
 /// appears once frames are really playing, so a title without a trailer, or a link that doesn't
 /// play, just keeps its artwork.
 struct HeroTrailer: View {
@@ -29,10 +30,8 @@ struct HeroTrailer: View {
         let enabled = app.settings.heroTrailers && app.core.hasTrailerApi
         ZStack {
             Color.clear
-            if let controller = model.controller {
-                MPVVideoView(controller: controller)
-                    // A new mpv for every trailer: its view is made afresh with it.
-                    .id(ObjectIdentifier(controller))
+            if let player = model.player {
+                PlayerLayerView(player: player)
             }
         }
         .opacity(model.isShowing ? 1 : 0)
@@ -52,16 +51,15 @@ struct HeroTrailer: View {
     }
 }
 
-/// Plays one hero trailer at a time through its own mpv instance (silent, no subtitles, SDR).
+/// Plays one hero trailer at a time with its own AVPlayer (a fresh one each time: a player that
+/// has failed once can't play again). YouTube's HLS playlist streams smoothly in AVPlayer, given
+/// the User-Agent the link was asked with.
 @MainActor
-final class HeroTrailerModel: ObservableObject, MPVControllerDelegate {
-    /// The current trailer's mpv; a fresh one each time, destroyed when it stops.
-    @Published private(set) var controller: MPVController?
+final class HeroTrailerModel: ObservableObject {
+    @Published private(set) var player: AVPlayer?
     @Published private(set) var isShowing = false
     let finished = PassthroughSubject<Void, Never>()
-    private var link: String?
-    private var core: NuvioCore?
-    private var stalledSince: Date?
+    private var endObserver: NSObjectProtocol?
 
     func run(item: MetaPreview?, core: NuvioCore, delay: Double) async {
         stop()
@@ -70,84 +68,95 @@ final class HeroTrailerModel: ObservableObject, MPVControllerDelegate {
         guard !Task.isCancelled else { return }
         guard let link = (try? await core.heroTrailerUrl(preview: item)) ?? nil,
               !Task.isCancelled, let url = URL(string: link) else { return }
-        let controller = MPVController()
-        controller.delegate = self
-        self.core = core
-        self.link = link
-        // Its picture surface goes on screen first (still hidden), as the player screen does.
-        self.controller = controller
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        guard !Task.isCancelled, self.controller === controller else { return }
-        var options = MPVSetupOptions()
-        options.silent = true
-        options.subtitlesEnabled = false
-        options.hdrPassthrough = false
-        options.cacheSeconds = 30
-        guard controller.setup(options) else {
-            stop()
+        var options: [String: Any] = [:]
+        let headers = core.trailerHeaders(url: link)
+        if !headers.isEmpty {
+            options["AVURLAssetHTTPHeaderFieldsKey"] = headers
+            if let agent = headers.first(where: { $0.key.caseInsensitiveCompare("User-Agent") == .orderedSame })?.value {
+                options[AVURLAssetHTTPUserAgentKey] = agent
+            }
+        }
+        let playerItem = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+        let player = AVPlayer(playerItem: playerItem)
+        player.isMuted = true
+        player.allowsExternalPlayback = false
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        player.actionAtItemEnd = .pause
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: playerItem, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.stop()
+                self.finished.send()
+            }
+        }
+        self.player = player
+        player.play()
+
+        // Shown once frames really play (up to 15 s); a link that doesn't start is dropped.
+        var started = false
+        for _ in 0..<150 {
+            if Task.isCancelled || self.player !== player { return }
+            if playerItem.status == .failed || player.status == .failed { break }
+            if player.timeControlStatus == .playing && playerItem.currentTime().seconds > 0.3 {
+                started = true
+                break
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard started else {
+            if self.player === player {
+                core.forgetTrailerUrl(url: link)
+                stop()
+            }
             return
         }
-        // Just the chosen video variant (silent: no audio needed), not the whole playlist.
-        let video = core.trailerVideoUrl(url: link).flatMap(URL.init(string:)) ?? url
-        controller.load(MPVLoadOptions(url: video, headers: core.trailerHeaders(url: link)))
-        controller.play()
-        // Shown by mpvDidUpdate once frames play; a link that hasn't started in 15 s is dropped.
-        try? await Task.sleep(nanoseconds: 15_000_000_000)
-        guard !Task.isCancelled, self.controller === controller, !isShowing else { return }
-        forgetLink()
-        stop()
-    }
-
-    func resume() { controller?.play() }
-
-    func stop() {
-        isShowing = false
-        stalledSince = nil
-        if let controller {
-            controller.delegate = nil
-            controller.pause()
-            controller.destroy()
-        }
-        controller = nil
-        link = nil
-    }
-
-    /// A link that failed is looked up afresh next time (Details shares it).
-    private func forgetLink() {
-        if let link, let core { core.forgetTrailerUrl(url: link) }
-    }
-
-    // MARK: MPVControllerDelegate
-
-    func mpvDidUpdate(_ snapshot: MPVController.Snapshot) {
-        guard controller != nil else { return }
-        if !snapshot.isBuffering && !snapshot.isPaused && snapshot.position > 0.3 {
-            stalledSince = nil
-            if !isShowing { isShowing = true }
-        } else if isShowing && snapshot.isBuffering {
-            // Stopped delivering for 4 s: back to the artwork.
-            if let since = stalledSince {
-                if Date().timeIntervalSince(since) > 4 { stop() }
-            } else {
-                stalledSince = Date()
+        isShowing = true
+        // While it shows: a failed link fades back to the artwork (looked up afresh next time).
+        while isShowing && self.player === player {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled || self.player !== player || !isShowing { return }
+            if playerItem.status == .failed || player.status == .failed {
+                core.forgetTrailerUrl(url: link)
+                stop()
+                return
             }
         }
     }
 
-    func mpvTracksChanged(_ tracks: [MPVTrack]) {}
+    func resume() { player?.play() }
 
-    func mpvVideoParamsChanged(fps: Double, gamma: String?, primaries: String?, frameReady: Bool) {}
+    func stop() {
+        isShowing = false
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
+    }
+}
 
-    func mpvDidReachEnd() {
-        guard controller != nil else { return }
-        stop()
-        finished.send()
+/// An AVPlayer's picture, filling its frame.
+struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class LayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     }
 
-    func mpvDidFail(_ message: String) {
-        guard controller != nil else { return }
-        forgetLink()
-        stop()
+    func makeUIView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateUIView(_ view: LayerView, context: Context) {
+        if view.playerLayer.player !== player { view.playerLayer.player = player }
     }
 }
 

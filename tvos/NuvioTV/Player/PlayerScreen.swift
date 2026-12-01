@@ -9,7 +9,11 @@ struct PlayerContainer: View {
     var body: some View {
         let engine = app.settings.playerEngine
         Group {
-            if let external = ExternalPlayer(engine: engine), !request.isTrailer {
+            if request.isTrailer {
+                // Trailers are YouTube HLS (video and audio as separate playlists): Apple's player
+                // streams them smoothly; mpv stalled every few seconds on the separate audio.
+                AVPlayerScreen(request: request)
+            } else if let external = ExternalPlayer(engine: engine) {
                 ExternalPlayerScreen(player: external, request: request)
             } else if engine == AppSettings.companion.ENGINE_AVPLAYER {
                 AVPlayerScreen(request: request)

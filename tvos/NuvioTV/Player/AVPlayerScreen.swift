@@ -165,7 +165,7 @@ final class AVPlayerModel: ObservableObject {
     }
 
     private func saveProgress() {
-        guard let request, let core, let item = player.currentItem else { return }
+        guard let request, request.tracksProgress, let core, let item = player.currentItem else { return }
         let duration = item.duration.seconds
         guard duration.isFinite, duration > 0 else { return }
         let position = finished ? duration : player.currentTime().seconds

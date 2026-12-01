@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreText
 import Foundation
 import Libmpv
 import UIKit
@@ -224,6 +225,12 @@ final class MPVController {
         if !options.subtitlesEnabled { set(option: "sid", "no") }
         set(option: "sub-auto", "no")
         set(option: "sub-codepage", "auto")
+        // Text subtitles (SRT, WebVTT…) in the Apple TV's system font, San Francisco. libass only
+        // sees fonts it is given as files, so the system font's file is handed to it.
+        if let font = SystemSubtitleFont.prepared {
+            set(option: "sub-fonts-dir", font.directory)
+            set(option: "sub-font", font.family)
+        }
         set(option: "embeddedfonts", "yes")
         set(option: "sub-scale", String(format: "%.2f", options.subtitleScale))
         set(option: "sub-bold", options.subtitleBold ? "yes" : "no")
@@ -653,4 +660,32 @@ enum DialogueEnhancer {
         ]
         return "@dialogue:lavfi=[" + chain.joined(separator: ",") + "]"
     }
+}
+
+
+/// The Apple TV's system font (San Francisco) as a font file libass can load: its file is copied
+/// once into Caches and its family name read from that file (the name libass matches).
+enum SystemSubtitleFont {
+    static let prepared: (directory: String, family: String)? = {
+        let systemFont = UIFont.systemFont(ofSize: 40) as CTFont
+        guard let source = CTFontCopyAttribute(systemFont, kCTFontURLAttribute) as? URL else { return nil }
+        let fm = FileManager.default
+        let directory = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("subtitle-fonts", isDirectory: true)
+        let target = directory.appendingPathComponent(source.lastPathComponent)
+        do {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            if !fm.fileExists(atPath: target.path) {
+                try fm.copyItem(at: source, to: target)
+            }
+        } catch {
+            return nil
+        }
+        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(target as CFURL) as? [CTFontDescriptor],
+              let family = descriptors.lazy.compactMap({
+                  CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String
+              }).first
+        else { return nil }
+        return (directory.path, family)
+    }()
 }
