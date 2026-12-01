@@ -3,9 +3,10 @@ package com.nuvio.tv.core.player.libass
 import android.view.Surface
 
 /**
- * libass's Overlay (GPU Blend) render mode, from `libnuvio_ass_gpu.so`: each moment's images become
- * masks that the GPU blends as tinted quads. Every call but [create] takes its handle, on the one
- * thread that owns it.
+ * libass's Overlay (GPU Blend) render mode, from `libnuvio_ass_gpu.so`: moments rendered ahead into
+ * a queue, each a picture of masks that the GPU blends as tinted quads. A handle is shared by a
+ * rendering thread, which queues moments, and a showing thread, which owns the window and takes
+ * them; each call says whose it is.
  */
 internal object AssGpuBlendNative {
     val loaded: Boolean = runCatching { System.loadLibrary("nuvio_ass_gpu") }.isSuccess
@@ -19,23 +20,54 @@ internal object AssGpuBlendNative {
     external fun setWindow(handle: Long, surface: Surface?, width: Int, height: Int): Boolean
 
     /**
-     * Renders with the AssHandler's raw libass pointers, under its lock, into masks copied out of
-     * libass: 1 when the picture changed, 0 when it didn't, -1 when it couldn't be made. libass's
-     * frame is pinned to the window's buffers and its storage to the video's size (0 when unknown).
+     * The earliest start of the events libass got for `track` since the last call, or
+     * [Long.MAX_VALUE] when none: what's queued from then on is stale. Under the AssHandler's lock.
      */
     @JvmStatic
-    external fun render(
+    external fun newEventsFrom(handle: Long, track: Long): Long
+
+    /**
+     * The rendering thread's: renders with the AssHandler's raw libass pointers, under its lock,
+     * onto the end of the queue, a picture of masks copied out of libass. libass's frame is pinned
+     * to `frameWidth` by `frameHeight` (the window's buffers) and its storage to the video's size
+     * (0 when unknown). 1 when the moment differs from the one before it, 0 when it doesn't, -1 when
+     * it couldn't be made.
+     */
+    @JvmStatic
+    external fun queue(
         handle: Long,
         renderer: Long,
         track: Long,
         timeMs: Long,
+        frameWidth: Int,
+        frameHeight: Int,
         videoWidth: Int,
         videoHeight: Int
     ): Int
 
-    /** Draws the rendered picture, with no lock, for the screen to show at `atNanos`, or at once when 0. */
+    /** Whether the queue holds fewer moments, and its pictures fewer bytes, than these. */
+    @JvmStatic
+    external fun room(handle: Long, moments: Int, bytes: Long): Boolean
+
+    /** Drops the queued moments from `timeMs` on. */
+    @JvmStatic
+    external fun dropFrom(handle: Long, timeMs: Long)
+
+    /**
+     * The showing thread's: takes the queued moment for `timeMs`, dropping those before it. -1 when
+     * it isn't queued, 1 when it differs from what shows, 0 when it doesn't. Waits up to `waitMs`
+     * for it to be queued.
+     */
+    @JvmStatic
+    external fun take(handle: Long, timeMs: Long, waitMs: Int): Int
+
+    /** The showing thread's: draws the moment taken last, for the screen to show at `atNanos`, or at once when 0. */
     @JvmStatic
     external fun post(handle: Long, atNanos: Long): Boolean
+
+    /** Under the AssHandler's lock: libass picks its fonts again, as after fonts were added. */
+    @JvmStatic
+    external fun reloadFonts(renderer: Long): Boolean
 
     /** Whether a posted picture carries the time its video frame shows at. */
     @JvmStatic

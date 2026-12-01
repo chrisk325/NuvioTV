@@ -1,15 +1,22 @@
-// The Overlay (GPU Blend) render mode: the AssHandler's libass renders each video frame's moment, whose
-// images become a picture of masks copied into a store (libass keeps its own only until it renders
-// again), and the GPU blends them over each other as tinted quads into a surface of its own, which the
-// compositor lays over the video as a single layer. Each buffer carries the time its video frame shows
-// at, so both show together. Where GL can't start, the masks are blended on the CPU into the window's
-// buffers instead, as the CPU Blend mode does.
+// The Overlay (GPU Blend) render mode: the AssHandler's libass renders the moments of video frames the
+// extractor has read, ahead of the player, into a queue: each moment's images become a picture of masks
+// copied into a store (libass keeps its own only until it renders again), and an unchanged moment shares
+// the picture before it. As each video frame shows, the showing thread takes its moment, rendered ahead
+// or asked for then, and the GPU blends its masks over each other as tinted quads into a surface of its
+// own, which the compositor lays over the video as a single layer. Each buffer carries the time its video
+// frame shows at, so both show together. Where GL can't start, the masks are blended on the CPU into the
+// window's buffers instead, as the CPU Blend mode does. This is AIOStreams' ExoPlayer libass overlay.
 //
-// One thread owns a handle: the view's worker, which also has its EGL context current.
+// Two threads share a handle: the rendering thread, which uses libass under the AssHandler's lock and
+// queues moments, and the showing thread, which owns the window and its EGL context and takes them.
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <jni.h>
+#include <limits.h>
+#include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -30,6 +37,7 @@
 static __typeof__(ass_render_frame) *render_frame;
 static __typeof__(ass_set_frame_size) *set_frame_size;
 static __typeof__(ass_set_storage_size) *set_storage_size;
+static __typeof__(ass_set_fonts) *set_fonts;
 
 static int load_libass(void) {
     if (render_frame) return 1;
@@ -37,18 +45,32 @@ static int load_libass(void) {
     if (!library) return 0;
     set_frame_size = (__typeof__(ass_set_frame_size) *) dlsym(library, "ass_set_frame_size");
     set_storage_size = (__typeof__(ass_set_storage_size) *) dlsym(library, "ass_set_storage_size");
+    set_fonts = (__typeof__(ass_set_fonts) *) dlsym(library, "ass_set_fonts");
     if (!set_frame_size || !set_storage_size) return 0;
     render_frame = (__typeof__(ass_render_frame) *) dlsym(library, "ass_render_frame");
     return render_frame != NULL;
 }
 
 typedef struct {
+    long long time_ms;
+    Picture *picture;
+} Moment;
+
+#define QUEUE_SIZE 128
+
+typedef struct {
+    // The rendering thread's.
+    Picture *last;              // what it rendered last, which an unchanged moment shares
+    const ASS_Track *events_track;  // the track whose new events it looks for, and how many it had
+    int events_seen;
+
+    // The showing thread's.
     ANativeWindow *window;
     int width;
     int height;
     int small;          // a device short of memory: a smaller atlas, fewer masks kept
     MaskStore *masks;
-    Picture *shown;
+    Picture *shown;     // shared with the rendering thread under the lock, which `take` changes it under
     // What the picture holds images on, which the next one has to clear.
     ARect drawn;
     int must_draw;      // a new window, which has nothing on it yet
@@ -59,7 +81,30 @@ typedef struct {
     EGLSurface surface;
     PFNEGLPRESENTATIONTIMEANDROIDPROC presentation_time;
     GlMasks *masks_gl;
+
+    // Shared, under the lock: the moments rendered ahead, oldest first.
+    pthread_mutex_t lock;
+    pthread_cond_t queued;
+    Moment queue[QUEUE_SIZE];
+    int first;
+    int count;
 } Surface;
+
+// Under the lock.
+static void release_picture(Surface *surface, Picture *picture) {
+    if (!picture || --picture->refs) return;
+    masks_release(surface->masks, picture);
+}
+
+// Under the lock: drops the queued moments from `time_ms` on.
+static void drop_from(Surface *surface, long long time_ms) {
+    while (surface->count) {
+        Moment *last = &surface->queue[(surface->first + surface->count - 1) % QUEUE_SIZE];
+        if (last->time_ms < time_ms) break;
+        release_picture(surface, last->picture);
+        surface->count--;
+    }
+}
 
 static int empty(const ARect *rect) { return rect->right <= rect->left || rect->bottom <= rect->top; }
 
@@ -133,6 +178,8 @@ JNIEXPORT jlong JNICALL METHOD(create)(JNIEnv *env, jclass clazz, jboolean small
         return 0;
     }
     surface->small = small;
+    pthread_mutex_init(&surface->lock, NULL);
+    pthread_cond_init(&surface->queued, NULL);
     surface->display = EGL_NO_DISPLAY;
     surface->context = EGL_NO_CONTEXT;
     surface->surface = EGL_NO_SURFACE;
@@ -191,45 +238,150 @@ static long long now_nanos(void) {
     return now.tv_sec * 1000000000LL + now.tv_nsec;
 }
 
-// Renders `track` at `timeMs` with `renderer`, both the AssHandler's and held under its lock, into a
-// picture of masks copied out of libass, so drawing it needs no lock. 1 when the picture changed, 0
-// when it didn't, -1 when it couldn't be made. `videoWidth` by `videoHeight` is the video's storage
-// size, or 0 when it isn't known yet.
-JNIEXPORT jint JNICALL METHOD(render)(
-        JNIEnv *env, jclass clazz, jlong handle, jlong renderer, jlong track, jlong timeMs,
-        jint videoWidth, jint videoHeight) {
+// The earliest start of the events libass got for `track` since the last call (from the demuxer, which
+// feeds them under the same lock), or LLONG_MAX when there are none: what's queued from then on is
+// stale. Under the AssHandler's lock, on the rendering thread.
+JNIEXPORT jlong JNICALL METHOD(newEventsFrom)(JNIEnv *env, jclass clazz, jlong handle, jlong track) {
     Surface *surface = (Surface *) handle;
-    int changed = 0;
+    const ASS_Track *events = (const ASS_Track *) track;
+    if (!events) {
+        surface->events_track = NULL;
+        return LLONG_MAX;
+    }
+    if (events != surface->events_track || events->n_events < surface->events_seen) {
+        // A new track: what it shows was rendered for no one yet.
+        surface->events_track = events;
+        surface->events_seen = events->n_events;
+        return LLONG_MAX;
+    }
+    long long from = LLONG_MAX;
+    for (int i = surface->events_seen; i < events->n_events; i++) {
+        if (events->events[i].Start < from) from = events->events[i].Start;
+    }
+    surface->events_seen = events->n_events;
+    return from;
+}
+
+// Renders `track` at `timeMs` with `renderer`, both the AssHandler's and held under its lock, onto the end
+// of the queue, which is to have room: a picture of masks copied out of libass, so showing it needs no
+// lock. libass's frame is pinned to `frameWidth` by `frameHeight`, the window's buffers, as the atlas
+// overlay pins it (the AssHandler's own frame size can still be the video surface's, which would place
+// the subtitles outside the video), and its storage to the video's size, 0 when unknown. 1 when the
+// moment differs from the one before it, 0 when it doesn't, -1 when it couldn't be rendered.
+JNIEXPORT jint JNICALL METHOD(queue)(
+        JNIEnv *env, jclass clazz, jlong handle, jlong renderer, jlong track, jlong timeMs,
+        jint frameWidth, jint frameHeight, jint videoWidth, jint videoHeight) {
+    Surface *surface = (Surface *) handle;
+    int changed = 1;
     ASS_Image *images = NULL;
-    if (renderer && surface->width > 0 && surface->height > 0) {
-        // libass lays out on the frame these buffers draw, as the atlas overlay pins it: the
-        // AssHandler's own frame size can still be the video surface's, which would place the
-        // subtitles outside the video. Neither call does anything when the size is unchanged.
-        set_frame_size((ASS_Renderer *) renderer, surface->width, surface->height);
+    if (renderer && frameWidth > 0 && frameHeight > 0) {
+        // Neither call does anything when the size is unchanged.
+        set_frame_size((ASS_Renderer *) renderer, frameWidth, frameHeight);
         if (videoWidth > 0 && videoHeight > 0) set_storage_size((ASS_Renderer *) renderer, videoWidth, videoHeight);
     }
     if (renderer && track) {
         images = render_frame((ASS_Renderer *) renderer, (ASS_Track *) track, timeMs, &changed);
     } else {
-        // No track: what shows goes.
-        changed = surface->shown && surface->shown->count;
+        // No track: nothing shows.
+        changed = surface->last && surface->last->count;
     }
-    if (!changed && surface->shown) return 0;
-    Picture *picture = masks_picture(surface->masks, images);
-    if (!picture) return -1;
-    masks_release(surface->masks, surface->shown);
-    surface->shown = picture;
-    return 1;
+    Picture *picture = NULL;
+    if (changed || !surface->last) {
+        picture = masks_picture(surface->masks, images);
+        if (!picture) return -1;
+    }
+    pthread_mutex_lock(&surface->lock);
+    if (picture) {
+        release_picture(surface, surface->last);
+        surface->last = picture;
+    }
+    surface->last->refs++;
+    drop_from(surface, timeMs);
+    if (surface->count == QUEUE_SIZE) {
+        // Full, which the caller's room() keeps from happening: the oldest goes.
+        release_picture(surface, surface->queue[surface->first].picture);
+        surface->first = (surface->first + 1) % QUEUE_SIZE;
+        surface->count--;
+    }
+    surface->queue[(surface->first + surface->count++) % QUEUE_SIZE] = (Moment) {timeMs, surface->last};
+    pthread_cond_broadcast(&surface->queued);
+    pthread_mutex_unlock(&surface->lock);
+    return picture != NULL;
 }
 
-// Draws the rendered picture and posts it for the compositor to show at `atNanos` (System.nanoTime's
-// clock), or at once when 0. True when a picture was posted.
+// Whether the queue holds fewer moments, and pictures fewer bytes, than these.
+JNIEXPORT jboolean JNICALL METHOD(room)(JNIEnv *env, jclass clazz, jlong handle, jint moments, jlong bytes) {
+    Surface *surface = (Surface *) handle;
+    pthread_mutex_lock(&surface->lock);
+    int room = surface->count < moments && surface->count < QUEUE_SIZE;
+    pthread_mutex_unlock(&surface->lock);
+    return room && masks_bytes(surface->masks) < (size_t) bytes;
+}
+
+// Drops the queued moments from `timeMs` on, whose subtitles changed.
+JNIEXPORT void JNICALL METHOD(dropFrom)(JNIEnv *env, jclass clazz, jlong handle, jlong timeMs) {
+    Surface *surface = (Surface *) handle;
+    pthread_mutex_lock(&surface->lock);
+    drop_from(surface, timeMs);
+    pthread_mutex_unlock(&surface->lock);
+}
+
+// The showing thread's: takes the queued moment for `timeMs` to show, dropping those before it. -1 when
+// it isn't queued, 1 when it differs from what shows, 0 when it doesn't. With `waitMs`, waits that long
+// for it to be queued.
+JNIEXPORT jint JNICALL METHOD(take)(JNIEnv *env, jclass clazz, jlong handle, jlong timeMs, jint waitMs) {
+    Surface *surface = (Surface *) handle;
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += (long) waitMs * 1000000;
+    until.tv_sec += until.tv_nsec / 1000000000;
+    until.tv_nsec %= 1000000000;
+    pthread_mutex_lock(&surface->lock);
+    int taken = -1;
+    for (;;) {
+        while (surface->count && surface->queue[surface->first].time_ms < timeMs) {
+            release_picture(surface, surface->queue[surface->first].picture);
+            surface->first = (surface->first + 1) % QUEUE_SIZE;
+            surface->count--;
+        }
+        if (surface->count && surface->queue[surface->first].time_ms == timeMs) {
+            Picture *picture = surface->queue[surface->first].picture;
+            surface->first = (surface->first + 1) % QUEUE_SIZE;
+            surface->count--;
+            taken = picture != surface->shown;
+            release_picture(surface, surface->shown);
+            surface->shown = picture;
+            break;
+        }
+        // Later moments queued before an earlier one was asked for go once it comes.
+        if (!waitMs || pthread_cond_timedwait(&surface->queued, &surface->lock, &until) == ETIMEDOUT) break;
+    }
+    pthread_mutex_unlock(&surface->lock);
+    return taken;
+}
+
+// Lets libass pick its fonts again, under the AssHandler's lock: it keeps the face it chose for each font
+// name, so fonts added after a line rendered would otherwise never replace the fallback it got. The same
+// fonts as nuvio-libass sets up (AssKt.c's nativeAssRenderInit), whose fontconfig file is in place by
+// now; setting them empties libass's font, shaping and bitmap caches. False when it can't.
+JNIEXPORT jboolean JNICALL METHOD(reloadFonts)(JNIEnv *env, jclass clazz, jlong renderer) {
+    if (!renderer || !load_libass() || !set_fonts) return JNI_FALSE;
+    const char *tmp = getenv("TMPDIR");
+    if (!tmp || !tmp[0]) tmp = "/data/local/tmp";
+    char config[PATH_MAX];
+    snprintf(config, sizeof(config), "%s/fonts.conf", tmp);
+    set_fonts((ASS_Renderer *) renderer, NULL, "sans-serif", ASS_FONTPROVIDER_FONTCONFIG, config, 1);
+    return JNI_TRUE;
+}
+
+// The showing thread's: draws the moment taken last and posts it for the compositor to show at `atNanos`
+// (System.nanoTime's clock), or at once when 0. True when a picture was posted.
 JNIEXPORT jboolean JNICALL METHOD(post)(JNIEnv *env, jclass clazz, jlong handle, jlong atNanos) {
     Surface *surface = (Surface *) handle;
     Picture *picture = surface->shown;
-    if (!surface->window || !picture) return JNI_FALSE;
+    if (!surface->window) return JNI_FALSE;
     ARect next = {0, 0, 0, 0};
-    for (int i = 0; i < picture->count; i++) {
+    for (int i = 0; picture && i < picture->count; i++) {
         const Placed *placed = &picture->placed[i];
         include(&next, placed->x, placed->y, placed->x + placed->mask->w, placed->y + placed->mask->h);
     }
@@ -261,12 +413,16 @@ JNIEXPORT jboolean JNICALL METHOD(stamped)(JNIEnv *env, jclass clazz, jlong hand
     return ((Surface *) handle)->presentation_time != NULL;
 }
 
-// Once the worker no longer uses it.
+// Once neither thread uses it any more.
 JNIEXPORT void JNICALL METHOD(release)(JNIEnv *env, jclass clazz, jlong handle) {
     Surface *surface = (Surface *) handle;
     stop_gl(surface);
     if (surface->window) ANativeWindow_release(surface->window);
-    masks_release(surface->masks, surface->shown);
+    drop_from(surface, LLONG_MIN);
+    release_picture(surface, surface->last);
+    release_picture(surface, surface->shown);
+    pthread_cond_destroy(&surface->queued);
+    pthread_mutex_destroy(&surface->lock);
     masks_free(surface->masks);
     free(surface);
 }
