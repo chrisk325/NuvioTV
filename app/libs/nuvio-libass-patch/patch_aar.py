@@ -15,11 +15,14 @@ import zipfile
 
 REMOVED = {"com/nuvio/tv/libass/media/widget/AssCpuBlendSurfaceView$Companion.class"}
 
-# Classes the patches add, which the AAR does not have: the Overlay atlas's native memory and the
-# companion the patched AssAtlasPipeline gains. Anything else not in classes.jar is a mistake.
+# Classes the patches add, which the AAR does not have: the Overlay atlas's native memory, the
+# companion the patched AssAtlasPipeline gains, and the patched AtlasRenderer's program handles and
+# attribute locations. Anything else not in classes.jar is a mistake.
 ADDED = {
     "com/nuvio/tv/libass/media/widget/AtlasMemory.class",
     "com/nuvio/tv/libass/media/widget/AssAtlasPipeline$Companion.class",
+    "com/nuvio/tv/libass/media/widget/AtlasRenderer$Program.class",
+    "com/nuvio/tv/libass/media/widget/AtlasRenderer$Companion.class",
 }
 
 # bipush operands: THREAD_PRIORITY_DISPLAY (-4), THREAD_PRIORITY_DEFAULT (0), and nice 5, below the

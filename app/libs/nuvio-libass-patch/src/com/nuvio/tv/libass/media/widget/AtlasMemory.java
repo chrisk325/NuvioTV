@@ -42,6 +42,11 @@ public final class AtlasMemory {
         }
     }
 
+    /** True when {@link #take} can hand out native buffers. */
+    public static boolean isAvailable() {
+        return AVAILABLE;
+    }
+
     /** A native buffer of exactly {@code bytes}, in native byte order, or null to use the Java heap. */
     public static ByteBuffer take(int bytes) {
         if (!AVAILABLE || bytes <= 0) return null;

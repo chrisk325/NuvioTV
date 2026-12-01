@@ -176,6 +176,46 @@ Two more changes to `AssSubtitleAtlasPipeline.kt`. Neither changes a pixel that 
 `build.sh` now also swaps in `AtlasGlThread`. Compiled from the unchanged file it matches the
 AAR's but for one local variable slot, and it keeps `THREAD_PRIORITY_DISPLAY` (it only draws).
 
+## Overlay on weak GPUs (`AtlasRenderer`, `AtlasGlThread`, `AssAtlasPipeline`)
+
+`AtlasRenderer` (the Overlay's GL side) is now patched too. Nothing a viewer sees changes: the
+new shaders were checked against the old ones (WebGL, SwiftShader) on 40 overlapping blended quads
+in atlas and composite mode, in both the highp and the mediump branch, with every pixel identical.
+
+- **Two sets of page textures.** Each changed frame used to `glTexSubImage2D` into the same 8-16 MB
+  page texture the previous frame may still be drawing from. Mali drivers then copy the whole
+  texture (resource ghosting); Adreno and PowerVR wait for the GPU, which holds up the swap.
+  Uploads now alternate between two sets, so each goes to the set the frame on screen did not
+  draw from. A reused upload (same payload and `contentSeq`) draws from the set it went to. The
+  second set's pages are allocated on first use, so this costs one more page of GPU memory
+  (8 MB at 1080p below 5 GB of RAM). `isLowRamDevice` keeps one set.
+- **Fewer instructions per pixel.** The color is premultiplied once per vertex
+  (`v_Color = (rgb·a, a)`; it is constant across a quad), so the atlas fragment shader is one
+  texture read and one multiply, giving `(rgb·a·t, a·t)` as before. RGBA composite frames
+  (`MODE_COMPOSITE`) get their own program instead of every pixel computing both results and
+  `mix`ing them. On fill-bound GPUs (Mali-400/450/G31) this runs for every pixel of every
+  overlapping blurred layer. Attribute locations are bound before linking, so both programs share them.
+- **highp texture coordinates.** Where the fragment shader has highp (`GL_FRAGMENT_PRECISION_HIGH`),
+  `v_TexCoord` is highp. At mediump (fp16 on most GPUs) a coordinate near the bottom of a 4096-
+  or 8192-row page is off by 2-4 rows, which with linear filtering blurs glyph edges and bleeds
+  neighbouring atlas cells into each other. GPUs without highp in fragment shaders (Mali-400)
+  keep mediump.
+- Dithering is off (on an 8-bit buffer it does nothing at best and adds noise to soft edges at
+  worst), and a frame clears its color buffer only.
+- **No upload for a payload already discarded.** A payload whose renderer state is already stale,
+  or an unpinned one a newer ready request superseded, was uploaded and drawn before the
+  post-wait checks dropped it (seeks, style changes). It is now dropped first. The checks after
+  the wait stay.
+- **Render-ahead on low-RAM devices.** With `AtlasMemory`'s native buffers (resident only where
+  libass writes, handed back after a heavy scene), `isLowRamDevice` boxes keep three slots and
+  render-ahead too: they are the weakest boxes, the ones that need a heavy frame rendered before
+  its video frame shows. Without the native library they stay at two slots with render-ahead off.
+
+`build.sh` now also swaps in `AtlasRenderer` and adds `AtlasRenderer$Program` and
+`AtlasRenderer$Companion`. It now puts the freshly compiled Java patches before the AAR on the
+Kotlin classpath, so the Kotlin code sees `AtlasMemory.isAvailable`. `KEEP_WORK=<dir>` keeps the
+build's work directory for inspection.
+
 ## `AssCpuBlendSurfaceView` (Overlay (CPU Blend))
 
 Same public API and the same `AssRender.nativeCpuBlend*` natives. The patched class fixes four things:
