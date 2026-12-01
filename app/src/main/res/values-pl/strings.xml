@@ -1764,6 +1764,8 @@
     <string name="settings_p2p_profile_fast_description">Więcej połączeń z peerami dla trudnych lub wysokobitratowych torrentów</string>
     <string name="settings_p2p_cache_size_title">Rozmiar cache torrentów</string>
     <string name="settings_p2p_cache_size_description">Pobrane dane torrentów przechowywane na urządzeniu w celu szybszego ponownego odtwarzania</string>
+    <string name="settings_p2p_cache_memory_only">Tylko pamięć RAM</string>
+    <string name="settings_p2p_cache_memory_only_description">Dane torrenta zostają w pamięci RAM i nie są zapisywane w pamięci urządzenia. Przewinięcie do tyłu pobiera je ponownie.</string>
     <string name="settings_p2p_cache_none">Brak trwałego cache</string>
     <string name="settings_p2p_cache_2_gb">2 GB</string>
     <string name="settings_p2p_cache_5_gb">5 GB</string>
@@ -3499,8 +3501,14 @@
     <string name="autosync_tolerance_value">%1$d ms</string>
     <string name="autosync_thorough_title">Dokładne wyszukiwanie synchronizacji</string>
     <string name="autosync_thorough_description">Porównuj kolejne ścieżki napisów w poszukiwaniu lepszego dopasowania przed synchronizacją. Po wyłączeniu pierwsze silne dopasowanie jest używane szybciej. Tylko pewne dopasowania są stosowane.</string>
-    <string name="autosync_toast_no_fit">Synchronizacja nie powiodła się: te napisy nie pasują do tej wersji wideo.</string>
     <string name="autosync_label_synced">Dopasowane</string>
+    <string name="autosync_status_title">Status synchronizacji</string>
+    <string name="autosync_status_synced">Zsynchronizowano</string>
+    <string name="autosync_status_not_needed">Niepotrzebna</string>
+    <string name="autosync_status_in_progress">W toku</string>
+    <string name="autosync_status_no_fit">Mogą nie pasować</string>
+    <string name="autosync_status_no_reference">Brak napisów w wideo</string>
+    <string name="autosync_status_failed">Nieudana</string>
 
     <string name="layout_trailer_4k">Zwiastuny 4K</string>
     <string name="layout_trailer_4k_sub">Odtwarzaj zwiastuny w rozdzielczości powyżej 1080p, gdy są dostępne. Zużywa znacznie więcej pamięci; domyślnie wyłączone na urządzeniach z 2 GB RAM lub mniej.</string>
