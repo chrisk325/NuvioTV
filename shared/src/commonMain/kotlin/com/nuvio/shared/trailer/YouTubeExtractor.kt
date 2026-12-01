@@ -56,8 +56,14 @@ internal class YouTubeExtractor(
     private var strikes = 0
     private var blockedUntil = 0L
 
+    /**
+     * A playable link and the User-Agent it must be fetched with: YouTube ties the link to the
+     * app it was asked as, and refuses its pieces to a player that presents itself otherwise.
+     */
+    class Resolved(val url: String, val userAgent: String)
+
     /** A playable link for the YouTube video [videoId] (11 characters), or null. */
-    suspend fun singleUrl(videoId: String): String? {
+    suspend fun singleUrl(videoId: String): Resolved? {
         if (!VIDEO_ID.matches(videoId)) return null
         if (now() < blockedUntil) return null
         val url = try {
@@ -86,9 +92,9 @@ internal class YouTubeExtractor(
         return url
     }
 
-    private suspend fun attempt(videoId: String, forceConfig: Boolean): String? {
+    private suspend fun attempt(videoId: String, forceConfig: Boolean): Resolved? {
         val config = watchConfig(forceConfig)
-        val manifests = mutableListOf<String>()
+        val manifests = mutableListOf<Resolved>()
         // url, height, has throttling "n" parameter, mp4
         val progressive = mutableListOf<Progressive>()
         var loginRequired = 0
@@ -116,14 +122,14 @@ internal class YouTubeExtractor(
             }
             if (status != null && status != "OK") continue
             val streaming = response.obj("streamingData") ?: continue
-            streaming.str("hlsManifestUrl")?.takeIf { it.isNotBlank() }?.let { manifests += it }
+            streaming.str("hlsManifestUrl")?.takeIf { it.isNotBlank() }?.let { manifests += Resolved(it, client.userAgent) }
             for (format in streaming.objects("formats")) {
                 val url = format.str("url") ?: continue
                 val mime = format.str("mimeType").orEmpty()
                 if (mime.isNotBlank() && !mime.contains("video/")) continue
                 val height = format.int("height")
                     ?: QUALITY.find(format.str("qualityLabel").orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                progressive += Progressive(url, height, hasN(url), !mime.contains("webm"))
+                progressive += Progressive(url, height, hasN(url), !mime.contains("webm"), client.userAgent)
             }
             // The HLS playlist is what we'd use: no need to ask the other clients.
             if (manifests.isNotEmpty()) break
@@ -139,7 +145,10 @@ internal class YouTubeExtractor(
         // HLS master playlist first (checked to be one), then the best progressive file.
         for (manifest in manifests) {
             val ok = try {
-                val response = http.get(manifest) { DEFAULT_HEADERS.forEach { (k, v) -> header(k, v) } }
+                val response = http.get(manifest.url) {
+                    header("accept-language", "en-US,en;q=0.9")
+                    header("User-Agent", manifest.userAgent)
+                }
                 response.status.isSuccess() && response.bodyAsText().trimStart().startsWith("#EXTM3U")
             } catch (e: CancellationException) {
                 throw e
@@ -150,10 +159,10 @@ internal class YouTubeExtractor(
         }
         return progressive
             .sortedWith(compareByDescending<Progressive> { it.height }.thenBy { it.hasN }.thenBy { !it.mp4 })
-            .firstOrNull()?.url
+            .firstOrNull()?.let { Resolved(it.url, it.userAgent) }
     }
 
-    private class Progressive(val url: String, val height: Int, val hasN: Boolean, val mp4: Boolean)
+    private class Progressive(val url: String, val height: Int, val hasN: Boolean, val mp4: Boolean, val userAgent: String)
 
     private suspend fun watchConfig(force: Boolean): Config {
         if (!force) config?.takeIf { now() - it.at < it.ttlMs }?.let { return it }

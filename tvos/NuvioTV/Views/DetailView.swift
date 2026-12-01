@@ -129,7 +129,7 @@ struct DetailView: View {
                 trailerFailed = true
                 return
             }
-            var request = PlaybackRequest(url: url, headers: [:], meta: meta, video: nil, videoId: meta.id,
+            var request = PlaybackRequest(url: url, headers: app.core.trailerHeaders(url: url), meta: meta, video: nil, videoId: meta.id,
                                           title: "\(meta.name) · Trailer", startPositionMs: 0)
             request.isTrailer = true
             trailer = request

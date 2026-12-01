@@ -210,7 +210,7 @@ final class MPVController {
         // - playback starts once a little is buffered, so it doesn't stall right after starting.
         set(option: "cache-pause-initial", "yes")
         set(option: "cache-pause-wait", "1.5")
-        set(option: "user-agent", "Mozilla/5.0 (AppleTV) NuvioTV")
+        set(option: "user-agent", Self.defaultUserAgent)
         set(option: "stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
 
         // Audio / subtitles (libass renders ASS/SSA with full typesetting).
@@ -283,10 +283,18 @@ final class MPVController {
 
     // MARK: Playback
 
+    static let defaultUserAgent = "Mozilla/5.0 (AppleTV) NuvioTV"
+
     func load(_ options: MPVLoadOptions) {
-        if !options.headers.isEmpty {
+        // A User-Agent given for the stream replaces mpv's own (sent as a second header field it
+        // was ignored); YouTube links only play with the one they were asked with.
+        var headers = options.headers
+        let agentKey = headers.keys.first { $0.caseInsensitiveCompare("User-Agent") == .orderedSame }
+        let agent = agentKey.flatMap { headers.removeValue(forKey: $0) }
+        set(property: "user-agent", agent ?? Self.defaultUserAgent)
+        if !headers.isEmpty {
             // mpv list option: "Key: Value,Key2: Value2" (commas inside values must be escaped).
-            let fields = options.headers.map { key, value in
+            let fields = headers.map { key, value in
                 "\(key): \(value.replacingOccurrences(of: ",", with: "\\,"))"
             }.joined(separator: ",")
             set(property: "http-header-fields", fields)

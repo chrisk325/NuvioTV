@@ -1836,6 +1836,12 @@ class NuvioCore(
     private val heroTrailerLock = kotlinx.coroutines.sync.Mutex()
     private var detailTrailerLookups = 0
 
+    /** Link → the headers its player must send (YouTube links need the User-Agent they were asked with). */
+    private val trailerHeaders = HashMap<String, Map<String, String>>()
+
+    /** Headers to play a trailer link with (empty for links from the trailer service). */
+    fun trailerHeaders(url: String): Map<String, String> = trailerHeaders[url] ?: emptyMap()
+
     /** A trailer link that wouldn't play (expired or refused): it is looked up afresh next time. */
     fun forgetTrailerUrl(url: String) {
         trailerCache.entries.removeAll { it.value.url == url }
@@ -1860,7 +1866,10 @@ class NuvioCore(
             .distinct()
             .take(maxKeys)
         for (key in keys) {
-            youtube.singleUrl(key)?.let { return it }
+            youtube.singleUrl(key)?.let { resolved ->
+                trailerHeaders[resolved.url] = mapOf("User-Agent" to resolved.userAgent)
+                return resolved.url
+            }
             if (api.isEmpty()) continue
             val url = "$api/trailer?youtube_url=${com.nuvio.shared.util.encodeUrlComponent("https://www.youtube.com/watch?v=$key")}" +
                 "&title=${com.nuvio.shared.util.encodeUrlComponent(meta.name)}" +
