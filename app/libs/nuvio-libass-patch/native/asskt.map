@@ -1,0 +1,10 @@
+/* libasskt.so exports: the JNI entry points, and libass's public API, which the app's GPU Blend
+   (libnuvio_ass_gpu) looks up with dlsym. Everything else (FreeType, HarfBuzz, Fontconfig, Expat,
+   FriBidi, libunibreak and libass internals) is local, so calls between them are direct. */
+{
+  global:
+    Java_*;
+    ass_*;
+  local:
+    *;
+};

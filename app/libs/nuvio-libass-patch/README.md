@@ -278,6 +278,42 @@ for the libass lock while `AssRenderGL` renders (`AssRender.hasTrack`), so below
 hold up the video. `AssSurfaceGlThread` keeps the display priority: it only draws, and never runs
 libass.
 
+## Optimised `libasskt.so` (arm64-v8a, armeabi-v7a; `native/`)
+
+`native/build.sh` rebuilds `libasskt.so` from the same sources as above (nuvio-libass 3b1aab1 merged
+with 8abf5d3, libass 6a7c6c9, NDK r29, API 21) for the two ABIs TV boxes run, and puts them into the
+AAR. x86 and x86_64 (emulators) keep the AAR's own. Built the AAR's way, the same sources reproduce
+the shipped library byte for byte apart from its build ID, which checks the toolchain. The rebuild changes only how it is compiled and linked:
+
+- libass and its dependencies with ThinLTO (`-Db_lto=true -Db_lto_mode=thin`), and libass, its
+  dependencies and the JNI code with `-O3 -mtune=cortex-a53 -fno-semantic-interposition` (the JNI
+  code was `-O2`). `-mtune` changes instruction scheduling for the in-order Cortex-A53/A55 most TV
+  boxes have, not the instruction set.
+- `native/asskt.map` exports only `Java_*` and libass's `ass_*` API, which the app's GPU Blend looks
+  up with `dlsym`. FreeType, HarfBuzz, Fontconfig, Expat, FriBidi and libunibreak are no longer
+  exported (1,250 symbols down to 280), and `-Bsymbolic` binds the library's own calls locally.
+
+| | arm64-v8a | armeabi-v7a |
+| --- | --- | --- |
+| Size | 3,075,488 → 2,968,928 | 2,874,960 → 2,642,128 |
+| Symbol relocations at load | 688 → 147 | 721 → 153 |
+| Dynamic symbols | 1,403 → 424 | 1,436 → 458 |
+
+Checked with the fork's `profile/fle-bench.c`, built static for each ABI against the old and the new
+libass and run under qemu-user, on three generated 20 s tracks at 1080p (dialogue with CJK, karaoke
+with per-syllable transforms and particles, signs with clips, rotations, big blurs and per-frame
+lines). In performance mode (`LIBASS_EXPERIMENTAL_EDGES=1`, as the app sets it), with 1 and 4 render
+threads, every frame's images (bitmaps, positions, colours) hash identically on both ABIs.
+
+Rendering time under qemu didn't move (single-threaded, best of 5: -0.3% to +2.8%, within its
+noise). The hot paths were already `-O3`, and on arm64 they are libass's NEON assembly. qemu can't
+show `-mtune`'s scheduling; on an in-order A53 it is worth a few percent at most. The certain gains
+are a smaller library and less work when it loads.
+
+`native/build.sh` needs NDK r29 in `ANDROID_NDK_HOME`, meson, ninja, cmake and gperf. Without gperf,
+Fontconfig builds a host gperf whose archive the fork's script combines into `libass.a`, and the
+Android link fails.
+
 ## Rebuilding
 
 ```
