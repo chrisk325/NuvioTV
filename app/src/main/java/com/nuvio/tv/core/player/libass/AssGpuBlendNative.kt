@@ -54,12 +54,17 @@ internal object AssGpuBlendNative {
     external fun dropFrom(handle: Long, timeMs: Long)
 
     /**
-     * The showing thread's: takes the queued moment for `timeMs`, dropping those before it. -1 when
-     * it isn't queued, 1 when it differs from what shows, 0 when it doesn't. Waits up to `waitMs`
-     * for it to be queued.
+     * The showing thread's: takes the queued moment for `timeMs`, dropping those before it. Waits up
+     * to `waitMs` for it to be queued; when it still isn't and `fallbackMs` > 0, the newest moment
+     * queued before it, at most that much older, is taken instead. -1 when nothing was taken, 1 when
+     * the moment differs from what shows, 0 when it doesn't, [TAKEN_FALLBACK] / [TAKEN_FALLBACK_SAME]
+     * when the fallback was taken and differs / doesn't.
      */
     @JvmStatic
-    external fun take(handle: Long, timeMs: Long, waitMs: Int): Int
+    external fun take(handle: Long, timeMs: Long, waitMs: Int, fallbackMs: Int): Int
+
+    const val TAKEN_FALLBACK = 2
+    const val TAKEN_FALLBACK_SAME = 3
 
     /** The showing thread's: draws the moment taken last, for the screen to show at `atNanos`, or at once when 0. */
     @JvmStatic

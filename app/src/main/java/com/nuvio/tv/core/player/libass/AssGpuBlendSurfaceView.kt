@@ -132,9 +132,7 @@ class AssGpuBlendSurfaceView(
         atNanos = if (releaseTimeNs > 0) releaseTimeNs else 0L
         haveFrame = true
         frameTimes?.trim(presentationTimeUs + offsetUs() - KEPT_FRAMES_US)
-        if (showScheduled.compareAndSet(false, true)) {
-            showHandler?.post(showRunnable) ?: showScheduled.set(false)
-        }
+        scheduleShow()
         // The frame moved on, which may leave room ahead.
         step(front = false)
     }
@@ -250,6 +248,14 @@ class AssGpuBlendSurfaceView(
         step(front = false)
     }
 
+    /** The showing thread's: how long a frame's missing moment is waited for, until about when it shows. */
+    private fun askWaitMs(force: Boolean): Int {
+        val at = atNanos
+        if (force || at == 0L) return MAX_ASK_WAIT_MS
+        val untilShownMs = (at - System.nanoTime() - REFRESH_NANOS) / 1_000_000
+        return untilShownMs.coerceIn(MIN_ASK_WAIT_MS.toLong(), MAX_ASK_WAIT_MS.toLong()).toInt()
+    }
+
     private val stepRunnable = Runnable {
         stepping.set(false)
         step()
@@ -322,10 +328,14 @@ class AssGpuBlendSurfaceView(
         }
 
         val asked = asked.getAndSet(NONE)
-        if (asked != NONE) {
+        // Asked for a frame that has shown by now: rendering it would only hold up the frames to come,
+        // which rendering ahead from the one showing covers.
+        if (asked != NONE && asked >= momentMs(nowUs)) {
             // What was rendered ahead was elsewhere, as after a seek.
             render(handle, asked)
             aheadRawUs = nowRawUs
+            // The showing thread stopped waiting for it, or showed an earlier moment meanwhile.
+            scheduleShow()
             step(front = false)
             return
         }
@@ -399,6 +409,12 @@ class AssGpuBlendSurfaceView(
         aheadRawUs = minOf(aheadRawUs, startMs * 1000 + renderedOffsetUs - 1)
     }
 
+    private fun scheduleShow() {
+        if (showScheduled.compareAndSet(false, true)) {
+            showHandler?.post(showRunnable) ?: showScheduled.set(false)
+        }
+    }
+
     private val showRunnable = Runnable {
         showScheduled.set(false)
         show(force = false)
@@ -412,23 +428,29 @@ class AssGpuBlendSurfaceView(
         if (ms == shownMs && !force && !mustDraw) return
         // No track: the forced redraw that followed turning it off cleared what showed.
         if (assHandler.track == null && !force && !mustDraw) return
-        var taken = AssGpuBlendNative.take(handle, ms, 0)
+        var taken = AssGpuBlendNative.take(handle, ms, 0, 0)
         if (taken < 0) {
             missedMoments++
             asked.set(ms)
             step(front = true)
-            taken = AssGpuBlendNative.take(handle, ms, ASK_WAIT_MS)
-            // Rendered ahead meanwhile, it needn't be again.
-            asked.compareAndSet(ms, NONE)
+            // Never past the frame's own deadline: waiting longer held every frame after it back too,
+            // so subtitles froze and trailed the video whenever libass fell behind. Not ready by then,
+            // the newest moment before it shows, and this one once it's rendered.
+            taken = AssGpuBlendNative.take(handle, ms, askWaitMs(force), FALLBACK_MS)
             if (taken < 0) {
                 skippedMoments++
                 return
             }
+            // Rendered ahead meanwhile, it needn't be again.
+            if (taken < AssGpuBlendNative.TAKEN_FALLBACK) asked.compareAndSet(ms, NONE)
         }
-        shownMs = ms
+        val fallback = taken >= AssGpuBlendNative.TAKEN_FALLBACK
+        // A fallback stands in for this moment, which is still to show.
+        shownMs = if (fallback) NONE else ms
         // Taking it made room ahead.
         step(front = false)
-        if (taken == 0 && !force && !mustDraw) return
+        val changed = taken == 1 || taken == AssGpuBlendNative.TAKEN_FALLBACK
+        if (!changed && !force && !mustDraw) return
         mustDraw = false
         // Something other than time changed: held for the next video frame, a slide would move by frames.
         val at = if (force) 0L else atNanos
@@ -451,8 +473,15 @@ class AssGpuBlendSurfaceView(
         const val SMALL_AHEAD_MOMENTS = 32
         const val SMALL_AHEAD_BYTES = 16L shl 20
 
-        /** How long the showing thread waits for a moment it asked for, as a frame shows. */
-        const val ASK_WAIT_MS = 1000
+        /**
+         * How long the showing thread waits for a moment it asked for, as a frame shows: until the
+         * frame shows, within these.
+         */
+        const val MIN_ASK_WAIT_MS = 2
+        const val MAX_ASK_WAIT_MS = 50
+
+        /** How much older than a missing moment the one shown in its place may be. */
+        const val FALLBACK_MS = 500
 
         /** About a 120 Hz refresh: a picture posted this far ahead of its frame shows with it. */
         const val REFRESH_NANOS = 8_000_000L
