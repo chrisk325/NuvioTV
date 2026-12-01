@@ -127,7 +127,14 @@ final class AppModel: ObservableObject {
     func reloadServerFavorites() async {
         var result: [ServerFavorites] = []
         for server in core.mediaServers.servers {
-            let items = (try? await core.mediaServers.favorites(server: server, limit: 300)) ?? []
+            let items: [MetaPreview]
+            do {
+                items = try await core.mediaServers.favorites(server: server, limit: 2000)
+            } catch {
+                // The server didn't answer this time: keep what it listed before, so its favourites
+                // don't drop to "Saved on this Apple TV" until it answers again.
+                items = serverFavorites.first { $0.id == server.id }?.items ?? []
+            }
             if !items.isEmpty { result.append(ServerFavorites(id: server.id, serverName: server.name, items: items)) }
         }
         serverFavorites = result
@@ -253,6 +260,19 @@ final class AppModel: ObservableObject {
                 [item.id, item.imdbId].compactMap { $0 } + core.mediaServers.aliasesFor(id: item.id)
             }
         })
+    }
+
+    /// "movie|thegodfather" for each favourite: matches a saved title by name when the server left
+    /// out its IMDb / TMDB ids (AIOMetadata sometimes does), so it isn't shown as on this device.
+    var serverFavoriteNames: Set<String> {
+        Set(serverFavorites.flatMap { group in
+            group.items.map { Self.nameKey(name: $0.name, isMovie: $0.apiType == "movie") }
+        })
+    }
+
+    static func nameKey(name: String, isMovie: Bool) -> String {
+        let letters = name.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }
+        return "\(isMovie ? "movie" : "show")|\(String(String.UnicodeScalarView(letters)))"
     }
 
     /// Details page Add to / Remove from Library.

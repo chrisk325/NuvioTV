@@ -10,7 +10,11 @@ struct LibraryView: View {
     private var localItems: [SavedItem] {
         let onServer = app.serverFavoriteIds
         guard !onServer.isEmpty else { return app.library }
-        return app.library.filter { !onServer.contains($0.id) }
+        let names = app.serverFavoriteNames
+        return app.library.filter { item in
+            !onServer.contains(item.id) &&
+                !names.contains(AppModel.nameKey(name: item.name, isMovie: item.type == "movie"))
+        }
     }
 
     private var watchlistItems: [MetaPreview] { withoutServerFavorites(app.traktWatchlist) }

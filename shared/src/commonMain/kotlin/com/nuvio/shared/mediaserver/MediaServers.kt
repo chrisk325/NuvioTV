@@ -214,12 +214,15 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
      * library rows, items need an IMDb id so details and add-on streams resolve.
      */
     @Throws(Exception::class)
-    suspend fun favorites(server: MediaServer, limit: Int = 300): List<MetaPreview> =
-        get(
+    suspend fun favorites(server: MediaServer, limit: Int = 2000): List<MetaPreview> =
+        (get(
             server,
             "/Users/${server.userId}/Items?Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series" +
                 "&SortBy=SortName&SortOrder=Ascending&Fields=ProviderIds,Overview,ProductionYear$IMAGE_TYPES&Limit=$limit"
-        )?.objects("Items").orEmpty().mapNotNull { it.toPreview(server) }
+        )
+            // No answer is an error, not "no favourites" (the Library would move them all to this device).
+            ?: throw IllegalStateException("Couldn't read the favourites on ${server.name}"))
+            .objects("Items").mapNotNull { it.toPreview(server) }
 
     /** Movies and shows on the server matching [query] (SearchTerm), for the Search tab. */
     @Throws(Exception::class)
