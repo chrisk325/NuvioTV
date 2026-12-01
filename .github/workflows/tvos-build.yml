@@ -150,6 +150,35 @@ jobs:
           cd tvos
           xcodegen generate
 
+      # MPVKit's prebuilt FFmpeg / mpv libraries are big downloads from its GitHub releases, which
+      # sometimes fail for a moment (e.g. HTTP 618). Kept between runs, and retried when they fail.
+      - name: Cache Swift packages (MPVKit)
+        uses: actions/cache@v5
+        with:
+          path: tvos/build/spm
+          key: spm-${{ runner.os }}-${{ hashFiles('tvos/project.yml') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Resolve Swift packages (with retries)
+        working-directory: tvos
+        run: |
+          mkdir -p build
+          for attempt in 1 2 3 4; do
+            if xcodebuild -resolvePackageDependencies \
+                -project NuvioTV.xcodeproj \
+                -scheme NuvioTV \
+                -clonedSourcePackagesDirPath build/spm > build/resolve-packages.log 2>&1; then
+              echo "Swift packages resolved (attempt $attempt)"
+              exit 0
+            fi
+            echo "::warning::Swift package download failed (attempt $attempt of 4), retrying"
+            grep -E "error|failed downloading" build/resolve-packages.log | head -5 || true
+            sleep $((attempt * 30))
+          done
+          cat build/resolve-packages.log
+          echo "::error::Swift packages could not be downloaded after 4 attempts"
+          exit 1
+
       - name: Build for tvOS Simulator
         if: env.BUILD_TARGET != 'device-only'
         working-directory: tvos
