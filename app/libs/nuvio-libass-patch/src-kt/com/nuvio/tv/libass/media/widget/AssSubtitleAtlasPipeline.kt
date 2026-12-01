@@ -213,6 +213,7 @@ internal class AssAtlasPipeline(
   refreshRateHz: Float = 60f
 ) {
   private val surfaceWidth = width
+  private val lowRam = lowRamDevice
   private val surfaceHeight = height
 
   /** The calibrator needs the final pre-swap point, and this must survive surface recreation. */
@@ -243,6 +244,9 @@ internal class AssAtlasPipeline(
 
   @Volatile private var atlasH = 0
 
+  /** The pages were halved for a device short of memory (logged with the dims). */
+  private var smallPages = false
+
   private fun resolveAtlasDims(maxTextureSize: Int): Pair<Int, Int> {
     if (dimsResolved.compareAndSet(false, true)) {
       if (maxTextureSize < 4096) {
@@ -252,11 +256,19 @@ internal class AssAtlasPipeline(
       } else {
         val w = if (surfaceWidth > 2048) 4096 else 2048
         atlasW = w
-        atlasH = minOf(maxTextureSize, AssAtlasPipelineConfig.ATLAS_PIXEL_BUDGET / w)
+        // Each page's texture is allocated whole on the GPU, which on a TV box is the system's
+        // memory: below SMALL_MEMORY_BYTES of RAM a 1080p surface's pages are 2048×4096 (8 MB,
+        // the long-proven size) instead of 2048×8192. A denser frame spills into further pages as before, so
+        // nothing is dropped. Never under 4096 rows, which hold a full-height 4K image.
+        smallPages = lowRam || smallMemory()
+        val budget = if (smallPages) {
+          AssAtlasPipelineConfig.ATLAS_PIXEL_BUDGET / 2
+        } else {
+          AssAtlasPipelineConfig.ATLAS_PIXEL_BUDGET
+        }
+        atlasH = minOf(maxTextureSize, maxOf(FALLBACK_ROWS, budget / w))
       }
-      if (AssAtlasPipelineConfig.TIMING_LOGS) {
-        Log.d("AssAtlasPipeline", "atlas dims ${atlasW}x$atlasH (glMaxTexture=$maxTextureSize)")
-      }
+      Log.i("AssAtlasPipeline", "atlas dims ${atlasW}x$atlasH (glMaxTexture=$maxTextureSize smallPages=$smallPages)")
       dimsLatch.countDown()
     }
     return atlasW to atlasH
@@ -362,6 +374,9 @@ internal class AssAtlasPipeline(
 
   /** Vsync-pinned swaps performed (excludes untimed invalidate repaints). */
   val swapCount: Long get() = glThread.swapCount
+
+  /** Payloads not swapped because the screen already showed their content. */
+  val unchangedSkipCount: Long get() = glThread.unchangedSkipCount
 
   /** Pinned swaps that finished past the swap-time budget (possible missed vsync). */
   val lateSwapCount: Long get() = glThread.lateSwapCount
@@ -482,6 +497,26 @@ internal class AssAtlasPipeline(
 
   private companion object {
     const val THREAD_END_WAIT_MS = 200L
+
+    /** The fewest rows a page has once GL caps are known. */
+    const val FALLBACK_ROWS = AssAtlasPipelineConfig.FALLBACK_ATLAS_H
+
+    /** RAM below which atlas pages are halved: boxes sold as 4 GB or less (MemTotal reads lower). */
+    const val SMALL_MEMORY_BYTES = 5L * 1024 * 1024 * 1024
+
+    /** The device's RAM (MemTotal, what ActivityManager.MemoryInfo.totalMem reports), 0 if unknown. */
+    fun totalMemoryBytes(): Long = try {
+      java.io.File("/proc/meminfo").useLines { lines ->
+        lines.firstOrNull { it.startsWith("MemTotal:") }
+          ?.removePrefix("MemTotal:")?.trim()?.substringBefore(' ')?.toLongOrNull()
+          ?.times(1024L) ?: 0L
+      }
+    } catch (_: Exception) {
+      0L
+    }
+
+    /** Below [SMALL_MEMORY_BYTES]; unknown RAM keeps the full-size pages. */
+    fun smallMemory(): Boolean = totalMemoryBytes().let { it in 1 until SMALL_MEMORY_BYTES }
   }
 }
 
@@ -1102,6 +1137,14 @@ private class AtlasGlThread(
   private var lastUploadedSeq = -1L
   private var lastSwappedSeq = -1L
 
+  /** The payload whose content [lastSwappedSeq] names, now on screen; null when the screen's
+   *  buffer is not known to hold it (a new size cleared it, a swap failed). */
+  private var lastSwappedPayload: AtlasPayload? = null
+
+  /** Payloads not drawn or swapped because the screen already shows their content. */
+  @Volatile var unchangedSkipCount = 0L
+    private set
+
   // Lateness telemetry; single-writer (this thread), read from the stats path.
   @Volatile var swapCount = 0L
     private set
@@ -1259,6 +1302,8 @@ private class AtlasGlThread(
 
   private fun sizeChanged(width: Int, height: Int) {
     renderer.onSurfaceChanged(width, height)
+    // The cleared buffer swapped below replaces what showed: the next payload is drawn again.
+    lastSwappedPayload = null
     if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
       GlUtil.clearFocusedBuffers()
       EGL14.eglSwapBuffers(eglDisplay, eglSurface)
@@ -1272,6 +1317,16 @@ private class AtlasGlThread(
 
     val t0 = System.nanoTime()
     val snapshot = payload.snapshot()
+    // libass reported no change (or nothing shows, again): the buffer on screen already holds
+    // exactly this content, and SurfaceFlinger keeps showing it. Clearing, drawing, waiting for
+    // the vsync and swapping an identical full-screen buffer for every video frame cost low-end
+    // GPUs and the compositor a frame's work for nothing. A new contentSeq is written whenever a
+    // slot's buffers change, so the same payload with the same contentSeq is the same pixels.
+    // With a pre-swap probe set, every pinned swap still happens for it to measure.
+    if (payload === lastSwappedPayload && snapshot.contentSeq == lastSwappedSeq && preSwapProbe == null) {
+      unchangedSkipCount++
+      return
+    }
     val reuse = payload === lastUploadedPayload && snapshot.contentSeq == lastUploadedSeq
     renderer.onDrawFrame(snapshot, reuseUploads = reuse)
     lastUploadedPayload = payload
@@ -1328,7 +1383,7 @@ private class AtlasGlThread(
     } else {
       -1L
     }
-    EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+    val swapped = EGL14.eglSwapBuffers(eglDisplay, eglSurface)
     val t2 = System.nanoTime()
     if (frameId >= 0) recordSwappedFrame(frameId, presentTarget)
     var headroomMs = -1L
@@ -1360,11 +1415,12 @@ private class AtlasGlThread(
             "src=${snapshot.sourcePresentationTimeUs / 1000}ms pts=${snapshot.presentationTimeUs / 1000}ms " +
             "phaseLeadMs=${snapshot.phaseLeadUs / 1000} sleepMs=$scheduledSleepMs headroomMs=$headroomMs leadMs=$leadMs " +
             "req=${snapshot.requestSeq} seq=${snapshot.contentSeq} superseded=$supersededBeforeSwapCount stale=$staleBeforeSwapCount " +
-            "changed=$contentChanged reused=$reuse"
+            "changed=$contentChanged reused=$reuse unchangedSkips=$unchangedSkipCount"
         )
       }
     }
     lastSwappedSeq = snapshot.contentSeq
+    lastSwappedPayload = if (swapped) payload else null
     if (AssAtlasPipelineConfig.TIMING_LOGS) {
       // headroomMs: slack before the target vsync when GL STARTED; leadMs: slack
       // when the buffer was actually queued (negative = queued after the vsync).
