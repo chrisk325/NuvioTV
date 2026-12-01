@@ -244,6 +244,9 @@ internal class AssAtlasPipeline(
 
   @Volatile private var atlasH = 0
 
+  /** The pages were halved for a device short of memory (logged with the dims). */
+  private var smallPages = false
+
   private fun resolveAtlasDims(maxTextureSize: Int): Pair<Int, Int> {
     if (dimsResolved.compareAndSet(false, true)) {
       if (maxTextureSize < 4096) {
@@ -253,20 +256,19 @@ internal class AssAtlasPipeline(
       } else {
         val w = if (surfaceWidth > 2048) 4096 else 2048
         atlasW = w
-        // Each page's texture is allocated whole on the GPU, which on a low-RAM box is the
-        // system's memory: there a 1080p surface's pages are 2048×4096 (8 MB, the long-proven
-        // size) instead of 2048×8192. A denser frame spills into further pages as before, so
+        // Each page's texture is allocated whole on the GPU, which on a TV box is the system's
+        // memory: below SMALL_MEMORY_BYTES of RAM a 1080p surface's pages are 2048×4096 (8 MB,
+        // the long-proven size) instead of 2048×8192. A denser frame spills into further pages as before, so
         // nothing is dropped. Never under 4096 rows, which hold a full-height 4K image.
-        val budget = if (lowRam) {
+        smallPages = lowRam || smallMemory()
+        val budget = if (smallPages) {
           AssAtlasPipelineConfig.ATLAS_PIXEL_BUDGET / 2
         } else {
           AssAtlasPipelineConfig.ATLAS_PIXEL_BUDGET
         }
         atlasH = minOf(maxTextureSize, maxOf(FALLBACK_ROWS, budget / w))
       }
-      if (AssAtlasPipelineConfig.TIMING_LOGS) {
-        Log.d("AssAtlasPipeline", "atlas dims ${atlasW}x$atlasH (glMaxTexture=$maxTextureSize)")
-      }
+      Log.i("AssAtlasPipeline", "atlas dims ${atlasW}x$atlasH (glMaxTexture=$maxTextureSize smallPages=$smallPages)")
       dimsLatch.countDown()
     }
     return atlasW to atlasH
@@ -498,6 +500,23 @@ internal class AssAtlasPipeline(
 
     /** The fewest rows a page has once GL caps are known. */
     const val FALLBACK_ROWS = AssAtlasPipelineConfig.FALLBACK_ATLAS_H
+
+    /** RAM below which atlas pages are halved: boxes sold as 4 GB or less (MemTotal reads lower). */
+    const val SMALL_MEMORY_BYTES = 5L * 1024 * 1024 * 1024
+
+    /** The device's RAM (MemTotal, what ActivityManager.MemoryInfo.totalMem reports), 0 if unknown. */
+    fun totalMemoryBytes(): Long = try {
+      java.io.File("/proc/meminfo").useLines { lines ->
+        lines.firstOrNull { it.startsWith("MemTotal:") }
+          ?.removePrefix("MemTotal:")?.trim()?.substringBefore(' ')?.toLongOrNull()
+          ?.times(1024L) ?: 0L
+      }
+    } catch (_: Exception) {
+      0L
+    }
+
+    /** Below [SMALL_MEMORY_BYTES]; unknown RAM keeps the full-size pages. */
+    fun smallMemory(): Boolean = totalMemoryBytes().let { it in 1 until SMALL_MEMORY_BYTES }
   }
 }
 

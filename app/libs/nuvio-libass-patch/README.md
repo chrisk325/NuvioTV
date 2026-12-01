@@ -161,10 +161,17 @@ Two more changes to `AssSubtitleAtlasPipeline.kt`. Neither changes a pixel that 
   payload draw again, and with a `preSwapProbe` set every pinned swap still happens. On a static
   line this takes the GPU, the compositor and the GL thread's vsync waits from 24-60 swaps a
   second to none.
-- **Smaller atlas pages on low-RAM devices.** A page texture is allocated whole on the GPU, which
-  on these boxes is system memory. With `isLowRamDevice`, a 1080p surface's pages are 2048×4096
-  (8 MB, the fallback size) instead of 2048×8192. A denser frame spills into further pages
-  exactly as before, so nothing is dropped. Pages never have fewer than 4096 rows.
+- **Smaller atlas pages below 5 GB of RAM.** A page texture is allocated whole on the GPU, which
+  on TV boxes is system memory. With `isLowRamDevice`, or under 5 GB of RAM (`MemTotal` in
+  `/proc/meminfo`, which `ActivityManager.MemoryInfo.totalMem` also reports; boxes sold as 4 GB
+  or less), a 1080p surface's pages are 2048×4096 (8 MB, the fallback size) instead of
+  2048×8192. A denser frame spills into further pages exactly as before, so nothing is dropped.
+  Pages never have fewer than 4096 rows. When RAM can't be read, pages stay full size. The dims
+  are logged once (`AssAtlasPipeline`, `atlas dims ... smallPages=`).
+  Only the page size follows the 5 GB line: three slots and render-ahead stay on below it (they
+  are off only with `isLowRamDevice`, as before). Their buffers are in native memory, backed only
+  where libass writes, and render-ahead is what turns a heavy frame into one that is ready when
+  its video frame shows.
 
 `build.sh` now also swaps in `AtlasGlThread`. Compiled from the unchanged file it matches the
 AAR's but for one local variable slot, and it keeps `THREAD_PRIORITY_DISPLAY` (it only draws).
