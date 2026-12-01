@@ -211,6 +211,27 @@ in atlas and composite mode, in both the highp and the mediump branch, with ever
   render-ahead too: they are the weakest boxes, the ones that need a heavy frame rendered before
   its video frame shows. Without the native library they stay at two slots with render-ahead off.
 
+Two fallbacks keep subtitles showing on unusual drivers. If the highp shaders fail to compile or
+link, the renderer uses plain mediump ones, the previous precision. If the GPU reports
+`GL_OUT_OF_MEMORY` for a page of the second texture set, that set is deleted and the renderer keeps
+to one set; the frame's remaining pages go to set 0, and its next redraw uploads every page again.
+
+## libass's caches across playbacks (app side, `LibassCaches`)
+
+`nativeAssRenderInit` writes its fontconfig setup to `$TMPDIR/fonts.conf` (the system font dirs and
+the `sans-serif` fallback) with the font cache in `$TMPDIR/fontconfig`, falling back to
+`/data/local/tmp` when `TMPDIR` is unset. An app can't write there, so on Android releases that
+don't set `TMPDIR` (older TV boxes) the config was never written: fontconfig used its built-in
+config, without the `sans-serif` alias, and an unwritable cache dir, and every playback scanned
+every system font before its first subtitle. `NuvioApplication` now calls
+`LibassCaches.ensureTempDir` first in `onCreate`, which points `TMPDIR` at the cache dir when it's
+unset or unwritable, so the cache persists across playbacks and launches. `warmUpInBackground`
+builds it once, 6 s after start at background priority, when no cache file is there yet.
+
+`LibassCaches.handlerConfig` gives `AssHandlerConfig` libass cache limits by RAM: 64 MB of bitmaps
+on `isLowRamDevice` or under 1.5 GB, the library's 128 MB under 3 GB (and when RAM is unknown),
+192 MB with 20000 glyphs under 5 GB, and 256 MB above.
+
 `build.sh` now also swaps in `AtlasRenderer` and adds `AtlasRenderer$Program` and
 `AtlasRenderer$Companion`. It now puts the freshly compiled Java patches before the AAR on the
 Kotlin classpath, so the Kotlin code sees `AtlasMemory.isAvailable`. `KEEP_WORK=<dir>` keeps the
