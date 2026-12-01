@@ -195,7 +195,7 @@ class AssGpuBlendSurfaceView(
         val released = CountDownLatch(1)
         showHandler = null
         renderHandler = null
-        val showing = shows?.let(::Handler)
+        val showing = shows?.let { Handler(it.looper) }
         if (showing == null) {
             released.countDown()
         } else {
