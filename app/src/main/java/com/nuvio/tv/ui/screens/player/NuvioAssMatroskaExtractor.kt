@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -15,6 +16,9 @@ import androidx.media3.extractor.text.SubtitleParser
 import com.nuvio.tv.core.player.SubtitleCharsetDetector
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor
 import com.nuvio.tv.core.player.dvmkv.MatroskaExtractor.DolbyVisionSampleTransformer
+import com.nuvio.tv.core.player.libass.LibassFontFiles
+import com.nuvio.tv.core.player.libass.LibassFontReload
+import com.nuvio.tv.core.player.libass.LibassFontSession
 import com.nuvio.tv.libass.media.AssHandler
 import java.io.ByteArrayOutputStream
 import java.util.zip.DataFormatException
@@ -25,7 +29,10 @@ internal class NuvioAssMatroskaExtractor(
     subtitleParserFactory: SubtitleParser.Factory,
     private val assHandler: AssHandler,
     flags: Int = 0,
-    dolbyVisionSampleTransformer: DolbyVisionSampleTransformer? = null
+    dolbyVisionSampleTransformer: DolbyVisionSampleTransformer? = null,
+    /** The stream, for reading attachments the extractor doesn't reach in order; null when unknown. */
+    private val uri: Uri? = null,
+    private val fontSession: LibassFontSession? = null
 ) : MatroskaExtractor(
     subtitleParserFactory,
     flags,
@@ -34,6 +41,22 @@ internal class NuvioAssMatroskaExtractor(
 
     private var currentAttachmentName: String? = null
     private var currentAttachmentMime: String? = null
+
+    /** Where the SeekHead says the Attachments element is, or -1. */
+    private var attachmentsPosition = -1L
+
+    /** Where the first Cluster's content starts, once reached, or -1. */
+    private var firstClusterPosition = -1L
+
+    /** The attachments after the Clusters are the font session's to read, so reading them here would add them twice. */
+    private var attachmentsFetched = false
+
+    /** Fonts went to libass after the first Cluster, so libass has to pick its fonts again. */
+    private var lateFontsAdded = false
+
+    /** The file has an ASS track; its fonts are wanted. */
+    @Volatile
+    internal var hasAssTrack = false
     internal val subtitleSample: ParsableByteArray =
         subtitleSampleField.get(this) as ParsableByteArray
 
@@ -54,6 +77,13 @@ internal class NuvioAssMatroskaExtractor(
         when (id) {
             ID_EBML -> onEbmlStart(contentPosition, contentSize)
             ID_ATTACHED_FILE -> clearAttachment()
+            ID_CLUSTER -> {
+                if (firstClusterPosition < 0) {
+                    firstClusterPosition = contentPosition
+                    maybeFetchAttachments()
+                }
+                super.startMasterElement(id, contentPosition, contentSize)
+            }
             else -> super.startMasterElement(id, contentPosition, contentSize)
         }
     }
@@ -62,8 +92,35 @@ internal class NuvioAssMatroskaExtractor(
         when (id) {
             ID_VIDEO -> onVideoEnd()
             ID_ATTACHED_FILE -> clearAttachment()
+            ID_ATTACHMENTS -> {
+                if (lateFontsAdded) {
+                    lateFontsAdded = false
+                    LibassFontReload.reload(assHandler)
+                }
+                super.endMasterElement(id)
+            }
             else -> super.endMasterElement(id)
         }
+    }
+
+    override fun onSeekEntry(id: Int, position: Long) {
+        if (id != ID_ATTACHMENTS) return
+        attachmentsPosition = position
+        // A SeekHead read after the first Cluster, as one at the end of the file is.
+        if (firstClusterPosition >= 0) maybeFetchAttachments()
+    }
+
+    /**
+     * Attachments after the first Cluster are only reached once playback gets there, so libass
+     * would draw the whole file in fallback fonts: they're read on a connection of their own.
+     */
+    private fun maybeFetchAttachments() {
+        if (attachmentsFetched || attachmentsPosition < 0 || firstClusterPosition < 0) return
+        if (attachmentsPosition < firstClusterPosition || !hasAssTrack) return
+        val session = fontSession ?: return
+        val streamUri = uri ?: return
+        attachmentsFetched = true
+        session.fetch(streamUri, attachmentsPosition)
     }
 
     override fun stringElement(id: Int, value: String) {
@@ -101,13 +158,14 @@ internal class NuvioAssMatroskaExtractor(
     }
 
     private fun handleAttachmentData(contentSize: Int, input: ExtractorInput) {
-        val attachmentName = requireNotNull(currentAttachmentName)
-        val attachmentMime = requireNotNull(currentAttachmentMime)
+        val attachmentName = currentAttachmentName
+        val attachmentMime = currentAttachmentMime
 
-        if (attachmentMime in fontMimeTypes) {
+        if (!attachmentsFetched && LibassFontFiles.isFont(attachmentName, attachmentMime)) {
             val data = ByteArray(contentSize)
             input.readFully(data, 0, contentSize)
-            assHandler.addFont(attachmentName, data)
+            assHandler.addFont(attachmentName ?: "attachment", data)
+            if (firstClusterPosition >= 0) lateFontsAdded = true
         } else {
             input.skipFully(contentSize)
         }
@@ -121,24 +179,12 @@ internal class NuvioAssMatroskaExtractor(
     private companion object {
         const val ID_EBML = 0x1A45DFA3
         const val ID_VIDEO = 0xE0
+        const val ID_CLUSTER = 0x1F43B675
         const val ID_ATTACHMENTS = 0x1941A469
         const val ID_ATTACHED_FILE = 0x61A7
         const val ID_FILE_NAME = 0x466E
         const val ID_FILE_MIME_TYPE = 0x4660
         const val ID_FILE_DATA = 0x465C
-
-        val fontMimeTypes = listOf(
-            "font/ttf",
-            "font/otf",
-            "font/sfnt",
-            "font/woff",
-            "font/woff2",
-            "application/font-sfnt",
-            "application/font-woff",
-            "application/x-truetype-font",
-            "application/vnd.ms-opentype",
-            "application/x-font-ttf"
-        )
 
         val extractorOutput = MatroskaExtractor::class.java
             .getDeclaredField("extractorOutput")
@@ -179,6 +225,7 @@ private class NuvioAssTrackOutput(
         if (format.sampleMimeType == MimeTypes.TEXT_SSA || format.codecs == MimeTypes.TEXT_SSA) {
             isAss = true
             trackId = format.id
+            extractor.hasAssTrack = true
         }
         delegate.format(format)
     }

@@ -2902,7 +2902,11 @@ private fun PlayerView.syncLibassOverlay(
     }
     if (useGpuBlend) {
         // GPU-blended overlay: libass's masks in an atlas, blended as tinted quads, frame-stamped.
-        val gpuBlendView = AssGpuBlendSurfaceView(overlayContainer.context, assHandler)
+        val gpuBlendView = AssGpuBlendSurfaceView(
+            overlayContainer.context,
+            assHandler,
+            player.getAssVideoFrameTimesCompat()
+        )
         assHandler.videoFrameCallback = { presentationTimeUs, releaseTimeNs ->
             gpuBlendView.requestRender(presentationTimeUs, releaseTimeNs)
         }

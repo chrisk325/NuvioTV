@@ -1040,6 +1040,13 @@ public class MatroskaExtractor implements Extractor {
   }
 
   /**
+   * Called for each SeekHead entry: the id of a level 1 element and its absolute position in the
+   * stream. Lets a subclass find elements it reads itself, such as Attachments placed after the
+   * Clusters, which the extractor never reaches by reading in order.
+   */
+  protected void onSeekEntry(int id, long position) {}
+
+  /**
    * Checks if the given id is that of a level 1 element.
    *
    * @see EbmlProcessor#isLevel1Element(int)
@@ -1171,6 +1178,7 @@ public class MatroskaExtractor implements Extractor {
           throw ParserException.createForMalformedContainer(
               "Mandatory element SeekID or SeekPosition not found", /* cause= */ null);
         }
+        onSeekEntry(seekEntryId, seekEntryPosition);
         if (seekEntryId == ID_CUES) {
           cuesContentPosition = seekEntryPosition;
         } else if (seekEntryId == ID_TRACKS) {
