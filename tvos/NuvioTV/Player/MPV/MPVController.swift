@@ -94,6 +94,8 @@ struct MPVLoadOptions {
     var headers: [String: String] = [:]
     var startSeconds: Double = 0
     var title: String = ""
+    /** A separate audio stream played with the video (YouTube trailers' HLS audio playlist). */
+    var audioUrl: String? = nil
 }
 
 /// Settings applied before `mpv_initialize` (mirrors AppSettings in the shared core).
@@ -309,6 +311,10 @@ final class MPVController {
         }
         var fileOptions: [String] = []
         if options.startSeconds > 1 { fileOptions.append("start=\(Int(options.startSeconds))") }
+        if let audio = options.audioUrl, !audio.isEmpty {
+            // %length% quoting: the address may contain commas.
+            fileOptions.append("audio-files-append=%\(audio.utf8.count)%\(audio)")
+        }
         // mpv ≥ 0.38: loadfile <url> <flags> <index> <options>
         command("loadfile", [options.url.absoluteString, "replace", "-1", fileOptions.joined(separator: ",")])
     }

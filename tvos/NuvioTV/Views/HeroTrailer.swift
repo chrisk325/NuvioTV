@@ -87,7 +87,9 @@ final class HeroTrailerModel: ObservableObject, MPVControllerDelegate {
             stop()
             return
         }
-        controller.load(MPVLoadOptions(url: url, headers: core.trailerHeaders(url: link)))
+        // Just the chosen video variant (silent: no audio needed), not the whole playlist.
+        let video = core.trailerVideoUrl(url: link).flatMap(URL.init(string:)) ?? url
+        controller.load(MPVLoadOptions(url: video, headers: core.trailerHeaders(url: link)))
         controller.play()
         // Shown by mpvDidUpdate once frames play; a link that hasn't started in 15 s is dropped.
         try? await Task.sleep(nanoseconds: 15_000_000_000)

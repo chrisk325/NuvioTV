@@ -1839,6 +1839,18 @@ class NuvioCore(
     /** Link → the headers its player must send (YouTube links need the User-Agent they were asked with). */
     private val trailerHeaders = HashMap<String, Map<String, String>>()
 
+    /** HLS playlist link → its chosen video variant and audio playlist (for mpv). */
+    private val trailerParts = HashMap<String, Pair<String, String?>>()
+
+    /**
+     * For mpv: the trailer's single video variant to open instead of the whole playlist (which it
+     * would open variant by variant, ~30 s), or null to play [url] itself.
+     */
+    fun trailerVideoUrl(url: String): String? = trailerParts[url]?.first
+
+    /** The audio playlist that goes with [trailerVideoUrl], if any. */
+    fun trailerAudioUrl(url: String): String? = trailerParts[url]?.second
+
     /** Headers to play a trailer link with (empty for links from the trailer service). */
     fun trailerHeaders(url: String): Map<String, String> = trailerHeaders[url] ?: emptyMap()
 
@@ -1868,6 +1880,7 @@ class NuvioCore(
         for (key in keys) {
             youtube.singleUrl(key)?.let { resolved ->
                 trailerHeaders[resolved.url] = mapOf("User-Agent" to resolved.userAgent)
+                resolved.videoUrl?.let { trailerParts[resolved.url] = it to resolved.audioUrl }
                 return resolved.url
             }
             if (api.isEmpty()) continue

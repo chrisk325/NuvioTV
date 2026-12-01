@@ -247,11 +247,15 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         holdingForDisplay = playerWindow?.avDisplayManager.isDisplayCriteriaMatchingEnabled == true
         // Paused before loading, so the first frame waits for the display switch.
         controller.setPaused(holdingForDisplay)
+        // A YouTube trailer opens as its chosen video variant plus its audio playlist: mpv opens
+        // every variant of the whole playlist before playing (~30 s).
+        let trailerVideo = request.isTrailer ? core?.trailerVideoUrl(url: request.url).flatMap(URL.init(string:)) : nil
         controller.load(MPVLoadOptions(
-            url: url,
+            url: trailerVideo ?? url,
             headers: request.headers,
             startSeconds: Double(request.startPositionMs) / 1000.0,
-            title: request.title
+            title: request.title,
+            audioUrl: trailerVideo != nil ? core?.trailerAudioUrl(url: request.url) : nil
         ))
         if holdingForDisplay {
             // Never hold forever (no video track, stalled decode, …).

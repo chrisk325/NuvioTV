@@ -60,7 +60,13 @@ internal class YouTubeExtractor(
      * A playable link and the User-Agent it must be fetched with: YouTube ties the link to the
      * app it was asked as, and refuses its pieces to a player that presents itself otherwise.
      */
-    class Resolved(val url: String, val userAgent: String)
+    class Resolved(
+        val url: String,
+        val userAgent: String,
+        /** For an HLS playlist: one video variant (H.264, at most 1080p) and its audio playlist. */
+        val videoUrl: String? = null,
+        val audioUrl: String? = null
+    )
 
     /** A playable link for the YouTube video [videoId] (11 characters), or null. */
     suspend fun singleUrl(videoId: String): Resolved? {
@@ -144,18 +150,20 @@ internal class YouTubeExtractor(
         }
         // HLS master playlist first (checked to be one), then the best progressive file.
         for (manifest in manifests) {
-            val ok = try {
+            val text = try {
                 val response = http.get(manifest.url) {
                     header("accept-language", "en-US,en;q=0.9")
                     header("User-Agent", manifest.userAgent)
                 }
-                response.status.isSuccess() && response.bodyAsText().trimStart().startsWith("#EXTM3U")
+                if (response.status.isSuccess()) response.bodyAsText() else null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                false
+                null
             }
-            if (ok) return manifest
+            if (text == null || !text.trimStart().startsWith("#EXTM3U")) continue
+            val (video, audio) = pickVariant(text) ?: (null to null)
+            return Resolved(manifest.url, manifest.userAgent, video, audio)
         }
         return progressive
             .sortedWith(compareByDescending<Progressive> { it.height }.thenBy { it.hasN }.thenBy { !it.mp4 })
@@ -223,6 +231,46 @@ internal class YouTubeExtractor(
         if (response.status.value == 429) throw RateLimited()
         if (!response.status.isSuccess()) error("player API ${client.key}: ${response.status.value}")
         return AddonJson.parseToJsonElement(response.bodyAsText()).asObject() ?: JsonObject(emptyMap())
+    }
+
+    /**
+     * The best H.264 variant of an HLS master playlist up to 1080p (else the best variant at all)
+     * and its audio playlist. YouTube's playlist lists ~17 variants, audio and subtitle playlists;
+     * mpv opens every one before playing (~30 s), so it is given just these two (like Android's
+     * pickBestManifest choosing a variant).
+     */
+    private fun pickVariant(master: String): Pair<String, String?>? {
+        val lines = master.lines().map { it.trim() }
+        class Variant(val url: String, val height: Int, val bandwidth: Long, val avc: Boolean, val audioGroup: String?)
+        val variants = mutableListOf<Variant>()
+        val audio = mutableMapOf<String, String>()
+        for ((i, line) in lines.withIndex()) {
+            if (line.startsWith("#EXT-X-MEDIA:") && attr(line, "TYPE") == "AUDIO") {
+                val group = attr(line, "GROUP-ID")
+                val uri = attr(line, "URI")
+                if (group != null && uri != null && (group !in audio || attr(line, "DEFAULT") == "YES")) audio[group] = uri
+            }
+            if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                val url = lines.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: continue
+                val height = attr(line, "RESOLUTION")?.substringAfter('x')?.toIntOrNull() ?: 0
+                variants += Variant(
+                    url = url,
+                    height = height,
+                    bandwidth = attr(line, "BANDWIDTH")?.toLongOrNull() ?: 0L,
+                    avc = attr(line, "CODECS")?.startsWith("avc1") == true,
+                    audioGroup = attr(line, "AUDIO")
+                )
+            }
+        }
+        val pool = variants.filter { it.avc && it.height <= 1080 }.ifEmpty { variants.filter { it.height <= 1080 } }.ifEmpty { variants }
+        val best = pool.maxWithOrNull(compareBy<Variant>({ it.height }, { it.bandwidth })) ?: return null
+        return best.url to best.audioGroup?.let { audio[it] }
+    }
+
+    /** An attribute's value in an HLS tag line (quotes removed). */
+    private fun attr(line: String, name: String): String? {
+        val match = Regex("(?:[:,])$name=(\"[^\"]*\"|[^,]*)").find(line) ?: return null
+        return match.groupValues[1].trim('"')
     }
 
     private fun hasN(url: String): Boolean =
