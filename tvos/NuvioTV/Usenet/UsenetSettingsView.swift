@@ -469,7 +469,7 @@ struct UsenetIndexerEditor: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(draft.isNew ? "New indexer" : draft.name) {
+                Section {
                     TextField("Name", text: text(\.name) { $0.name = $1 })
                     TextField("URL (https://api.nzbgeek.info/)", text: text(\.apiUrl) { $0.apiUrl = $1 })
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -483,6 +483,8 @@ struct UsenetIndexerEditor: View {
                               selection: Binding(get: { String(draft.fetchResultsLimit) },
                                                  set: { draft.fetchResultsLimit = Int32($0) ?? -1; revision += 1 }))
                     Toggle("Enabled", isOn: Binding(get: { draft.enabled }, set: { draft.enabled = $0; revision += 1 }))
+                } header: {
+                    Text(draft.isNew ? "New indexer" : draft.name)
                 } footer: {
                     Text("The API path is appended to the URL. Leave it empty when the URL already is the complete Newznab endpoint (e.g. Prowlarr's /1/api).")
                 }
