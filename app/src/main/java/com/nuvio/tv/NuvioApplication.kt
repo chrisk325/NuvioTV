@@ -96,6 +96,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         // Before super.onCreate(): Hilt creates injected services there, and the budget is read once.
         MemoryBudget.init(this)
+        // First, while no other thread reads the environment: libass keeps its font cache under
+        // $TMPDIR, which older Android leaves unset (then every playback rescans system fonts).
+        com.nuvio.tv.core.player.libass.LibassCaches.ensureTempDir(this)
         // Device-wide content cache settings are read synchronously by the image and network
         // pipelines, so load them before anything can make a request.
         CacheSettingsRepository.initialize(this)
@@ -106,6 +109,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         PluginRuntimeHooks.onApplicationCreate(this)
         androidTvChannelSyncService.start()
         serverUserStateProjection.start()
+        // Builds libass's font cache in the background if there's none yet, so the first ASS
+        // playback doesn't scan every system font before its first subtitle.
+        com.nuvio.tv.core.player.libass.LibassCaches.warmUpInBackground(this)
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)

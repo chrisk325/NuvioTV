@@ -10,7 +10,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 aar="$here/../nuvio-libass-release.aar"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap '[ -n "${KEEP_WORK:-}" ] && cp -r "$work" "$KEEP_WORK"; rm -rf "$work"' EXIT
 mkdir -p "$work/stubs" "$work/classes"
 unzip -q -p "$aar" classes.jar > "$work/libass.jar"
 unzip -q -p "$here/../lib-common-release.aar" classes.jar > "$work/media3-common.jar"
@@ -60,7 +60,7 @@ fi
 mkdir -p "$work/kotlin"
 java -cp "$(compgen -G "$kotlin_lib/*.jar" | tr '\n' ':')" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -no-stdlib -no-reflect -jvm-target 17 -module-name nuvio-libass_release \
-    -cp "$kotlin_stdlib:$android_jar:$work/media3-common.jar:$work/media3-exoplayer.jar:$work/libass.jar:$work/classes" \
+    -cp "$kotlin_stdlib:$android_jar:$work/media3-common.jar:$work/media3-exoplayer.jar:$work/classes:$work/libass.jar" \
     -Xfriend-paths="$work/libass.jar" \
     -d "$work/kotlin" $(find "$here/src-kt" -name '*.kt')
 for class in \
@@ -69,7 +69,10 @@ for class in \
     'com/nuvio/tv/libass/media/widget/AssAtlasPipeline$Companion.class' \
     com/nuvio/tv/libass/media/widget/AtlasLibassThread.class \
     com/nuvio/tv/libass/media/widget/AtlasGlThread.class \
-    com/nuvio/tv/libass/media/widget/AtlasPayload.class; do
+    com/nuvio/tv/libass/media/widget/AtlasPayload.class \
+    com/nuvio/tv/libass/media/widget/AtlasRenderer.class \
+    'com/nuvio/tv/libass/media/widget/AtlasRenderer$Program.class' \
+    'com/nuvio/tv/libass/media/widget/AtlasRenderer$Companion.class'; do
     mkdir -p "$work/classes/$(dirname "$class")"
     cp "$work/kotlin/$class" "$work/classes/$class"
 done

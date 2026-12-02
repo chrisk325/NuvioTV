@@ -18,7 +18,6 @@ import android.os.Process
 import android.util.Log
 import android.view.Surface
 import androidx.media3.common.C
-import androidx.media3.common.util.GlProgram
 import androidx.media3.common.util.GlUtil
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
@@ -227,9 +226,12 @@ internal class AssAtlasPipeline(
   private val vsyncNs = (1_000_000_000.0 / (if (refreshRateHz >= 1f) refreshRateHz else 60f)).toLong()
 
   // 3 slots give the render-ahead engine a writable target while one slot is
-  // posted and another is in GL's hands; low-RAM devices stay at 2 slots with
-  // speculation off (the legacy on-demand behavior, ~19 MB less in buffers).
-  private val slotCount = if (lowRamDevice) 2 else 3
+  // posted and another is in GL's hands. Low-RAM devices, the weakest boxes and the ones
+  // that need render-ahead most, keep it too when the slots are native memory
+  // ([AtlasMemory]): resident only where libass writes, and handed back after a heavy
+  // scene, so the third slot costs a few MB. Without it they stay at 2 slots with
+  // speculation off (the legacy on-demand behavior, ~19 MB less of Java heap).
+  private val slotCount = if (lowRamDevice && !AtlasMemory.isAvailable()) 2 else 3
   private val speculationEnabled = AssAtlasPipelineConfig.SPECULATION_ENABLED && slotCount >= 3
 
   // Atlas dims, resolved exactly once (first-wins): normally by the GL thread from
@@ -323,6 +325,9 @@ internal class AssAtlasPipeline(
     height,
     assHandler,
     vsyncNs = vsyncNs,
+    // Two sets of page textures, so an upload never writes the one the previous frame may still
+    // be drawing from; low-RAM devices keep one set (a page is 8-16 MB of GPU memory).
+    textureSets = if (lowRamDevice) 1 else 2,
     takePending = {
       pendingPayload.getAndSet(null)?.also { glLastTakenSlot = it.slotIndex }
     },
@@ -1077,6 +1082,7 @@ private class AtlasGlThread(
   @Volatile private var height: Int,
   private val assHandler: AssHandler,
   private val vsyncNs: Long,
+  textureSets: Int,
   private val takePending: () -> AtlasPayload?,
   private val latestReadyRequestSeq: () -> Long,
   private val currentStateGeneration: () -> Long,
@@ -1132,7 +1138,7 @@ private class AtlasGlThread(
   private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
   private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
 
-  private val renderer = AtlasRenderer(assHandler)
+  private val renderer = AtlasRenderer(assHandler, textureSets)
   private var lastUploadedPayload: AtlasPayload? = null
   private var lastUploadedSeq = -1L
   private var lastSwappedSeq = -1L
@@ -1327,8 +1333,18 @@ private class AtlasGlThread(
       unchangedSkipCount++
       return
     }
+    // Already discarded (the checks below, made again after the wait, would drop it): don't
+    // spend an upload and a draw on it. Both only move forward, so it can't become current.
+    val stateNow = currentStateGeneration()
+    val staleNow = snapshot.stateGeneration != stateNow
+    val supersededNow = snapshot.releaseTimeNs == C.TIME_UNSET && snapshot.requestSeq < latestReadyRequestSeq()
+    if (staleNow || supersededNow) {
+      if (staleNow) staleBeforeSwapCount++
+      if (supersededNow) supersededBeforeSwapCount++
+      return
+    }
     val reuse = payload === lastUploadedPayload && snapshot.contentSeq == lastUploadedSeq
-    renderer.onDrawFrame(snapshot, reuseUploads = reuse)
+    renderer.onDrawFrame(snapshot, reuse = reuse)
     lastUploadedPayload = payload
     lastUploadedSeq = snapshot.contentSeq
     val t1 = System.nanoTime()
@@ -1536,16 +1552,31 @@ private class AtlasGlThread(
   }
 }
 
+
 /**
  * GL-side work for the atlas-based path. Maintains one ALPHA_8 atlas texture per
  * page (allocated lazily, up to MAX_ATLAS_PAGES) plus a single vertex buffer;
  * uploads them per frame (unless the payload identity matches the last upload) and
  * issues one `glDrawArrays` per page, drawing pages in turn to reproduce libass's
  * blend order.
+ *
+ * Tuned for the weak GPUs of TV boxes (Mali-400/450/G31, PowerVR GE8300, low Adreno):
+ *  - [textureSets] sets of page textures, uploads alternating between them. Writing a
+ *    texture the previous frame may still be drawing from makes the driver copy the whole
+ *    8-16 MB page (Mali's resource ghosting) or wait for the GPU (implicit sync); the next
+ *    upload goes to the set the last frame did not use.
+ *  - The color is premultiplied once per vertex, so the fragment shader is one texture read
+ *    and one multiply: on fill-bound GPUs it runs for every pixel of every overlapping
+ *    blurred layer. RGBA composite frames get their own program instead of a per-pixel mix.
+ *  - Texture coordinates are read at highp where the fragment shader has it. At mediump
+ *    (fp16 on most GPUs) a coordinate near the bottom of a 4096- or 8192-row page is off by
+ *    2-4 rows, which blurs glyph edges and bleeds neighbouring atlas cells into each other.
  */
 @UnstableApi
-private class AtlasRenderer(private val assHandler: AssHandler) {
+private class AtlasRenderer(private val assHandler: AssHandler, textureSets: Int) {
 
+  // Attribute locations are bound before linking, so both programs share them and the
+  // vertex arrays are set up the same way whichever program draws.
   private val vertexShaderCode = """
         attribute vec2 a_Position;
         attribute vec2 a_TexCoord;
@@ -1558,99 +1589,176 @@ private class AtlasRenderer(private val assHandler: AssHandler) {
             clip.y = -clip.y;
             gl_Position = vec4(clip, 0.0, 1.0);
             v_TexCoord = a_TexCoord;
-            v_Color = a_Color;
+            v_Color = vec4(a_Color.rgb * a_Color.a, a_Color.a);
         }
   """.trimIndent()
 
-  // u_Rgba switches the sampling mode: 0 = ALPHA_8 atlas mask tinted by the per-vertex
-  // color (the common path), 1 = premultiplied RGBA composite sampled directly
-  // (AssAtlasFrame.MODE_COMPOSITE). Both end premultiplied, matching the blend state.
-  private val fragmentShaderCode = """
+  private fun texCoordDeclaration(highp: Boolean): String = if (highp) {
+    """
+        precision mediump float;
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        varying highp vec2 v_TexCoord;
+        #else
+        varying vec2 v_TexCoord;
+        #endif
+        uniform sampler2D u_Texture;
+    """.trimIndent()
+  } else {
+    """
         precision mediump float;
         varying vec2 v_TexCoord;
-        varying vec4 v_Color;
         uniform sampler2D u_Texture;
-        uniform float u_Rgba;
+    """.trimIndent()
+  }
+
+  // ALPHA_8 atlas mask tinted by the premultiplied per-quad color: (rgb·a·t, a·t), exactly
+  // the previous shader's result.
+  private fun atlasFragmentShaderCode(highp: Boolean) = texCoordDeclaration(highp) + "\n" + """
+        varying vec4 v_Color;
         void main() {
-            vec4 texel = texture2D(u_Texture, v_TexCoord);
-            float alpha = v_Color.a * texel.a;
-            gl_FragColor = mix(vec4(v_Color.rgb * alpha, alpha), texel, u_Rgba);
+            gl_FragColor = v_Color * texture2D(u_Texture, v_TexCoord).a;
         }
   """.trimIndent()
 
-  private var surfaceSize = Size.ZERO
-  private lateinit var glProgram: GlProgram
+  // Premultiplied RGBA composite (AssAtlasFrame.MODE_COMPOSITE), sampled as is.
+  private fun compositeFragmentShaderCode(highp: Boolean) = texCoordDeclaration(highp) + "\n" + """
+        void main() {
+            gl_FragColor = texture2D(u_Texture, v_TexCoord);
+        }
+  """.trimIndent()
 
-  // One texture per atlas page; allocated lazily as the page count grows.
-  private val atlasTexIds = IntArray(AssAtlasPipelineConfig.MAX_ATLAS_PAGES)
-  private var allocatedPages = 0
+  private class Program(val id: Int, val uTexture: Int, val uSurfaceSize: Int)
+
+  private var atlasProgram: Program? = null
+  private var compositeProgram: Program? = null
+  private var currentProgram: Program? = null
+
+  private var surfaceSize = Size.ZERO
+  private var frameW = 0f
+  private var frameH = 0f
+
+  /** Texture sets in use; drops to 1 if the GPU runs out of memory for another set's page. */
+  private var sets = textureSets.coerceIn(1, MAX_TEXTURE_SETS)
+
+  /** The set the latest upload went to, which a reused upload draws from again. */
+  private var currentSet = 0
+
+  // One texture per atlas page and set; allocated lazily as the page count grows.
+  private val atlasTexIds = Array(sets) { IntArray(AssAtlasPipelineConfig.MAX_ATLAS_PAGES) }
+  private val allocatedPages = IntArray(sets)
+  private val createdSets = sets
+
+  /** The last upload partly went to a set since deleted: the next draw uploads again. */
+  private var uploadsLost = false
   private var vertexBufferId = 0
 
-  // Texture for MODE_COMPOSITE frames (premultiplied RGBA rect); allocated lazily on
+  // Texture for MODE_COMPOSITE frames (premultiplied RGBA rect), per set; allocated lazily on
   // the first composite frame and re-specced when the rect outgrows it.
-  private var rgbaTexId = 0
-  private var rgbaAllocW = 0
-  private var rgbaAllocH = 0
-
-  private var aPosition = 0
-  private var aTexCoord = 0
-  private var aColor = 0
-  private var uTexture = 0
-  private var uSurfaceSize = 0
-  private var uRgba = 0
+  private val rgbaTexIds = IntArray(sets)
+  private val rgbaAllocW = IntArray(sets)
+  private val rgbaAllocH = IntArray(sets)
 
   private var atlasAllocatedW = 0
   private var atlasAllocatedH = 0
 
   /**
-   * Records the per-page texture dims and allocates the first page's texture. The C
+   * Records the per-page texture dims and allocates the first set's first page. The C
    * side bakes UV denominators = these dims into the vertex stream and stacks pages
    * at byte multiples of width×height, so per-frame uploads stay partial
    * ([uploadPage]) - drivers keep stable texture allocations instead of churning on
-   * packed-height changes - and extra pages allocate lazily ([ensurePageTexture]).
+   * packed-height changes - and extra pages and sets allocate lazily ([ensurePageTexture]).
    */
   fun allocateAtlasTexture(width: Int, height: Int) {
     atlasAllocatedW = width
     atlasAllocatedH = height
-    allocatedPages = 0
-    ensurePageTexture(0)
+    allocatedPages.fill(0)
+    ensurePageTexture(0, 0)
   }
 
-  /** Lazily allocates atlas-page textures through [page] at the recorded dims. */
-  private fun ensurePageTexture(page: Int) {
-    while (allocatedPages <= page && allocatedPages < atlasTexIds.size) {
-      val p = allocatedPages
-      val tex = IntArray(1)
-      GLES20.glGenTextures(1, tex, 0)
-      atlasTexIds[p] = tex[0]
-      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, atlasTexIds[p])
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+  /**
+   * Lazily allocates [set]'s atlas-page textures through [page] at the recorded dims. Returns
+   * false when a page of a set other than the first doesn't fit in GPU memory: that set's pages
+   * are then deleted and the renderer keeps to one set, as before double-buffering.
+   */
+  private fun ensurePageTexture(set: Int, page: Int): Boolean {
+    val ids = atlasTexIds[set]
+    while (allocatedPages[set] <= page && allocatedPages[set] < ids.size) {
+      val p = allocatedPages[set]
+      if (set > 0) drainGlErrors()
+      ids[p] = newTexture()
       GLES20.glTexImage2D(
         GLES20.GL_TEXTURE_2D, 0, GLES20.GL_ALPHA,
         atlasAllocatedW, atlasAllocatedH, 0,
         GLES20.GL_ALPHA, GLES20.GL_UNSIGNED_BYTE, null
       )
-      allocatedPages = p + 1
+      allocatedPages[set] = p + 1
+      if (set > 0 && GLES20.glGetError() == GLES20.GL_OUT_OF_MEMORY) {
+        Log.w("AssAtlasRenderer", "no GPU memory for texture set $set page $p; using one set")
+        deleteSet(set)
+        sets = 1
+        currentSet = 0
+        uploadsLost = true
+        return false
+      }
+    }
+    return true
+  }
+
+  private fun drainGlErrors() {
+    var guard = 0
+    while (GLES20.glGetError() != GLES20.GL_NO_ERROR && guard++ < 16) Unit
+  }
+
+  private fun deleteSet(set: Int) {
+    if (allocatedPages[set] > 0) {
+      GLES20.glDeleteTextures(allocatedPages[set], atlasTexIds[set], 0)
+      atlasTexIds[set].fill(0)
+      allocatedPages[set] = 0
+    }
+    if (rgbaTexIds[set] != 0) {
+      GLES20.glDeleteTextures(1, intArrayOf(rgbaTexIds[set]), 0)
+      rgbaTexIds[set] = 0
+      rgbaAllocW[set] = 0
+      rgbaAllocH[set] = 0
     }
   }
 
+  /** Generates and binds a clamped, linearly filtered texture. */
+  private fun newTexture(): Int {
+    val tex = IntArray(1)
+    GLES20.glGenTextures(1, tex, 0)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+    return tex[0]
+  }
+
   fun onSurfaceCreated() {
-    glProgram = GlProgram(vertexShaderCode, fragmentShaderCode)
-    GlUtil.checkGlError()
-    glProgram.use()
-
-    aPosition = glProgram.getAttributeArrayLocationAndEnable("a_Position")
-    aTexCoord = glProgram.getAttributeArrayLocationAndEnable("a_TexCoord")
-    aColor = glProgram.getAttributeArrayLocationAndEnable("a_Color")
-    uTexture = glProgram.getUniformLocation("u_Texture")
-    uSurfaceSize = glProgram.getUniformLocation("u_SurfaceSize")
-    uRgba = glProgram.getUniformLocation("u_Rgba")
-
+    val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, vertexShaderCode)
+    try {
+      try {
+        atlasProgram = linkProgram(vertexShader, atlasFragmentShaderCode(highp = true))
+        compositeProgram = linkProgram(vertexShader, compositeFragmentShaderCode(highp = true))
+      } catch (e: GlUtil.GlException) {
+        // A driver that mishandles the highp varying gets the plain mediump shaders, which every
+        // GLES2 GPU compiles: subtitles keep showing at the old sampling precision.
+        Log.w("AssAtlasRenderer", "highp shaders failed, using mediump", e)
+        atlasProgram?.let { GLES20.glDeleteProgram(it.id) }
+        atlasProgram = null
+        atlasProgram = linkProgram(vertexShader, atlasFragmentShaderCode(highp = false))
+        compositeProgram = linkProgram(vertexShader, compositeFragmentShaderCode(highp = false))
+      }
+    } finally {
+      // Flagged for deletion; it lives on while the programs it's attached to do.
+      GLES20.glDeleteShader(vertexShader)
+    }
+    GLES20.glEnableVertexAttribArray(A_POSITION)
+    GLES20.glEnableVertexAttribArray(A_TEX_COORD)
+    GLES20.glEnableVertexAttribArray(A_COLOR)
     GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-    GLES20.glUniform1i(uTexture, 0)
+    useProgram(atlasProgram!!)
     // Atlas-page textures are generated lazily in allocateAtlasTexture/ensurePageTexture.
 
     val buf = IntArray(1)
@@ -1658,6 +1766,11 @@ private class AtlasRenderer(private val assHandler: AssHandler) {
     vertexBufferId = buf[0]
 
     GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+    // Nothing here needs dithering or depth; with an 8-bit buffer dithering at best does
+    // nothing and at worst adds noise to soft subtitle edges.
+    GLES20.glDisable(GLES20.GL_DITHER)
+    GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+    GLES20.glClearColor(0f, 0f, 0f, 0f)
     GLES20.glEnable(GLES20.GL_BLEND)
     // Store the translucent SurfaceView buffer premultiplied, matching Android
     // layer composition and avoiding a second alpha multiply on libass masks.
@@ -1667,6 +1780,55 @@ private class AtlasRenderer(private val assHandler: AssHandler) {
       GLES20.GL_ONE,
       GLES20.GL_ONE_MINUS_SRC_ALPHA
     )
+    GlUtil.checkGlError()
+  }
+
+  private fun compileShader(type: Int, source: String): Int {
+    val shader = GLES20.glCreateShader(type)
+    GLES20.glShaderSource(shader, source)
+    GLES20.glCompileShader(shader)
+    val status = IntArray(1)
+    GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+    if (status[0] != GLES20.GL_TRUE) {
+      val log = GLES20.glGetShaderInfoLog(shader)
+      GLES20.glDeleteShader(shader)
+      throw GlUtil.GlException("shader compile failed: $log")
+    }
+    return shader
+  }
+
+  private fun linkProgram(vertexShader: Int, fragmentSource: String): Program {
+    val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
+    val id = GLES20.glCreateProgram()
+    GLES20.glAttachShader(id, vertexShader)
+    GLES20.glAttachShader(id, fragmentShader)
+    GLES20.glBindAttribLocation(id, A_POSITION, "a_Position")
+    GLES20.glBindAttribLocation(id, A_TEX_COORD, "a_TexCoord")
+    GLES20.glBindAttribLocation(id, A_COLOR, "a_Color")
+    GLES20.glLinkProgram(id)
+    GLES20.glDeleteShader(fragmentShader)
+    val status = IntArray(1)
+    GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, status, 0)
+    if (status[0] != GLES20.GL_TRUE) {
+      val log = GLES20.glGetProgramInfoLog(id)
+      GLES20.glDeleteProgram(id)
+      throw GlUtil.GlException("program link failed: $log")
+    }
+    val program = Program(
+      id = id,
+      uTexture = GLES20.glGetUniformLocation(id, "u_Texture"),
+      uSurfaceSize = GLES20.glGetUniformLocation(id, "u_SurfaceSize")
+    )
+    GLES20.glUseProgram(id)
+    GLES20.glUniform1i(program.uTexture, 0)
+    currentProgram = program
+    return program
+  }
+
+  private fun useProgram(program: Program) {
+    if (currentProgram === program) return
+    GLES20.glUseProgram(program.id)
+    currentProgram = program
   }
 
   fun onSurfaceChanged(width: Int, height: Int) {
@@ -1675,51 +1837,75 @@ private class AtlasRenderer(private val assHandler: AssHandler) {
     // full-size so the GL upscales the lower-res atlas to fill the surface. The
     // u_SurfaceSize denominator must match the (scaled) libass frame so vertices,
     // baked in frame-space, still map across the whole surface.
-    val frameW = AssAtlasPipelineConfig.scaledForRender(width)
-    val frameH = AssAtlasPipelineConfig.scaledForRender(height)
-    assHandler.render?.setFrameSize(frameW, frameH)
+    val scaledW = AssAtlasPipelineConfig.scaledForRender(width)
+    val scaledH = AssAtlasPipelineConfig.scaledForRender(height)
+    assHandler.render?.setFrameSize(scaledW, scaledH)
     GLES20.glViewport(0, 0, width, height)
-    GLES20.glUniform2f(uSurfaceSize, frameW.toFloat(), frameH.toFloat())
+    frameW = scaledW.toFloat()
+    frameH = scaledH.toFloat()
+    val active = currentProgram
+    for (program in listOfNotNull(atlasProgram, compositeProgram)) {
+      useProgram(program)
+      GLES20.glUniform2f(program.uSurfaceSize, frameW, frameH)
+    }
+    active?.let { useProgram(it) }
   }
 
-  fun onDrawFrame(payload: AtlasDrawSnapshot, reuseUploads: Boolean) {
-    GlUtil.clearFocusedBuffers()
+  /** Clears the buffer to transparent. Clearing first also tells tiled GPUs not to load it. */
+  fun clear() {
+    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+  }
+
+  fun onDrawFrame(payload: AtlasDrawSnapshot, reuse: Boolean) {
+    clear()
+    val reuseUploads = reuse && !uploadsLost
+    uploadsLost = false
 
     val frame = payload.frame
     val quadCount = frame.quadCount
     if (quadCount == 0) return
 
     if (!reuseUploads) {
+      // New content goes to the set the frame on screen did not draw from.
+      currentSet = (currentSet + 1) % sets
       uploadVertices(payload.vertexBuf, quadCount)
+    } else {
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
     }
+    val set = currentSet
 
-    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
     val stride = AssAtlasPipelineConfig.BYTES_PER_VERTEX
-    GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, stride, 0)
-    GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, stride, 8)
-    GLES20.glVertexAttribPointer(aColor, 4, GLES20.GL_FLOAT, false, stride, 16)
-    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    GLES20.glVertexAttribPointer(A_POSITION, 2, GLES20.GL_FLOAT, false, stride, 0)
+    GLES20.glVertexAttribPointer(A_TEX_COORD, 2, GLES20.GL_FLOAT, false, stride, 8)
+    GLES20.glVertexAttribPointer(A_COLOR, 4, GLES20.GL_FLOAT, false, stride, 16)
 
     if (frame.mode == AssAtlasFrame.MODE_COMPOSITE) {
       // The whole frame is one premultiplied RGBA rect (atlasWidth × pageHeights[0])
       // at the start of the atlas buffer, drawn as the single emitted quad.
-      GLES20.glUniform1f(uRgba, 1f)
-      bindCompositeTexture()
-      if (!reuseUploads) uploadComposite(payload.atlasBuf, frame.atlasWidth, frame.pageHeights[0])
+      useProgram(compositeProgram!!)
+      bindCompositeTexture(set)
+      if (!reuseUploads) uploadComposite(set, payload.atlasBuf, frame.atlasWidth, frame.pageHeights[0])
       GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, quadCount * 6)
       return
     }
 
-    GLES20.glUniform1f(uRgba, 0f)
+    useProgram(atlasProgram!!)
     // Each atlas page is its own texture; its quads are one contiguous run in the
     // stream (page assignment is monotonic in painter order). Upload + draw each in
     // turn, which reproduces the libass blend order across pages.
+    var pageSet = set
     var quadOffset = 0
     for (p in 0 until frame.pageCount) {
       val pageQuads = frame.pageQuadCounts[p]
       if (pageQuads > 0) {
-        ensurePageTexture(p)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, atlasTexIds[p])
+        if (!ensurePageTexture(pageSet, p)) {
+          // Out of GPU memory for this set: one set from now on. This frame's earlier pages
+          // are already drawn (GL keeps a deleted texture until its draws are done); the rest
+          // go to set 0, and a redraw of this frame uploads every page again.
+          pageSet = 0
+          ensurePageTexture(0, p)
+        }
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, atlasTexIds[pageSet][p])
         if (!reuseUploads) uploadPage(payload.atlasBuf, p, frame.atlasWidth, frame.pageHeights[p])
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, quadOffset * 6, pageQuads * 6)
       }
@@ -1727,33 +1913,26 @@ private class AtlasRenderer(private val assHandler: AssHandler) {
     }
   }
 
-  /** Generates (once) and binds the RGBA composite texture. */
-  private fun bindCompositeTexture() {
-    if (rgbaTexId == 0) {
-      val tex = IntArray(1)
-      GLES20.glGenTextures(1, tex, 0)
-      rgbaTexId = tex[0]
-      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, rgbaTexId)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-      rgbaAllocW = 0
-      rgbaAllocH = 0
+  /** Generates (once) and binds [set]'s RGBA composite texture. */
+  private fun bindCompositeTexture(set: Int) {
+    if (rgbaTexIds[set] == 0) {
+      rgbaTexIds[set] = newTexture()
+      rgbaAllocW[set] = 0
+      rgbaAllocH[set] = 0
     } else {
-      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, rgbaTexId)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, rgbaTexIds[set])
     }
   }
 
   /** Uploads the composite RGBA rect from the start of the stacked atlas buffer into
    *  the bound composite texture. GLES2 has no UNPACK_ROW_LENGTH, so a sub-image
    *  update is only stride-correct at the allocated width; otherwise re-spec. */
-  private fun uploadComposite(atlasBuf: ByteBuffer, width: Int, height: Int) {
+  private fun uploadComposite(set: Int, atlasBuf: ByteBuffer, width: Int, height: Int) {
     if (width <= 0 || height <= 0) return
     atlasBuf.clear()
     atlasBuf.limit(width * height * 4)
     atlasBuf.position(0)
-    if (width == rgbaAllocW && height <= rgbaAllocH) {
+    if (width == rgbaAllocW[set] && height <= rgbaAllocH[set]) {
       GLES20.glTexSubImage2D(
         GLES20.GL_TEXTURE_2D, 0, 0, 0, width, height,
         GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, atlasBuf
@@ -1764,8 +1943,8 @@ private class AtlasRenderer(private val assHandler: AssHandler) {
         width, height, 0,
         GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, atlasBuf
       )
-      rgbaAllocW = width
-      rgbaAllocH = height
+      rgbaAllocW[set] = width
+      rgbaAllocH[set] = height
     }
   }
 
@@ -1793,27 +1972,27 @@ private class AtlasRenderer(private val assHandler: AssHandler) {
     val size = quadCount * AssAtlasPipelineConfig.BYTES_PER_QUAD
     vertexBuf.position(0).limit(size)
     GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
+    // A new data store each time (orphaning): the driver hands the old one to the frame
+    // still drawing from it instead of waiting for it.
     GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, size, vertexBuf, GLES20.GL_STREAM_DRAW)
   }
 
   fun onSurfaceDestroyed() {
-    if (allocatedPages > 0) {
-      GLES20.glDeleteTextures(allocatedPages, atlasTexIds, 0)
-      atlasTexIds.fill(0)
-      allocatedPages = 0
-    }
-    if (rgbaTexId != 0) {
-      val tex = intArrayOf(rgbaTexId)
-      GLES20.glDeleteTextures(1, tex, 0)
-      rgbaTexId = 0
-      rgbaAllocW = 0
-      rgbaAllocH = 0
-    }
+    for (set in 0 until createdSets) deleteSet(set)
     if (vertexBufferId != 0) {
-      val buf = intArrayOf(vertexBufferId)
-      GLES20.glDeleteBuffers(1, buf, 0)
+      GLES20.glDeleteBuffers(1, intArrayOf(vertexBufferId), 0)
       vertexBufferId = 0
     }
-    if (::glProgram.isInitialized) glProgram.delete()
+    for (program in listOfNotNull(atlasProgram, compositeProgram)) GLES20.glDeleteProgram(program.id)
+    atlasProgram = null
+    compositeProgram = null
+    currentProgram = null
+  }
+
+  private companion object {
+    const val A_POSITION = 0
+    const val A_TEX_COORD = 1
+    const val A_COLOR = 2
+    const val MAX_TEXTURE_SETS = 3
   }
 }

@@ -1208,7 +1208,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                         dataSourceFactory = playerDataSourceFactory,
                         extractorsFactory = effectiveExtractorsFactory,
                         renderersFactory = renderersFactory,
-                        assHandlerConfig = com.nuvio.tv.libass.media.AssHandlerConfig(
+                        // libass's glyph and bitmap caches sized by the device's RAM.
+                        assHandlerConfig = com.nuvio.tv.core.player.libass.LibassCaches.handlerConfig(
+                            context = context,
                             useCpuBlend = playerSettings.effectiveLibassRenderMode == com.nuvio.tv.data.local.LibassRenderMode.OVERLAY_CPU_BLEND
                         ),
                         recordVideoFrameTimes = playerSettings.effectiveLibassRenderMode == com.nuvio.tv.data.local.LibassRenderMode.OVERLAY_GPU_BLEND
