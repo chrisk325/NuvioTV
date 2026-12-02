@@ -294,7 +294,7 @@ final class MPVController {
     // MARK: Playback
 
     /// Sent when a stream names no User-Agent: the user's app-wide one (Settings > About >
-    /// Network), else nuviotv/1.0.0. Set per file, so a changed setting reaches the next stream.
+    /// Network), else nuviotvos/1.0.0. Set per file, so a changed setting reaches the next stream.
     static var defaultUserAgent: String { AppUserAgent.shared.orDefault(fallback: NuvioUserAgent.default) }
 
     func load(_ options: MPVLoadOptions) {

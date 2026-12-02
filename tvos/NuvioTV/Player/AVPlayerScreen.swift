@@ -91,7 +91,7 @@ final class AVPlayerModel: ObservableObject {
             options["AVURLAssetHTTPHeaderFieldsKey"] = request.headers
         }
         // The stream's own User-Agent (YouTube trailer links only play with the one they were asked
-        // with), else the app-wide one (Settings > About > Network), else nuviotv/1.0.0.
+        // with), else the app-wide one (Settings > About > Network), else nuviotvos/1.0.0.
         options[AVURLAssetHTTPUserAgentKey] =
             request.headers.first(where: { $0.key.caseInsensitiveCompare("User-Agent") == .orderedSame })?.value
             ?? AppUserAgent.shared.orDefault(fallback: NuvioUserAgent.default)

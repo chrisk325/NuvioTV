@@ -717,7 +717,7 @@ enum SubtitleFiles {
 
     private static func fetch(_ address: String, name index: Int, folder: URL, session: URLSession) async -> String? {
         guard let url = URL(string: address), url.scheme?.hasPrefix("http") == true else { return nil }
-        // The app-wide User-Agent (Settings > About > Network), else nuviotv/1.0.0.
+        // The app-wide User-Agent (Settings > About > Network), else nuviotvos/1.0.0.
         var request = URLRequest(url: url)
         request.setValue(AppUserAgent.shared.orDefault(fallback: NuvioUserAgent.default), forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await session.data(for: request),

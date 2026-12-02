@@ -234,7 +234,7 @@ final class ImageLoader: @unchecked Sendable {
                 if let saved = disk.read(raw) { return saved }
                 for attempt in 0..<2 {
                     do {
-                        // The app-wide User-Agent (Settings > About > Network), else nuviotv/1.0.0.
+                        // The app-wide User-Agent (Settings > About > Network), else nuviotvos/1.0.0.
                         var request = URLRequest(url: url)
                         request.setValue(AppUserAgent.shared.orDefault(fallback: NuvioUserAgent.default),
                                          forHTTPHeaderField: "User-Agent")
