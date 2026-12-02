@@ -47,7 +47,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -462,16 +461,16 @@ fun ContentCard(
                     }
                 }
 
-                // Only allocate animation state when trailer is actually playing.
-                val trailerCoverAlpha = if (shouldPlayTrailerPreview) {
-                    val alpha by animateFloatAsState(
+                // Only allocate animation state when trailer is actually playing. Kept as State and
+                // read inside graphicsLayer so the fade redraws without recomposing the card.
+                val trailerCoverAlpha: State<Float>? = if (shouldPlayTrailerPreview) {
+                    animateFloatAsState(
                         targetValue = if (!trailerFirstFrameRendered) 1f else 0f,
                         animationSpec = tween(durationMillis = 250),
                         label = "trailerCoverAlpha"
                     )
-                    alpha
                 } else {
-                    0f
+                    null
                 }
 
                 if (shouldPlayTrailerPreview) {
@@ -507,7 +506,7 @@ fun ContentCard(
                         imageLoader = posterImageLoader,
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = trailerCoverAlpha },
+                            .graphicsLayer { alpha = trailerCoverAlpha?.value ?: 0f },
                         contentScale = ContentScale.Crop
                     )
                 }
@@ -518,9 +517,6 @@ fun ContentCard(
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
                             .height(96.dp)
-                            .graphicsLayer {
-                                compositingStrategy = CompositingStrategy.Offscreen
-                            }
                             .drawWithCache {
                                 val gradient = Brush.verticalGradient(
                                     colors = listOf(
@@ -574,7 +570,6 @@ fun ContentCard(
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(1.5f)
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .drawWithCache {
                                 val gradient = Brush.verticalGradient(
                                     colorStops = arrayOf(
@@ -604,7 +599,6 @@ fun ContentCard(
                         modifier = Modifier
                             .fillMaxSize()
                             .zIndex(1.5f)
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .drawWithCache {
                                 val gradient = Brush.verticalGradient(
                                     colorStops = arrayOf(

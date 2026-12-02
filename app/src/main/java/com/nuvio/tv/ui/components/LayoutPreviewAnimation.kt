@@ -50,7 +50,7 @@ private fun AnimatedClassicLayoutPreview(
     accentColor: Color
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "classicPreview")
-    val scrollOffset by infiniteTransition.animateFloat(
+    val scrollOffset = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -62,7 +62,8 @@ private fun AnimatedClassicLayoutPreview(
     ClassicLayoutPreviewFrame(
         modifier = modifier,
         accentColor = accentColor,
-        scrollOffset = scrollOffset
+        // Read only inside the Canvas draw lambda: the preview redraws, never recomposes.
+        scrollOffset = { scrollOffset.value }
     )
 }
 
@@ -74,7 +75,7 @@ private fun StaticClassicLayoutPreview(
     ClassicLayoutPreviewFrame(
         modifier = modifier,
         accentColor = accentColor,
-        scrollOffset = 0f
+        scrollOffset = { 0f }
     )
 }
 
@@ -82,14 +83,14 @@ private fun StaticClassicLayoutPreview(
 private fun ClassicLayoutPreviewFrame(
     modifier: Modifier,
     accentColor: Color,
-    scrollOffset: Float
+    scrollOffset: () -> Float
 ) {
     val bgColor = NuvioTheme.colors.Background
     val cardColor = accentColor.copy(alpha = 0.6f)
     val cardColorDim = accentColor.copy(alpha = 0.3f)
 
     LayoutPreviewFrame(modifier = modifier, background = bgColor) {
-        drawClassicLayoutPreview(scrollOffset, cardColor, cardColorDim)
+        drawClassicLayoutPreview(scrollOffset(), cardColor, cardColorDim)
     }
 }
 
@@ -163,7 +164,7 @@ private fun AnimatedGridLayoutPreview(
     accentColor: Color
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "gridPreview")
-    val scrollOffset by infiniteTransition.animateFloat(
+    val scrollOffset = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -176,7 +177,8 @@ private fun AnimatedGridLayoutPreview(
     GridLayoutPreviewFrame(
         modifier = modifier,
         accentColor = accentColor,
-        scrollOffset = scrollOffset
+        // Read only inside the Canvas draw lambda: the preview redraws, never recomposes.
+        scrollOffset = { scrollOffset.value }
     )
 }
 
@@ -188,7 +190,7 @@ private fun StaticGridLayoutPreview(
     GridLayoutPreviewFrame(
         modifier = modifier,
         accentColor = accentColor,
-        scrollOffset = 0f
+        scrollOffset = { 0f }
     )
 }
 
@@ -196,14 +198,14 @@ private fun StaticGridLayoutPreview(
 private fun GridLayoutPreviewFrame(
     modifier: Modifier,
     accentColor: Color,
-    scrollOffset: Float
+    scrollOffset: () -> Float
 ) {
     val bgColor = NuvioTheme.colors.Background
     val cardColor = accentColor.copy(alpha = 0.5f)
     val cardColorAlt = accentColor.copy(alpha = 0.3f)
 
     LayoutPreviewFrame(modifier = modifier, background = bgColor) {
-        drawGridLayoutPreview(scrollOffset, cardColor, cardColorAlt)
+        drawGridLayoutPreview(scrollOffset(), cardColor, cardColorAlt)
     }
 }
 
@@ -261,7 +263,7 @@ private fun AnimatedModernLayoutPreview(
     accentColor: Color
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "modernPreview")
-    val scrollOffset by infiniteTransition.animateFloat(
+    val scrollOffset = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -274,7 +276,8 @@ private fun AnimatedModernLayoutPreview(
     ModernLayoutPreviewFrame(
         modifier = modifier,
         accentColor = accentColor,
-        scrollOffset = scrollOffset
+        // Read only inside the Canvas draw lambda: the preview redraws, never recomposes.
+        scrollOffset = { scrollOffset.value }
     )
 }
 
@@ -286,7 +289,7 @@ private fun StaticModernLayoutPreview(
     ModernLayoutPreviewFrame(
         modifier = modifier,
         accentColor = accentColor,
-        scrollOffset = 0f
+        scrollOffset = { 0f }
     )
 }
 
@@ -294,10 +297,10 @@ private fun StaticModernLayoutPreview(
 private fun ModernLayoutPreviewFrame(
     modifier: Modifier,
     accentColor: Color,
-    scrollOffset: Float
+    scrollOffset: () -> Float
 ) {
     LayoutPreviewFrame(modifier = modifier, background = NuvioTheme.colors.Background) {
-        drawModernLayoutPreview(scrollOffset, accentColor)
+        drawModernLayoutPreview(scrollOffset(), accentColor)
     }
 }
 

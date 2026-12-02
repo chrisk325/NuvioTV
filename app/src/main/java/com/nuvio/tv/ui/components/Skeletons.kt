@@ -47,6 +47,9 @@ fun StreamsSkeletonList(
     showAddonLogo: Boolean = true,
     itemCount: Int = 6
 ) {
+    // One shared shimmer for the whole list, read only in the draw phase so the
+    // skeleton cards never recompose while the shimmer animates.
+    val shimmer = rememberSkeletonShimmer()
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -55,7 +58,7 @@ fun StreamsSkeletonList(
         contentPadding = PaddingValues(vertical = NuvioTheme.spacing.sm)
     ) {
         items(itemCount) {
-            StreamCardSkeleton(showAddonLogo = showAddonLogo, shimmerBrush = rememberShimmerBrush())
+            StreamCardSkeleton(showAddonLogo = showAddonLogo, shimmer = shimmer)
         }
     }
 }
@@ -64,7 +67,7 @@ fun StreamsSkeletonList(
 fun StreamCardSkeleton(
     modifier: Modifier = Modifier,
     showAddonLogo: Boolean = true,
-    shimmerBrush: Brush = rememberShimmerBrush()
+    shimmer: SkeletonShimmer = rememberSkeletonShimmer()
 ) {
     Box(
         modifier = modifier
@@ -82,11 +85,11 @@ fun StreamCardSkeleton(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
             ) {
-                SkeletonBar(width = 180.dp, height = NuvioTheme.spacing.lg, brush = shimmerBrush, cornerRadius = 10.dp)
-                SkeletonBar(width = 140.dp, height = NuvioTheme.spacing.md, brush = shimmerBrush, cornerRadius = 10.dp)
+                SkeletonBar(width = 180.dp, height = NuvioTheme.spacing.lg, shimmer = shimmer, cornerRadius = 10.dp)
+                SkeletonBar(width = 140.dp, height = NuvioTheme.spacing.md, shimmer = shimmer, cornerRadius = 10.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
-                    SkeletonBar(width = 64.dp, height = NuvioTheme.spacing.lg, brush = shimmerBrush, cornerRadius = 10.dp)
-                    SkeletonBar(width = 52.dp, height = NuvioTheme.spacing.lg, brush = shimmerBrush, cornerRadius = 10.dp)
+                    SkeletonBar(width = 64.dp, height = NuvioTheme.spacing.lg, shimmer = shimmer, cornerRadius = 10.dp)
+                    SkeletonBar(width = 52.dp, height = NuvioTheme.spacing.lg, shimmer = shimmer, cornerRadius = 10.dp)
                 }
             }
 
@@ -98,10 +101,10 @@ fun StreamCardSkeleton(
                         modifier = Modifier
                             .size(NuvioTheme.spacing.xxl)
                             .clip(RoundedCornerShape(NuvioTheme.radii.sm))
-                            .background(shimmerBrush)
+                            .shimmerBackground(shimmer)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    SkeletonBar(width = 64.dp, height = 10.dp, brush = shimmerBrush, cornerRadius = NuvioTheme.spacing.sm)
+                    SkeletonBar(width = 64.dp, height = 10.dp, shimmer = shimmer, cornerRadius = NuvioTheme.spacing.sm)
                 }
             }
         }
@@ -443,6 +446,26 @@ fun SkeletonPill(
 }
 
 @Composable
+fun SkeletonBar(
+    width: Dp,
+    height: Dp,
+    shimmer: SkeletonShimmer,
+    cornerRadius: Dp = NuvioTheme.spacing.sm
+) {
+    ShimmerBar(width = width, height = height, shimmer = shimmer, cornerRadius = cornerRadius)
+}
+
+@Composable
+fun SkeletonBar(
+    width: Float,
+    height: Dp,
+    shimmer: SkeletonShimmer,
+    cornerRadius: Dp = NuvioTheme.spacing.sm
+) {
+    ShimmerBar(width = width, height = height, shimmer = shimmer, cornerRadius = cornerRadius)
+}
+
+@Composable
 private fun skeletonShimmerColors(backdropAware: Boolean): List<Color> =
     if (backdropAware) {
         listOf(
@@ -538,22 +561,3 @@ private fun ShimmerPill(
     )
 }
 
-@Composable
-fun rememberShimmerBrush(backdropAware: Boolean = false): Brush {
-    val shimmerColors = skeletonShimmerColors(backdropAware)
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translate by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing)
-        ),
-        label = "shimmer_translate"
-    )
-
-    return Brush.linearGradient(
-        colors = shimmerColors,
-        start = Offset(translate - 1000f, 0f),
-        end = Offset(translate, 0f)
-    )
-}

@@ -2128,7 +2128,9 @@ private fun ProfilePinOverlay(
     var internalErrorMessage by remember(state) { mutableStateOf<String?>(null) }
     var isInputFocused by remember(state) { mutableStateOf(false) }
     val shakeOffset = remember(state) { androidx.compose.animation.core.Animatable(0f) }
-    val cursorAlpha by rememberInfiniteTransition(label = "pinCursor").animateFloat(
+    // Kept as State and read only in the draw phase so the blinking cursor never
+    // recomposes the PIN overlay.
+    val cursorAlphaState = rememberInfiniteTransition(label = "pinCursor").animateFloat(
         initialValue = 0.25f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -2347,7 +2349,7 @@ private fun ProfilePinOverlay(
                 isWorking = isWorking,
                 isErrorState = isErrorState,
                 isInputFocused = isInputFocused,
-                cursorAlpha = cursorAlpha,
+                cursorAlpha = { cursorAlphaState.value },
                 compactMode = shouldUseCompactLayout,
                 modifier = Modifier.graphicsLayer {
                     translationX = shakeOffset.value
@@ -2434,7 +2436,7 @@ private fun ProfilePinBoxes(
     isWorking: Boolean,
     isErrorState: Boolean,
     isInputFocused: Boolean,
-    cursorAlpha: Float,
+    cursorAlpha: () -> Float,
     compactMode: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -2527,7 +2529,8 @@ private fun ProfilePinBoxes(
                             modifier = Modifier
                                 .width(NuvioTheme.spacing.xxs)
                                 .height(activeCursorHeight)
-                                .background(Color.White.copy(alpha = cursorAlpha))
+                                .graphicsLayer { alpha = cursorAlpha() }
+                                .background(Color.White)
                         )
                     }
                 }

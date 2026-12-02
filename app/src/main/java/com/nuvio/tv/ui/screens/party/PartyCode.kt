@@ -36,7 +36,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -149,7 +149,7 @@ private fun CodeSlot(
 @Composable
 private fun Caret() {
     val transition = rememberInfiniteTransition(label = "codeCaret")
-    val alpha by transition.animateFloat(
+    val alpha = transition.animateFloat(
         initialValue = 1f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
@@ -159,7 +159,7 @@ private fun Caret() {
         modifier = Modifier
             .width(NuvioTheme.strokes.medium)
             .height(26.dp)
-            .alpha(alpha)
+            .graphicsLayer { this.alpha = alpha.value }
             .background(NuvioTheme.colors.Secondary),
     )
 }

@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,9 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as DrawSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -72,7 +69,7 @@ internal fun ClassicFocusGradientBackdrop(
     var activeSlot by remember { mutableIntStateOf(0) }
     // crossfadeProgress: 0 = slot 0 fully visible, 1 = slot 1 fully visible
     var crossfadeTarget by remember { mutableFloatStateOf(0f) }
-    val crossfadeProgress by animateFloatAsState(
+    val crossfadeProgress = animateFloatAsState(
         targetValue = crossfadeTarget,
         animationSpec = tween(durationMillis = overlayDuration),
         label = "classicFocusGradientCrossfade"
@@ -122,43 +119,27 @@ internal fun ClassicFocusGradientBackdrop(
 
     val color0 = slotColors.first
     val color1 = slotColors.second
-    val alpha0 = 1f - crossfadeProgress
-    val alpha1 = crossfadeProgress
 
-    // Skip compositing entirely when both layers are invisible.
-    if ((color0 == Color.Transparent || alpha0 < 0.005f) &&
-        (color1 == Color.Transparent || alpha1 < 0.005f)
-    ) return
+    // Skip composing entirely when neither slot has a colour.
+    if (color0 == Color.Transparent && color1 == Color.Transparent) return
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // Each slot is a single gradient rect, so drawing it with modulated alpha is identical to
+    // fading a separate layer, without two full-screen offscreen buffers. The crossfade
+    // progress is read only in the draw phase, so the animation never recomposes.
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val progress = crossfadeProgress.value
+        val alpha0 = 1f - progress
+        val alpha1 = progress
         if (color0 != Color.Transparent && alpha0 >= 0.005f) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = alpha0
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-            ) {
-                drawFocusGradient(color0)
-            }
+            drawFocusGradient(color0, alpha0)
         }
         if (color1 != Color.Transparent && alpha1 >= 0.005f) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = alpha1
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-            ) {
-                drawFocusGradient(color1)
-            }
+            drawFocusGradient(color1, alpha1)
         }
     }
 }
 
-private fun DrawScope.drawFocusGradient(color: Color) {
+private fun DrawScope.drawFocusGradient(color: Color, alpha: Float) {
     if (color == Color.Transparent) return
     val firstVisibleX = size.width * 0.29f
     val brush = Brush.linearGradient(
@@ -175,7 +156,8 @@ private fun DrawScope.drawFocusGradient(color: Color) {
     drawRect(
         brush = brush,
         topLeft = Offset(firstVisibleX, 0f),
-        size = DrawSize(size.width - firstVisibleX, size.height)
+        size = DrawSize(size.width - firstVisibleX, size.height),
+        alpha = alpha
     )
 }
 
