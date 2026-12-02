@@ -717,7 +717,10 @@ enum SubtitleFiles {
 
     private static func fetch(_ address: String, name index: Int, folder: URL, session: URLSession) async -> String? {
         guard let url = URL(string: address), url.scheme?.hasPrefix("http") == true else { return nil }
-        guard let (data, response) = try? await session.data(from: url),
+        // The app-wide User-Agent (Settings > About > Network), when one is chosen.
+        var request = URLRequest(url: url)
+        if let agent = AppUserAgent.shared.custom { request.setValue(agent, forHTTPHeaderField: "User-Agent") }
+        guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
               !data.isEmpty else { return nil }
         let ext = url.pathExtension.lowercased()

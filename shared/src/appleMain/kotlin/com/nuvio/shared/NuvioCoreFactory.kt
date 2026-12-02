@@ -28,6 +28,8 @@ fun createNuvioCore(config: NuvioConfig): NuvioCore {
 /** Profile 1 keeps the original "nuvio." keys so existing data stays where it was. */
 fun createNuvioCoreForProfile(config: NuvioConfig, profileIndex: Int): NuvioCore {
     val device = UserDefaultsStore(prefix = "nuvio.device.")
+    // The app-wide User-Agent (device-wide, like on Android) before anything makes a request.
+    com.nuvio.shared.network.AppUserAgent.initialize(device)
     com.nuvio.shared.settings.ProfileStore(device).lastProfileIndex = profileIndex
     return NuvioCore(
         store = UserDefaultsStore(prefix = if (profileIndex == 1) "nuvio." else "nuvio.p$profileIndex."),

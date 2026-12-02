@@ -89,10 +89,12 @@ final class AVPlayerModel: ObservableObject {
         if !request.headers.isEmpty {
             // Widely used AVURLAsset option for per-request HTTP headers (proxyHeaders.request).
             options["AVURLAssetHTTPHeaderFieldsKey"] = request.headers
-            // The User-Agent itself (YouTube trailer links only play with the one they were asked with).
-            if let agent = request.headers.first(where: { $0.key.caseInsensitiveCompare("User-Agent") == .orderedSame })?.value {
-                options[AVURLAssetHTTPUserAgentKey] = agent
-            }
+        }
+        // The stream's own User-Agent (YouTube trailer links only play with the one they were asked
+        // with), else the app-wide one (Settings > About > Network), else AVPlayer's own.
+        if let agent = request.headers.first(where: { $0.key.caseInsensitiveCompare("User-Agent") == .orderedSame })?.value
+            ?? AppUserAgent.shared.custom {
+            options[AVURLAssetHTTPUserAgentKey] = agent
         }
         let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
         item.externalMetadata = [metadataItem(.commonIdentifierTitle, request.title)]

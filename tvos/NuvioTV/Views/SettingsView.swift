@@ -65,7 +65,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .accounts: return "Nuvio, Trakt, Simkl, MDBList, AniList"
         case .debrid: return "Torbox, Premiumize, Real-Debrid"
         case .servers: return "Jellyfin and Emby"
-        case .about: return "Version, image cache, credits"
+        case .about: return "Version, image cache, network, credits"
         }
     }
 }
@@ -491,6 +491,8 @@ private struct AboutSettingsPane: View {
     @State private var cacheBytes: Int?
     @State private var confirmClear = false
     @State private var isClearing = false
+    /// The app-wide User-Agent ("" = default), read again each time the pane shows.
+    @State private var userAgent = AppUserAgent.shared.userAgent
 
     var body: some View {
         List {
@@ -509,6 +511,18 @@ private struct AboutSettingsPane: View {
             } footer: {
                 Text("Posters, backdrops, logos and animated covers saved on this Apple TV. Clearing frees the space; images download again as they're shown.")
             }
+            Section {
+                NavigationLink {
+                    AppUserAgentSettingsView()
+                } label: {
+                    LabeledContent("User-Agent", value: userAgent.isEmpty ? "Default" : userAgent)
+                        .lineLimit(1)
+                }
+            } header: {
+                Text("Network")
+            } footer: {
+                Text("How Nuvio names itself to add-ons, artwork servers and stream hosts.")
+            }
             Section("Built with") {
                 LabeledContent("Player", value: "mpv via MPVKit")
                 LabeledContent("Subtitles", value: "libass")
@@ -518,6 +532,7 @@ private struct AboutSettingsPane: View {
         }
         .padding(.horizontal, 30)
         .task { cacheBytes = await ImageLoader.shared.diskUsage() }
+        .onAppear { userAgent = AppUserAgent.shared.userAgent }
         .alert("Clear image cache?", isPresented: $confirmClear) {
             Button("Clear", role: .destructive) { clearCache() }
             Button("Cancel", role: .cancel) {}
@@ -693,5 +708,44 @@ private struct HomeCatalogsSettings: View {
             }
         }
         .navigationTitle("Catalogs on Home")
+    }
+}
+
+
+/// Settings > About > Network > User-Agent (port of the Android app's app-wide User-Agent dialog).
+struct AppUserAgentSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var value = AppUserAgent.shared.userAgent
+    @State private var invalid = false
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Custom User-Agent", text: $value)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onChange(of: value) { _, _ in invalid = false }
+                if invalid {
+                    Text("Use printable ASCII characters only, on one line, up to 256 characters.")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
+            } header: {
+                Text("User-Agent")
+            } footer: {
+                Text("Used while browsing catalogs, fetching streams and playing them, and for artwork and subtitles. A User-Agent an add-on sets for its own stream is kept. Leave blank for the default.")
+            }
+            Section {
+                Button("Save") {
+                    if AppUserAgent.shared.setUserAgent(newValue: value) { dismiss() } else { invalid = true }
+                }
+                Button("Reset to default") {
+                    _ = AppUserAgent.shared.setUserAgent(newValue: "")
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) { dismiss() }
+            }
+        }
+        .padding(.horizontal, 30)
     }
 }

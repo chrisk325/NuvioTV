@@ -235,7 +235,12 @@ final class ImageLoader: @unchecked Sendable {
                 if let saved = disk.read(raw) { return saved }
                 for attempt in 0..<2 {
                     do {
-                        let (data, response) = try await session.data(from: url)
+                        // The app-wide User-Agent (Settings > About > Network) replaces the built-in one.
+                        var request = URLRequest(url: url)
+                        if let agent = AppUserAgent.shared.custom {
+                            request.setValue(agent, forHTTPHeaderField: "User-Agent")
+                        }
+                        let (data, response) = try await session.data(for: request)
                         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
                         if !data.isEmpty { disk.write(data, for: raw) }
                         return data
