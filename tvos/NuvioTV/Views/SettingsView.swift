@@ -515,7 +515,7 @@ private struct AboutSettingsPane: View {
                 NavigationLink {
                     AppUserAgentSettingsView()
                 } label: {
-                    LabeledContent("User-Agent", value: userAgent.isEmpty ? "Default" : userAgent)
+                    LabeledContent("User-Agent", value: userAgent.isEmpty ? NuvioUserAgent.default : userAgent)
                         .lineLimit(1)
                 }
             } header: {
@@ -712,6 +712,11 @@ private struct HomeCatalogsSettings: View {
 }
 
 
+/// Nuvio's own User-Agent, shown as the default (the shared core's NUVIO_USER_AGENT).
+enum NuvioUserAgent {
+    static let `default` = "nuviotv/1.0.0"
+}
+
 /// Settings > About > Network > User-Agent (port of the Android app's app-wide User-Agent dialog).
 struct AppUserAgentSettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -721,7 +726,7 @@ struct AppUserAgentSettingsView: View {
     var body: some View {
         List {
             Section {
-                TextField("Custom User-Agent", text: $value)
+                TextField(NuvioUserAgent.default, text: $value)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .onChange(of: value) { _, _ in invalid = false }
