@@ -252,14 +252,14 @@ final class NntpProviderTuner {
             guard let candidate = TunePlan.fastestConnections(round) else { return .failed("Too little arrived to measure a speed.") }
             var repeats: [Int: Double] = [:]
             for count in TunePlan.countsToRepeat(current: current, candidate: candidate, initial: initial) {
-                if let repeat = try await measure(.connections, port: port, tls: tls, connections: count), repeat.connections == count {
-                    repeats[count] = repeat.mbps
+                if let again = try await measure(.connections, port: port, tls: tls, connections: count), again.connections == count {
+                    repeats[count] = again.mbps
                 }
             }
-            let final = readings.filter { $0.port == port && $0.tls == tls }
-            guard let fastest = TunePlan.fastestConnections(final) else { return .failed("Too little arrived to measure a speed.") }
+            let measured = readings.filter { $0.port == port && $0.tls == tls }
+            guard let fastest = TunePlan.fastestConnections(measured) else { return .failed("Too little arrived to measure a speed.") }
             let recommended = TunePlan.recommend(current: current, fastest: fastest, limit: limit, tried: tried, initial: initial, repeats: repeats)
-            let speeds = TunePlan.averages(final) { $0.connections }
+            let speeds = TunePlan.averages(measured) { $0.connections }
             let mbps = speeds[recommended] ?? speeds.filter { $0.key <= recommended }.max { $0.key < $1.key }?.value ?? speeds[fastest] ?? 0
             return .success(TuneResult(limit: limit, tried: tried, port: port, tls: tls, connections: recommended,
                                        fastestConnections: fastest, mbps: mbps, readings: readings, downloadedBytes: downloaded))
