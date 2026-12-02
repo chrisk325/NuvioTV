@@ -102,6 +102,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // Device-wide content cache settings are read synchronously by the image and network
         // pipelines, so load them before anything can make a request.
         CacheSettingsRepository.initialize(this)
+        com.nuvio.tv.core.network.AppUserAgentRepository.initialize(this)
         super.onCreate()
         com.nuvio.tv.ui.screens.player.seekpreview.SeekPreviewAndroid.initialize(this)
         registerActivityLifecycleCallbacks(com.nuvio.tv.core.usenet.UsenetAppLifecycle())
@@ -147,6 +148,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 .addInterceptor(PlexArtworkInterceptor { if (::plexArtworkSigner.isInitialized) plexArtworkSigner else null })
                 .addNetworkInterceptor(PlexArtworkInterceptor.Token { if (::plexArtworkSigner.isInitialized) plexArtworkSigner else null })
                 .addInterceptor(SiloArtworkInterceptor({ if (::siloArtworkRefresher.isInitialized) siloArtworkRefresher else null }))
+                .addInterceptor(com.nuvio.tv.core.network.AppUserAgentInterceptor())
                 .addInterceptor { chain ->
                     try {
                         chain.proceed(chain.request())

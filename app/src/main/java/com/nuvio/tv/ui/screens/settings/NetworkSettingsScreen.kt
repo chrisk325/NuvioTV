@@ -406,6 +406,7 @@ fun AdvancedSettingsContent(
     val networkListState = rememberLazyListState()
     var showExperienceModeConfirmation by remember { mutableStateOf(false) }
     var showSentryDialog by remember { mutableStateOf(false) }
+    var showUserAgentDialog by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = networkListState,
@@ -590,6 +591,21 @@ fun AdvancedSettingsContent(
                             )
                         )
                     }
+                )
+            }
+        }
+
+        item(key = "network_settings") {
+            val userAgent by com.nuvio.tv.core.network.AppUserAgentRepository.userAgent.collectAsStateWithLifecycle()
+            SettingsGroupCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = stringResource(R.string.advanced_section_network)
+            ) {
+                SettingsActionRow(
+                    title = stringResource(R.string.advanced_user_agent),
+                    subtitle = stringResource(R.string.advanced_user_agent_subtitle),
+                    value = userAgent.ifEmpty { stringResource(R.string.advanced_user_agent_default) },
+                    onClick = { showUserAgentDialog = true }
                 )
             }
         }
@@ -870,6 +886,13 @@ fun AdvancedSettingsContent(
         )
     }
 
+    if (showUserAgentDialog) {
+        AppUserAgentDialog(
+            current = com.nuvio.tv.core.network.AppUserAgentRepository.userAgent.value,
+            onDismiss = { showUserAgentDialog = false }
+        )
+    }
+
     if (showSentryDialog) {
         SentrySettingsDialog(
             enabled = uiState.sentryEnabled,
@@ -880,6 +903,46 @@ fun AdvancedSettingsContent(
             },
             onDismiss = { showSentryDialog = false }
         )
+    }
+}
+
+@Composable
+private fun AppUserAgentDialog(current: String, onDismiss: () -> Unit) {
+    var value by remember { mutableStateOf(current) }
+    var invalid by remember { mutableStateOf(false) }
+    com.nuvio.tv.ui.components.NuvioDialog(
+        title = stringResource(R.string.advanced_user_agent),
+        subtitle = stringResource(R.string.advanced_user_agent_note),
+        onDismiss = onDismiss
+    ) {
+        SourceField(stringResource(R.string.advanced_user_agent_label), value, {
+            value = it
+            invalid = false
+        })
+        if (invalid) {
+            Text(
+                text = stringResource(R.string.advanced_user_agent_invalid),
+                style = MaterialTheme.typography.bodySmall,
+                color = NuvioTheme.colors.Error
+            )
+        }
+        SettingsDialogActionRow {
+            SettingsDialogActionButton(
+                text = stringResource(R.string.advanced_user_agent_reset),
+                onClick = {
+                    com.nuvio.tv.core.network.AppUserAgentRepository.setUserAgent("")
+                    onDismiss()
+                }
+            )
+            SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
+            SettingsDialogActionButton(
+                text = stringResource(R.string.action_save),
+                primary = true,
+                onClick = {
+                    if (com.nuvio.tv.core.network.AppUserAgentRepository.setUserAgent(value)) onDismiss() else invalid = true
+                }
+            )
+        }
     }
 }
 

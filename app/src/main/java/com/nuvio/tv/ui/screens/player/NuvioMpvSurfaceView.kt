@@ -908,6 +908,9 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     }
 
     private fun applyHeaders(headers: Map<String, String>) {
+        // Per file, so a changed app-wide User-Agent reaches a view that is already set up; a
+        // User-Agent in the stream's own headers below still wins.
+        mpv.setPropertyString("user-agent", PlayerMediaSourceFactory.DEFAULT_USER_AGENT)
         if (headers.isEmpty()) {
             mpv.setPropertyString("http-header-fields", "")
             return

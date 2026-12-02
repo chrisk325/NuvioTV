@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.usenet
 
+import com.nuvio.tv.core.network.AppUserAgentRepository
 import android.content.Context
 import com.nuvio.tv.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,15 +35,15 @@ data class UsenetConfiguration(
     val maxConsecutiveMissing: Int = 2,
     val fallbackEnabled: Boolean = false,
     val fallbackMaxAttempts: Int = 5,
-    /** Blank means [NUVIO_USER_AGENT]; only a User-Agent the user chose is stored. */
+    /** Blank means the app-wide User-Agent, else [NUVIO_USER_AGENT]; only a User-Agent the user chose is stored. */
     val searchUserAgent: String = "",
-    /** Blank means [NUVIO_USER_AGENT]; independent of the search User-Agent. */
+    /** Blank means the app-wide User-Agent, else [NUVIO_USER_AGENT]; independent of the search User-Agent. */
     val downloadUserAgent: String = ""
 ) {
     /** Sent by built-in indexer searches, capability checks and connection tests. */
-    val searchAgent: String get() = searchUserAgent.trim().ifEmpty { NUVIO_USER_AGENT }
+    val searchAgent: String get() = searchUserAgent.trim().ifEmpty { AppUserAgentRepository.orDefault(NUVIO_USER_AGENT) }
     /** Sent by NZB downloads, unless an addon supplies its own User-Agent. */
-    val downloadAgent: String get() = downloadUserAgent.trim().ifEmpty { NUVIO_USER_AGENT }
+    val downloadAgent: String get() = downloadUserAgent.trim().ifEmpty { AppUserAgentRepository.orDefault(NUVIO_USER_AGENT) }
 }
 
 /** Device-local tuning; never contains provider credentials or NZB URLs. */
@@ -53,8 +54,10 @@ class UsenetSettings @Inject constructor(@ApplicationContext private val context
     val settings = state.asStateFlow()
 
     fun update(configuration: UsenetConfiguration) {
-        // Saving Nuvio's own User-Agent keeps the automatic one, which follows app updates.
-        fun customAgent(agent: String) = agent.trim().takeUnless { it == NUVIO_USER_AGENT }.orEmpty()
+        // Saving the default shown in the editor (Nuvio's own, or the app-wide one) keeps the
+        // automatic one, which follows app updates and the app-wide setting.
+        fun customAgent(agent: String) = agent.trim()
+            .takeUnless { it == NUVIO_USER_AGENT || it == AppUserAgentRepository.custom }.orEmpty()
         val value = configuration.copy(
             searchUserAgent = customAgent(configuration.searchUserAgent),
             downloadUserAgent = customAgent(configuration.downloadUserAgent)
