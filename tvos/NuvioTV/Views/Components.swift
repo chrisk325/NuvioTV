@@ -165,7 +165,6 @@ final class ImageLoader: @unchecked Sendable {
         config.timeoutIntervalForRequest = 30
         config.httpMaximumConnectionsPerHost = 6
         config.httpAdditionalHeaders = [
-            "User-Agent": "Mozilla/5.0 (AppleTV; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
             "Accept": "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5",
         ]
         session = URLSession(configuration: config)
@@ -235,11 +234,10 @@ final class ImageLoader: @unchecked Sendable {
                 if let saved = disk.read(raw) { return saved }
                 for attempt in 0..<2 {
                     do {
-                        // The app-wide User-Agent (Settings > About > Network) replaces the built-in one.
+                        // The app-wide User-Agent (Settings > About > Network), else nuviotv/1.0.0.
                         var request = URLRequest(url: url)
-                        if let agent = AppUserAgent.shared.custom {
-                            request.setValue(agent, forHTTPHeaderField: "User-Agent")
-                        }
+                        request.setValue(AppUserAgent.shared.orDefault(fallback: NuvioUserAgent.default),
+                                         forHTTPHeaderField: "User-Agent")
                         let (data, response) = try await session.data(for: request)
                         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
                         if !data.isEmpty { disk.write(data, for: raw) }
