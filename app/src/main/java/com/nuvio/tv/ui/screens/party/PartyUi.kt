@@ -26,7 +26,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -285,7 +284,7 @@ internal fun SeatsHero(
 @Composable
 internal fun PulsingDot() {
     val transition = rememberInfiniteTransition(label = "pulsingDot")
-    val alpha by transition.animateFloat(
+    val alpha = transition.animateFloat(
         initialValue = 1f,
         targetValue = 0.25f,
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
@@ -294,7 +293,7 @@ internal fun PulsingDot() {
     Box(
         modifier = Modifier
             .size(8.dp)
-            .alpha(alpha)
+            .graphicsLayer { this.alpha = alpha.value }
             .clip(CircleShape)
             .background(NuvioTheme.colors.Secondary),
     )
