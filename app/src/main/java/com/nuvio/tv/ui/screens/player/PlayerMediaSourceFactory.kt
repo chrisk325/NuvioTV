@@ -602,9 +602,13 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         private const val BDAV_TIMESTAMP_SEARCH_BYTES = 10_000 * TsExtractor.TS_PACKET_SIZE
         private const val PLAYLIST_CLIP_PLACEHOLDER_MS = 60_000L
         private const val AUTO_VOD_CACHE_FLOOR_BYTES = 2L * 1024L * 1024L * 1024L
-        internal const val DEFAULT_USER_AGENT =
+        private const val BUILT_IN_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+        /** Sent when a stream names no User-Agent: the user's app-wide one, else an Android TV browser's. */
+        internal val DEFAULT_USER_AGENT: String
+            get() = com.nuvio.tv.core.network.AppUserAgentRepository.orDefault(BUILT_IN_USER_AGENT)
 
         private const val MIME_PROBE_CACHE_SIZE = 64
 

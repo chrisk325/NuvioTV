@@ -546,9 +546,11 @@ class PluginRuntime @Inject constructor() {
                 // Ignore header parsing errors
             }
 
-            // Default User-Agent
-            if (!headers.containsKey("User-Agent")) {
-                headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+            // Default User-Agent: the user's app-wide one, else a desktop browser's.
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                headers["User-Agent"] = com.nuvio.tv.core.network.AppUserAgentRepository.orDefault(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+                )
             }
 
             val requestBuilder = Request.Builder()
@@ -779,10 +781,7 @@ class PluginRuntime @Inject constructor() {
                     throw preErr;
                 }
 
-                // Add default User-Agent
-                if (!headers['User-Agent']) {
-                    headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
-                }
+                // The default User-Agent is added natively, so it can follow the app-wide setting.
 
                 var result = __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
                 var parsed = JSON.parse(result);

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.core.cache.MetadataCacheInterceptor
+import com.nuvio.tv.core.network.AppUserAgentInterceptor
 import com.nuvio.tv.core.network.NoDelaySocketFactory
 import com.nuvio.tv.data.remote.api.AddonApi
 import com.nuvio.tv.data.remote.api.AniSkipApi
@@ -162,6 +163,8 @@ object NetworkModule {
             .cache(Cache(File(context.cacheDir, "addon_http_cache"), 50L * 1024 * 1024))
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
             .hostnameVerifier { _, _ -> true }
+            // The user's app-wide User-Agent, in place of Nuvio's own, for addon traffic.
+            .addInterceptor(AppUserAgentInterceptor(replace = true))
             // Content cache: addon catalogs and meta (no-op while the metadata cache is off).
             .addInterceptor(MetadataCacheInterceptor(MetadataCacheInterceptor::isAddonMetadataUrl))
             .build()

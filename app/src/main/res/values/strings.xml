@@ -619,6 +619,14 @@
     <string name="advanced_section_cache">Cache</string>
     <string name="advanced_section_startup">Startup &amp; exit</string>
     <string name="advanced_section_network_tests">Network tests</string>
+    <string name="advanced_section_network">Network</string>
+    <string name="advanced_user_agent">User-Agent</string>
+    <string name="advanced_user_agent_subtitle">How Nuvio names itself to addons, artwork servers, scrapers and stream hosts</string>
+    <string name="advanced_user_agent_default">Default</string>
+    <string name="advanced_user_agent_note">Used while browsing catalogs, fetching streams and playing them. A User-Agent an addon sets for its own stream is kept. Usenet uses this too unless it has its own User-Agent. Leave blank for the default.</string>
+    <string name="advanced_user_agent_label">Custom User-Agent</string>
+    <string name="advanced_user_agent_invalid">Use printable ASCII characters only, on one line, up to 256 characters.</string>
+    <string name="advanced_user_agent_reset">Reset to default</string>
     <string name="advanced_section_dv_diagnostics" translatable="false">DV Diagnostics</string>
     <string name="advanced_fast_horizontal_navigation">Fast Horizontal Navigation</string>
     <string name="advanced_fast_horizontal_navigation_subtitle">Increase D-pad repeat speed in rows while keeping repeat throttling enabled.</string>
