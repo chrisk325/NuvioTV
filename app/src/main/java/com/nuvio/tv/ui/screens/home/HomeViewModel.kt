@@ -315,6 +315,10 @@ class HomeViewModel @Inject constructor(
     internal val cwAddonLandscapePosters = ConcurrentHashMap<String, String>()
     /** Bumped to force the CW pipeline to re-run (e.g. after cache clear). */
     internal val cwPipelineRefreshTrigger = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** Premieres of never watched library series, by content id, as last looked up. */
+    internal val libraryPremiereSeries = MutableStateFlow<Map<String, LibraryPremiereSeries>>(emptyMap())
+    internal val libraryPremiereRecompute = MutableStateFlow(0)
+    internal var lastLibraryPremiereRefreshAtMs = 0L
     /** Tracks the active CW pipeline coroutine so it can be cancelled on profile switch. */
     internal var cwPipelineJob: Job? = null
     internal val fullyWatchedSeriesIds get() = watchedSeriesStateHolder
@@ -400,6 +404,7 @@ class HomeViewModel @Inject constructor(
             observeModernHomePresentation()
             loadContinueWatching()
             observeContinueWatchingReleases()
+            observeLibraryPremiereRefresh()
             watchedSeriesStateHolder.loadFromDisk()
             observeExternalMetaPrefetchPreference()
             observeContinueWatchingSortMode()
@@ -448,6 +453,7 @@ class HomeViewModel @Inject constructor(
                     cwLastShowIdSiblings = emptyMap()
                     cwLocalContinueWatchingItems = null
                     serverNextUpEnriched.clear()
+                    libraryPremiereSeries.value = emptyMap()
                     _uiState.update {
                         it.copy(layoutPreferencesReady = false, continueWatchingItems = emptyList(), nextUpItems = emptyList(), upcomingItems = emptyList())
                     }
@@ -506,6 +512,7 @@ class HomeViewModel @Inject constructor(
         cwAddonLandscapePosters.clear()
         cwLastBadgeEpisodeKeys = emptySet()
         cwLastShowIdSiblings = emptyMap()
+        libraryPremiereSeries.value = emptyMap()
         watchedSeriesStateHolder.clearValidationState()
         cwLocalContinueWatchingItems = null
         _uiState.update { it.copy(continueWatchingItems = emptyList(), nextUpItems = emptyList(), upcomingItems = emptyList()) }
