@@ -159,6 +159,8 @@ class NuvioCore(
     val mediaServers = com.nuvio.shared.mediaserver.MediaServerService(httpClient, store)
     val cloud = com.nuvio.shared.cloud.NuvioCloud(httpClient, store, config.supabaseUrl.trimEnd('/'), config.supabaseAnonKey, profileIndex, deviceStore)
     val profiles = com.nuvio.shared.settings.ProfileStore(deviceStore)
+    /** Built-in Usenet: engine, providers and indexers, searches. */
+    val usenet = com.nuvio.shared.usenet.UsenetManager(httpClient, tmdb, deviceStore, store, profileIndex)
 
     // --- Add-ons ---------------------------------------------------------------------------
 
@@ -680,14 +682,66 @@ class NuvioCore(
      * [serverVideoId]: the IMDb-based id ("tt…" / "tt…:season:episode") used to find the title on
      * Jellyfin / Emby when [videoId] uses another scheme (e.g. AIOMetadata's tmdb: ids).
      */
+    /**
+     * [contentId] (the title's id), [season], [episode] and [runtimeMinutes] are for the built-in
+     * Usenet search, whose "Built-in Usenet" group joins the add-ons' when it is set up.
+     */
     fun loadStreams(
         type: String,
         videoId: String,
         embedded: List<Stream>,
         serverVideoId: String?,
         serverReleased: String?,
+        contentId: String?,
+        season: Int,
+        episode: Int,
+        runtimeMinutes: Int,
         onUpdate: (StreamsUpdate) -> Unit
-    ): CoreSubscription = observe(
+    ): CoreSubscription {
+        val addonFlow = addonStreamsFlow(type, videoId, embedded, serverVideoId, serverReleased)
+        if (!usenet.searches(type)) return observe(addonFlow) { update ->
+            if (update.groups.any { g -> g.streams.any { it.isUsenet() } }) usenet.engine.prewarm(always = true)
+            onUpdate(update)
+        }
+        val usenetFlow = usenet.searchFlow(type, videoId, season.takeIf { it >= 0 }, episode.takeIf { it >= 0 },
+            contentId, runtimeMinutes.takeIf { it > 0 })
+        val listFirst = usenet.sources.listFirst
+        return observe(kotlinx.coroutines.flow.channelFlow {
+            var addons: StreamsUpdate? = null
+            var builtIn: com.nuvio.shared.model.AddonStreams? = null
+            var builtInDone = false
+            val failures = mutableListOf<String>()
+            fun combined(): StreamsUpdate {
+                val base = addons ?: StreamsUpdate(emptyList(), false, emptyList())
+                val group = builtIn?.let { usenet.arrange(listOf(it)) }.orEmpty()
+                return StreamsUpdate(if (listFirst) group + base.groups else base.groups + group,
+                    base.isComplete && builtInDone, base.failedAddons + failures)
+            }
+            launch { addonFlow.collect { addons = it; send(combined()) } }
+            launch {
+                try {
+                    usenetFlow.collect { result ->
+                        result.group?.let {
+                            if (builtIn == null) usenet.engine.prewarm(always = true)
+                            builtIn = it
+                        }
+                        result.failure?.let { failures += it }
+                        send(combined())
+                    }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                builtInDone = true
+                send(combined())
+            }
+        }, onUpdate)
+    }
+
+    private fun addonStreamsFlow(
+        type: String,
+        videoId: String,
+        embedded: List<Stream>,
+        serverVideoId: String?,
+        serverReleased: String?
+    ): Flow<StreamsUpdate> = (
         streamRepository.streams(addonRepository.currentAddons, type, videoId, embedded)
             .transform { update ->
                 emit(update)
@@ -702,9 +756,7 @@ class NuvioCore(
                     }
                 }
                 if (debrid.hasAnyProvider) emit(update.copy(groups = debrid.annotateCache(groups)))
-            },
-        onUpdate
-    )
+            })
 
     /**
      * Jellyfin / Emby streams for a video: tries the add-on id, the IMDb-based id and TMDB ids

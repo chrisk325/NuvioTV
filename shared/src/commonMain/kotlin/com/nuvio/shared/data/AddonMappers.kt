@@ -314,6 +314,9 @@ internal fun JsonObject.toStream(addonName: String, addonLogo: String?): Stream 
     },
     addonName = addonName,
     addonLogo = addonLogo,
+    nzbUrl = nonBlank("nzbUrl"),
+    servers = strings("servers").filter { it.isNotBlank() }.takeIf { it.isNotEmpty() },
+    fileMustInclude = nonBlank("fileMustInclude"),
     sources = strings("sources").takeIf { it.isNotEmpty() },
     clientResolve = obj("clientResolve")?.let { cr ->
         StreamClientResolve(

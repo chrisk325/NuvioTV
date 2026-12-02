@@ -10,7 +10,7 @@ struct PlaybackRequest: Identifiable {
     let video: Video?
     let videoId: String
     let title: String
-    let startPositionMs: Int64
+    var startPositionMs: Int64
     var streamName: String = ""
     var bingeGroup: String? = nil
     var streamSubtitles: [Subtitle] = []
@@ -22,6 +22,10 @@ struct PlaybackRequest: Identifiable {
     var liveChannels: [LiveTvChannel] = []
     var liveIndex = 0
     var isTrailer = false
+    /** Built-in / add-on Usenet: the release this session plays (nil for every other stream). */
+    var usenetSource: AddonStream? = nil
+    /** The streams list it was chosen from, in order, for automatic fallback in the player. */
+    var usenetShown: [AddonStream] = []
 
     /** Progress, scrobbling and add-on subtitles apply to real titles only. */
     var tracksProgress: Bool { !isLive && !isTrailer }
@@ -59,7 +63,8 @@ struct PlaybackRequest: Identifiable {
 /// (Android StreamAutoPlaySelector behaviour), then the auto-play regex, then the first playable.
 enum StreamAutoPicker {
     static func pick(from groups: [AddonStreams], bingeGroup: String?, regex: String) -> AddonStream? {
-        let streams = groups.flatMap(\.streams).filter(\.isDirectlyPlayable)
+        // Usenet releases count as playable: the player opens them through the engine.
+        let streams = groups.flatMap(\.streams).filter { $0.isDirectlyPlayable || $0.isUsenet() }
         if let bingeGroup, !bingeGroup.isEmpty,
            let match = streams.first(where: { $0.behaviorHints?.bingeGroup == bingeGroup }) {
             return match

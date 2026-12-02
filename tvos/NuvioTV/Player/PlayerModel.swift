@@ -273,6 +273,10 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
 
     func stop() {
         isActive = false
+        if let request, request.usenetSource != nil {
+            core?.usenet.engine.release(url: request.url)
+        }
+        isFallingBack = false
         saveProgress(force: true)
         if let request { scrobble("stop", for: request) }
         streamSubscription?.cancel()
@@ -472,30 +476,62 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         let target = StreamTarget(meta: request.meta, video: next)
         let regex = settings?.streamAutoPlayRegex ?? ""
         streamSubscription?.cancel()
+        let (season, episode) = UsenetOpener.numbers(target)
         streamSubscription = core.loadStreams(
             type: request.meta.apiType,
             videoId: target.videoId,
             embedded: next.streams,
             serverVideoId: target.serverVideoId,
-            serverReleased: next.released
+            serverReleased: next.released,
+            contentId: request.meta.id,
+            season: season,
+            episode: episode,
+            runtimeMinutes: Int32(RuntimeText.minutes(video: next, meta: request.meta))
         ) { [weak self] update in
             MainActor.assumeIsolated {
                 guard let self, self.isResolvingNext else { return }
                 // Prefer a binge-group match as soon as it shows up; otherwise wait for all add-ons.
                 let bingeMatch = update.groups.flatMap(\.streams).first {
-                    $0.isDirectlyPlayable && request.bingeGroup != nil && $0.behaviorHints?.bingeGroup == request.bingeGroup
+                    ($0.isDirectlyPlayable || $0.isUsenet()) && request.bingeGroup != nil && $0.behaviorHints?.bingeGroup == request.bingeGroup
                 }
                 guard bingeMatch != nil || update.isComplete else { return }
                 self.streamSubscription?.cancel()
                 self.streamSubscription = nil
                 self.isResolvingNext = false
-                guard let stream = bingeMatch ?? StreamAutoPicker.pick(from: update.groups, bingeGroup: request.bingeGroup, regex: regex),
+                let picked = bingeMatch ?? StreamAutoPicker.pick(from: update.groups, bingeGroup: request.bingeGroup, regex: regex)
+                if let picked, picked.isUsenet() {
+                    self.playNextUsenet(picked, shown: update.groups.flatMap(\.streams), target: target, label: next.episodeLabel)
+                    return
+                }
+                guard let stream = picked,
                       let nextRequest = PlaybackRequest.make(stream: stream, target: target, resume: core.progressFor(videoId: target.videoId))
                 else {
                     self.errorMessage = "No playable stream found for \(next.episodeLabel ?? "the next episode")."
                     return
                 }
                 self.play(nextRequest)
+            }
+        }
+    }
+
+    /// The next episode's pick is a Usenet release: open it in the engine first.
+    private func playNextUsenet(_ stream: AddonStream, shown: [AddonStream], target: StreamTarget, label: String?) {
+        guard let core else { return }
+        isResolvingNext = true
+        fallbackMessage = "Preparing Usenet release…"
+        Task { @MainActor in
+            defer { isResolvingNext = false; fallbackMessage = nil }
+            do {
+                let opened = try await UsenetOpener.open(stream, shown: shown, target: target, core: core) { [weak self] text in
+                    self?.fallbackMessage = text
+                }
+                guard isActive, let nextRequest = UsenetOpener.request(opened, shown: shown, target: target, core: core) else {
+                    core.usenet.engine.release(url: opened.playback.url)
+                    return
+                }
+                play(nextRequest)
+            } catch {
+                errorMessage = "Couldn't play \(label ?? "the next episode"): \(UsenetOpener.message(error))"
             }
         }
     }
@@ -635,7 +671,13 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             startingAnchor = snapshot.position
             return
         }
-        if snapshot.position >= anchor + 0.15 { finishStarting() }
+        if snapshot.position >= anchor + 0.15 {
+            finishStarting()
+            // A Usenet release that shows its first frame is labelled AVAILABLE in results.
+            if let request, let source = request.usenetSource {
+                core?.usenet.engine.firstFrame(url: request.url, stream: source)
+            }
+        }
     }
 
     /// Starts playback after the display switch (or the safety timeout, or the user pressing play).
@@ -657,8 +699,60 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
     }
 
     func mpvDidFail(_ message: String) {
+        if let request, request.usenetSource != nil {
+            usenetFailed(request, message: message)
+            return
+        }
         finishStarting()
         errorMessage = "mpv couldn't open this stream (\(message))."
+    }
+
+    /// Whether a Usenet release is being replaced after it failed (automatic fallback).
+    @Published private(set) var isFallingBack = false
+    @Published private(set) var fallbackMessage: String?
+
+    /// A Usenet session failed while opening or playing: the engine says why (missing or damaged
+    /// articles, provider login or quota). The release is remembered as unplayable, and with
+    /// automatic fallback on the next release of the list plays instead.
+    private func usenetFailed(_ failed: PlaybackRequest, message: String) {
+        guard let core, let source = failed.usenetSource, !isFallingBack else { return }
+        isFallingBack = true
+        Task { @MainActor in
+            let stats = try? await core.usenet.engine.liveStats(url: failed.url)
+            let kind = stats?.failure
+            core.usenet.engine.playbackFailed(stream: source, kind: kind)
+            let explanation = UsenetEngineKt.usenetFailureExplanation(kind: kind)
+            let candidates = core.usenet.fallbackCandidates(selected: source, shown: failed.usenetShown)
+            guard isActive, let next = candidates.first else {
+                isFallingBack = false
+                finishStarting()
+                errorMessage = explanation ?? "mpv couldn't open this stream (\(message))."
+                return
+            }
+            let reason = UsenetEngineKt.usenetFailureReason(kind: kind) ?? "Playback failed"
+            fallbackMessage = "\(reason). Trying next stream…"
+            core.usenet.engine.release(url: failed.url)
+            let target = StreamTarget(meta: failed.meta, video: failed.video)
+            do {
+                let opened = try await UsenetOpener.open(next, shown: failed.usenetShown, target: target, core: core) { [weak self] text in
+                    self?.fallbackMessage = text
+                }
+                guard isActive, var replacement = UsenetOpener.request(opened, shown: failed.usenetShown, target: target, core: core) else {
+                    core.usenet.engine.release(url: opened.playback.url)
+                    isFallingBack = false
+                    return
+                }
+                replacement.startPositionMs = Int64(max(position, 0) * 1000)
+                isFallingBack = false
+                fallbackMessage = nil
+                play(replacement)
+            } catch {
+                isFallingBack = false
+                fallbackMessage = nil
+                finishStarting()
+                errorMessage = explanation ?? UsenetOpener.message(error)
+            }
+        }
     }
 }
 

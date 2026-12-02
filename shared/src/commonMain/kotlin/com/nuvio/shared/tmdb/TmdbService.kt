@@ -324,6 +324,9 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
     private fun image(path: String?, size: String): String? =
         path?.takeIf { it.isNotBlank() && it != "null" }?.let { "https://image.tmdb.org/t/p/$size$it" }
 
+    /** A raw TMDB answer (built-in Usenet search metadata); null when unconfigured or failed. */
+    internal suspend fun raw(path: String): JsonObject? = get(path)
+
     private suspend fun get(path: String): JsonObject? {
         if (!isConfigured) return null
         val isBearer = apiKey.length > 40

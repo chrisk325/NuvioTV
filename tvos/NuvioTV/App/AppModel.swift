@@ -80,6 +80,10 @@ final class AppModel: ObservableObject {
         } else {
             core = NuvioCoreFactoryKt.createNuvioCore(config: AppConfig.load())
         }
+        // Built-in Usenet: sources (with credentials) in the Keychain, the engine linked into the app.
+        core.usenet.secureStore = KeychainStore(service: "com.nuvio.tv.usenet")
+        core.usenet.engine.host = UsenetEngineBridge.shared
+        core.usenet.engine.prewarm(always: false)
         subscriptions.append(core.observeAddons { [weak self] list in
             MainActor.assumeIsolated { self?.addons = list }
         })
@@ -107,6 +111,7 @@ final class AppModel: ObservableObject {
     }
 
     func shutdown() {
+        core.usenet.shutdown()
         subscriptions.forEach { $0.cancel() }
         subscriptions.removeAll()
         core.close()

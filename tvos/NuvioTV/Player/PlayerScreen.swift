@@ -13,7 +13,8 @@ struct PlayerContainer: View {
                 // Trailers are YouTube HLS (video and audio as separate playlists): Apple's player
                 // streams them smoothly; mpv stalled every few seconds on the separate audio.
                 AVPlayerScreen(request: request)
-            } else if let external = ExternalPlayer(engine: engine) {
+            } else if request.usenetSource == nil, let external = ExternalPlayer(engine: engine) {
+                // (Usenet plays from Nuvio's own engine, which stops while another app is in front.)
                 ExternalPlayerScreen(player: external, request: request)
             } else if engine == AppSettings.companion.ENGINE_AVPLAYER {
                 AVPlayerScreen(request: request)
@@ -23,6 +24,10 @@ struct PlayerContainer: View {
         }
         // A Home hero trailer stops before anything plays.
         .onAppear { NotificationCenter.default.post(name: .nuvioPlaybackWillStart, object: nil) }
+        // A Usenet session ends with its player (AVPlayer and external players too; mpv releases its own).
+        .onDisappear {
+            if request.usenetSource != nil { app.core.usenet.engine.release(url: request.url) }
+        }
     }
 }
 
@@ -142,6 +147,17 @@ struct PlayerScreen: View {
                 StartingCover(meta: (model.request ?? request).meta, title: (model.request ?? request).title)
                     .transition(.opacity)
                     .allowsHitTesting(false)
+            }
+
+            // Usenet: a failed release is being replaced by the next one (automatic fallback).
+            if let message = model.fallbackMessage, model.errorMessage == nil {
+                VStack(spacing: 18) {
+                    ProgressView()
+                    Text(message).font(.headline).multilineTextAlignment(.center)
+                }
+                .padding(40)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .allowsHitTesting(false)
             }
 
             if let error = model.errorMessage {

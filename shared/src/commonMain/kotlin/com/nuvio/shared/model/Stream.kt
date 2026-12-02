@@ -19,8 +19,24 @@ data class Stream(
     /** Set when the stream was checked against the user's debrid service. */
     val debridCache: StreamDebridCache? = null,
     /** True when [url] was produced by Nuvio's own debrid resolver. */
-    val debridResolved: Boolean = false
+    val debridResolved: Boolean = false,
+    /** Usenet: the NZB the engine downloads and streams (Stremio `nzbUrl`). */
+    val nzbUrl: String? = null,
+    /** Usenet: NNTP servers ("nntps://user:pass@host:563/20?priority=1") the engine reads articles from. */
+    val servers: List<String>? = null,
+    /** Usenet: picks the file in a release by name (Stremio `fileMustInclude`). */
+    val fileMustInclude: String? = null,
+    /** Usenet: when the release was posted (epoch ms). */
+    val publishedAt: Long? = null,
+    /** Usenet: the season and episode the release was searched by, when they differ from the player's. */
+    val usenetSeason: Int? = null,
+    val usenetEpisode: Int? = null,
+    /** Labels shown on the card (Built-in Usenet: UNAVAILABLE, AVAILABLE, SEASON PACK, BLU-RAY …). */
+    val badges: List<String> = emptyList()
 ) {
+    /** A Usenet release the built-in engine opens (no direct URL yet). */
+    fun isUsenet(): Boolean = !nzbUrl.isNullOrBlank() && url.isNullOrBlank()
+
     /** Info hash from the stream, its clientResolve block, or a magnet / torrent: URL. */
     fun effectiveInfoHash(): String? =
         infoHash?.takeIf { it.isNotBlank() }
@@ -31,7 +47,7 @@ data class Stream(
 
     /** Torrent the user's debrid service could resolve (tvOS has no torrent engine). */
     val needsDebridResolve: Boolean
-        get() = !isDirectlyPlayable && (isTorrent() || clientResolve?.type.equals("debrid", ignoreCase = true) ||
+        get() = !isDirectlyPlayable && !isUsenet() && (isTorrent() || clientResolve?.type.equals("debrid", ignoreCase = true) ||
             clientResolve?.type.equals("torrent", ignoreCase = true)) && effectiveInfoHash() != null
 
     /** Primary playable URL (never a magnet / torrent: link). */
@@ -40,7 +56,7 @@ data class Stream(
 
     /** True for torrent-only streams. tvOS has no torrent engine, so these can't be played there. */
     fun isTorrent(): Boolean =
-        getStreamUrl().isNullOrBlank() &&
+        !isUsenet() && getStreamUrl().isNullOrBlank() &&
             (!infoHash.isNullOrBlank() || listOfNotNull(url, externalUrl).any { it.isMagnetLink() || it.isTorrentUrl() })
 
     fun isYouTube(): Boolean = ytId != null
@@ -81,7 +97,7 @@ data class Stream(
 
     fun stableKey(occurrence: Int = 0): String = buildString {
         append(addonName); append('\u0000')
-        append(url ?: infoHash ?: ytId ?: externalUrl ?: ""); append('\u0000')
+        append(url ?: nzbUrl ?: infoHash ?: ytId ?: externalUrl ?: ""); append('\u0000')
         append(fileIdx ?: ""); append('\u0000')
         append(name ?: ""); append('\u0000')
         append(title ?: ""); append('\u0000')

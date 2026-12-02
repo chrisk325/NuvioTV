@@ -144,6 +144,43 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      # The Usenet engine (Go) as a tvOS static library, from the commit pinned in tvos/usenet-engine.json.
+      - name: Read Usenet engine pin
+        id: usenet
+        run: |
+          echo "repository=$(python3 -c 'import json; print(json.load(open("tvos/usenet-engine.json"))["repository"])')" >> "$GITHUB_OUTPUT"
+          echo "commit=$(python3 -c 'import json; print(json.load(open("tvos/usenet-engine.json"))["commit"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Usenet engine
+        id: usenet-cache
+        uses: actions/cache@v5
+        with:
+          path: tvos/build/usenet
+          key: usenet-engine-${{ runner.os }}-${{ steps.usenet.outputs.commit }}-${{ hashFiles('tvos/scripts/build-usenet-engine.sh') }}
+
+      - name: Check out Usenet engine
+        if: steps.usenet-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ steps.usenet.outputs.repository }}
+          ref: ${{ steps.usenet.outputs.commit }}
+          path: usenet-engine
+
+      - name: Set up Go
+        if: steps.usenet-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: usenet-engine/go.mod
+          cache: false
+
+      - name: Build Usenet engine for tvOS
+        if: steps.usenet-cache.outputs.cache-hit != 'true'
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          ./tvos/scripts/build-usenet-engine.sh usenet-engine tvos/build/usenet
+          # A stub (engine failed to build) is not kept in the cache: the next run tries again.
+          if [ "$(cat tvos/build/usenet/engine-built)" != "1" ]; then echo "USENET_STUB=1" >> "$GITHUB_ENV"; fi
+
       - name: Generate Xcode project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -239,6 +276,10 @@ jobs:
           name: NuvioTV-tvOS-unsigned-ipa
           path: tvos/build/NuvioTV-unsigned.ipa
           if-no-files-found: error
+
+      - name: Drop stub Usenet engine from the cache
+        if: always() && env.USENET_STUB == '1'
+        run: rm -rf tvos/build/usenet
 
       - name: Upload build logs
         if: always()

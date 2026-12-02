@@ -20,6 +20,11 @@ struct StreamsView: View {
     @State private var autoPlayed = false
     @State private var resolving: AddonStream?
     @State private var resolveError: String?
+    /// Usenet: the release being prepared, its progress message and the failure to show.
+    @State private var preparingUsenet: AddonStream?
+    @State private var usenetMessage = "Preparing Usenet release…"
+    @State private var usenetError: String?
+    @State private var prefetched: String?
     /// The first stream card got focus for this load (later updates don't take focus away).
     @State private var focusedFirstStream = false
 
@@ -94,6 +99,8 @@ struct StreamsView: View {
         .onDisappear {
             subscription?.cancel()
             subscription = nil
+            if preparingUsenet != nil { app.core.usenet.engine.cancelOpen() }
+            if playback == nil { app.core.usenet.engine.cancelPrefetch() }
         }
         .fullScreenCover(item: $playback) { request in
             PlayerContainer(request: request)
@@ -107,7 +114,32 @@ struct StreamsView: View {
         } message: {
             Text(resolveError ?? "")
         }
+        .alert(
+            "Couldn't play this Usenet release",
+            isPresented: Binding(get: { usenetError != nil }, set: { if !$0 { usenetError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(usenetError ?? "")
+        }
         .overlay {
+            if preparingUsenet != nil {
+                ZStack {
+                    Color.black.opacity(0.6).ignoresSafeArea()
+                    VStack(spacing: 30) {
+                        LoadingView(label: usenetMessage)
+                            .frame(maxHeight: 300)
+                        Button("Cancel") {
+                            app.core.usenet.engine.cancelOpen()
+                            preparingUsenet = nil
+                        }
+                    }
+                }
+                .onExitCommand {
+                    app.core.usenet.engine.cancelOpen()
+                    preparingUsenet = nil
+                }
+            }
             if resolving != nil {
                 ZStack {
                     Color.black.opacity(0.6).ignoresSafeArea()
@@ -139,18 +171,40 @@ struct StreamsView: View {
     private func start() {
         guard subscription == nil else { return }
         let embedded = target.video?.streams ?? []
+        let (season, episode) = UsenetOpener.numbers(target)
         subscription = app.core.loadStreams(
             type: target.meta.apiType,
             videoId: target.videoId,
             embedded: embedded,
             serverVideoId: target.serverVideoId,
-            serverReleased: target.video?.released
+            serverReleased: target.video?.released,
+            contentId: target.meta.id,
+            season: season,
+            episode: episode,
+            runtimeMinutes: Int32(RuntimeText.minutes(video: target.video, meta: target.meta))
         ) { value in
             MainActor.assumeIsolated {
                 update = value
                 autoPlayIfMatching(value)
+                prefetchFirstUsenet(value)
             }
         }
+    }
+
+    /// Usenet ▸ Prepare first result: opens the first Usenet release shown before it is chosen.
+    private func prefetchFirstUsenet(_ value: StreamsUpdate) {
+        guard app.core.usenet.settings.prefetchResults, playback == nil, preparingUsenet == nil else { return }
+        guard let first = shownStreams(value).first(where: { $0.isUsenet() }), first.nzbUrl != prefetched else { return }
+        prefetched = first.nzbUrl
+        let (season, episode) = UsenetOpener.numbers(target)
+        app.core.usenet.engine.prefetch(stream: first,
+                                        season: season >= 0 ? KotlinInt(int: season) : nil,
+                                        episode: episode >= 0 ? KotlinInt(int: episode) : nil)
+    }
+
+    /// Every stream in the order the list shows them (fallback follows this order).
+    private func shownStreams(_ value: StreamsUpdate) -> [AddonStream] {
+        value.groups.flatMap { sorted($0.streams) }
     }
 
     /// Settings ▸ Player ▸ auto-play regex: start the first matching playable stream.
@@ -158,7 +212,7 @@ struct StreamsView: View {
         let regex = app.settings.streamAutoPlayRegex
         guard !autoPlayed, playback == nil, !regex.isEmpty else { return }
         let match = value.groups.flatMap(\.streams).first {
-            $0.isDirectlyPlayable && StreamAutoPicker.matchesRegex($0, regex: regex)
+            ($0.isDirectlyPlayable || $0.isUsenet()) && StreamAutoPicker.matchesRegex($0, regex: regex)
         }
         guard let match else { return }
         autoPlayed = true
@@ -234,7 +288,8 @@ struct StreamsView: View {
                         Button {
                             select(stream)
                         } label: {
-                            StreamRow(stream: stream, debridEnabled: app.core.debrid.hasAnyProvider)
+                            StreamRow(stream: stream, debridEnabled: app.core.debrid.hasAnyProvider,
+                                      usenetAvailable: app.core.usenet.engine.isAvailable)
                         }
                         .buttonStyle(StreamCardStyle())
                         .focused($focus, equals: .stream(groupIndex, index))
@@ -265,7 +320,7 @@ struct StreamsView: View {
         func playable(_ s: AddonStream) -> Bool {
             // Info entries (statistics) keep the add-on's position instead of sinking to the bottom.
             s.isDirectlyPlayable || (debrid && s.needsDebridResolve && s.debridCache?.isCached != false)
-                || StreamRow.isInfo(s)
+                || s.isUsenet() || StreamRow.isInfo(s)
         }
         return streams.enumerated()
             .filter { debrid ? (app.core.debrid.showUncached || $0.element.debridCache?.isCached != false) : true }
@@ -277,6 +332,10 @@ struct StreamsView: View {
     }
 
     private func select(_ stream: AddonStream) {
+        if stream.isUsenet() {
+            openUsenet(stream)
+            return
+        }
         if stream.needsDebridResolve && app.core.debrid.hasAnyProvider {
             resolveWithDebrid(stream)
             return
@@ -296,6 +355,38 @@ struct StreamsView: View {
             target: target,
             resume: app.core.progressFor(videoId: target.videoId)
         )
+    }
+
+    /// Opens a Usenet release in the engine (falling back to the next ones when that's on), then plays it.
+    private func openUsenet(_ stream: AddonStream) {
+        guard preparingUsenet == nil else { return }
+        guard stream.servers?.isEmpty == false else {
+            usenetError = "This release lists no Usenet server. Add a provider in Settings ▸ Usenet, or use an add-on that includes its servers."
+            return
+        }
+        preparingUsenet = stream
+        usenetMessage = "Preparing Usenet release…"
+        let shown = update.map(shownStreams) ?? []
+        Task { @MainActor in
+            do {
+                let opened = try await UsenetOpener.open(stream, shown: shown, target: target, core: app.core) { message in
+                    usenetMessage = message
+                }
+                guard preparingUsenet != nil else {
+                    app.core.usenet.engine.release(url: opened.playback.url)
+                    return
+                }
+                preparingUsenet = nil
+                playback = UsenetOpener.request(opened, shown: shown, target: target, core: app.core)
+            } catch {
+                guard preparingUsenet != nil else { return }
+                preparingUsenet = nil
+                usenetError = UsenetOpener.message(error)
+                // A release found unplayable now goes last with its label.
+                if let value = update { update = StreamsUpdate(groups: app.core.usenet.arrange(groups: value.groups),
+                                                              isComplete: value.isComplete, failedAddons: value.failedAddons) }
+            }
+        }
     }
 
     private func resolveWithDebrid(_ stream: AddonStream) {
@@ -336,9 +427,10 @@ struct StreamsView: View {
 struct StreamRow: View {
     let stream: AddonStream
     var debridEnabled = false
+    var usenetAvailable = true
 
     private var isPlayable: Bool {
-        stream.isDirectlyPlayable || (debridEnabled && stream.needsDebridResolve)
+        stream.isDirectlyPlayable || (debridEnabled && stream.needsDebridResolve) || (usenetAvailable && stream.isUsenet())
     }
 
     /// Informational entries (e.g. AIOStreams statistics): nothing to play here (at most an
@@ -346,7 +438,7 @@ struct StreamRow: View {
     private var isInfo: Bool { Self.isInfo(stream) }
 
     static func isInfo(_ stream: AddonStream) -> Bool {
-        stream.url == nil && stream.infoHash == nil && stream.ytId == nil
+        stream.url == nil && stream.infoHash == nil && stream.ytId == nil && stream.nzbUrl == nil
     }
 
     var body: some View {
@@ -372,7 +464,19 @@ struct StreamRow: View {
 
     @ViewBuilder
     private var badges: some View {
-        if let cache = stream.debridCache {
+        if stream.isUsenet() {
+            HStack(spacing: 10) {
+                ForEach(stream.badges, id: \.self) { label in
+                    Text(label)
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(UsenetBadge.color(label), in: RoundedRectangle(cornerRadius: 6))
+                }
+                Label(usenetAvailable ? "Usenet" : "Usenet · engine not in this build", systemImage: "server.rack")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else if let cache = stream.debridCache {
             Text(cache.isCached ? "⚡ Cached on \(cache.providerName)" : "\(cache.providerName) · not cached")
                 .font(.caption)
                 .padding(.horizontal, 12)

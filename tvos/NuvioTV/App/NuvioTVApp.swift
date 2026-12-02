@@ -26,6 +26,10 @@ struct NuvioTVApp: App {
             // Back in the foreground (e.g. after watching elsewhere): pull trackers and Jellyfin /
             // Emby progress again, at most every five minutes.
             .onChange(of: scenePhase) { _, phase in
+                // The Usenet engine stops when Nuvio leaves the screen (nothing plays then) and starts
+                // again when needed; tvOS may reclaim its loopback socket while suspended.
+                if phase == .background { session.app.core.usenet.onBackground() }
+                if phase == .active { session.app.core.usenet.onForeground() }
                 guard phase == .active, !session.isPickingProfile,
                       Date().timeIntervalSince(lastForegroundSync) > 300 else { return }
                 lastForegroundSync = Date()

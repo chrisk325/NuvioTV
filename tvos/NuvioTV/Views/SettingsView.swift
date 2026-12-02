@@ -20,7 +20,7 @@ final class SettingsBinder: ObservableObject {
 
 /// Settings categories, shown in the sidebar (tvOS Settings-app style two-pane layout).
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case profiles, appearance, player, subtitles, home, metadata, accounts, debrid, servers, about
+    case profiles, appearance, player, subtitles, home, metadata, accounts, debrid, usenet, servers, about
 
     var id: String { rawValue }
 
@@ -34,6 +34,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .metadata: return "Metadata"
         case .accounts: return "Accounts"
         case .debrid: return "Debrid"
+        case .usenet: return "Usenet"
         case .servers: return "Media servers"
         case .about: return "About"
         }
@@ -49,6 +50,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .metadata: return "info.circle.fill"
         case .accounts: return "person.crop.circle.badge.checkmark"
         case .debrid: return "bolt.fill"
+        case .usenet: return "antenna.radiowaves.left.and.right"
         case .servers: return "server.rack"
         case .about: return "questionmark.circle.fill"
         }
@@ -64,6 +66,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .metadata: return "TMDB and MDBList"
         case .accounts: return "Nuvio, Trakt, Simkl, MDBList, AniList"
         case .debrid: return "Torbox, Premiumize, Real-Debrid"
+        case .usenet: return "Built-in Usenet: providers, indexers, engine"
         case .servers: return "Jellyfin and Emby"
         case .about: return "Version, image cache, network, credits"
         }
@@ -155,6 +158,7 @@ struct SettingsView: View {
         case .metadata: MetadataSettingsPane(binder: binder)
         case .accounts: AccountsView()
         case .debrid: DebridSettingsView()
+        case .usenet: UsenetSettingsView()
         case .servers: MediaServersView()
         case .about: AboutSettingsPane()
         }

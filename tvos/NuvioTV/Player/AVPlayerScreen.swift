@@ -108,9 +108,16 @@ final class AVPlayerModel: ObservableObject {
             let message = item.error?.localizedDescription
             Task { @MainActor in
                 if status == .readyToPlay {
+                    if let source = request.usenetSource { core.usenet.engine.firstFrame(url: request.url, stream: source) }
                     await Self.selectAudio(in: item, languages: audioLanguages)
                 } else if status == .failed {
-                    self?.errorMessage = message ?? "The stream couldn't be opened."
+                    var text = message ?? "The stream couldn't be opened."
+                    if let source = request.usenetSource {
+                        let kind = (try? await core.usenet.engine.liveStats(url: request.url))?.failure
+                        core.usenet.engine.playbackFailed(stream: source, kind: kind)
+                        text = UsenetEngineKt.usenetFailureExplanation(kind: kind) ?? text
+                    }
+                    self?.errorMessage = text
                 }
             }
         }
