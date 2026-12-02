@@ -20,7 +20,7 @@ fun createHttpClient(): HttpClient = platformHttpClient().config {
 }
 
 /** Nuvio's own User-Agent, sent when the user chose none (Settings > About > Network). */
-const val NUVIO_USER_AGENT = "nuviotv/1.0.0"
+const val NUVIO_USER_AGENT = "nuviotvos/1.0.0"
 
 /**
  * Requests that set no User-Agent of their own get the user's app-wide one, else Nuvio's

@@ -714,7 +714,7 @@ private struct HomeCatalogsSettings: View {
 
 /// Nuvio's own User-Agent, shown as the default (the shared core's NUVIO_USER_AGENT).
 enum NuvioUserAgent {
-    static let `default` = "nuviotv/1.0.0"
+    static let `default` = "nuviotvos/1.0.0"
 }
 
 /// Settings > About > Network > User-Agent (port of the Android app's app-wide User-Agent dialog).
