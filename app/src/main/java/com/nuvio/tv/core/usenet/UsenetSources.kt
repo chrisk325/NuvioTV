@@ -128,6 +128,12 @@ data class UsenetSourceConfiguration(
     val hideDuplicates: Boolean = false,
     /** On: each result shows its release name above its size, age and indexer. */
     val showReleaseNames: Boolean = true,
+    /** On: [nameTemplate] and [descriptionTemplate] replace the built-in text of results. See [UsenetStreamFormat]. */
+    val customFormat: Boolean = false,
+    /** Blank keeps the built-in name. */
+    val nameTemplate: String = "",
+    /** Blank keeps the built-in description. */
+    val descriptionTemplate: String = "",
     /** On: releases that played recently are listed first, whatever the sort; fallback reaches them first too. */
     val availableFirst: Boolean = false,
     /** On: results show as each indexer answers. Off: the list shows once all answered, or after a short wait. */
