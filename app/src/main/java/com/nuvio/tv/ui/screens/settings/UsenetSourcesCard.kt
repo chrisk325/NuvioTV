@@ -220,6 +220,24 @@ internal fun UsenetSourcesCard(
             SettingsToggleRow(title = stringResource(R.string.usenet_show_release_names),
                 subtitle = stringResource(R.string.usenet_show_release_names_description), checked = configuration.showReleaseNames,
                 onToggle = { update(configuration.copy(showReleaseNames = !configuration.showReleaseNames)) })
+            SettingsToggleRow(title = stringResource(R.string.usenet_custom_format),
+                subtitle = stringResource(R.string.usenet_custom_format_description), checked = configuration.customFormat,
+                onToggle = {
+                    val on = !configuration.customFormat
+                    // The first switch-on starts from the example templates rather than empty fields.
+                    update(if (on && configuration.nameTemplate.isBlank() && configuration.descriptionTemplate.isBlank()) {
+                        configuration.copy(customFormat = true, nameTemplate = UsenetStreamFormat.NAME_TEMPLATE,
+                            descriptionTemplate = UsenetStreamFormat.DESCRIPTION_TEMPLATE)
+                    } else {
+                        configuration.copy(customFormat = on)
+                    })
+                })
+            if (configuration.customFormat) {
+                SettingsActionRow(title = stringResource(R.string.usenet_name_template), subtitle = null,
+                    value = templateLabel(configuration.nameTemplate), onClick = { picker = "nameTemplate" })
+                SettingsActionRow(title = stringResource(R.string.usenet_description_template), subtitle = null,
+                    value = templateLabel(configuration.descriptionTemplate), onClick = { picker = "descriptionTemplate" })
+            }
         }
     }
     when (picker) {
@@ -275,6 +293,20 @@ internal fun UsenetSourcesCard(
                         else -> configuration.copy(maxResults = it)
                     }); picker = null
                 }, onDismiss = { picker = null })
+        }
+        "nameTemplate", "descriptionTemplate" -> {
+            val isName = picker == "nameTemplate"
+            TemplateEditor(
+                title = stringResource(if (isName) R.string.usenet_name_template else R.string.usenet_description_template),
+                hint = stringResource(if (isName) R.string.usenet_name_template_description else R.string.usenet_description_template_description,
+                    UsenetStreamFormat.FIELDS.joinToString(", ") { "{$it}" }),
+                current = if (isName) configuration.nameTemplate else configuration.descriptionTemplate,
+                example = if (isName) UsenetStreamFormat.NAME_TEMPLATE else UsenetStreamFormat.DESCRIPTION_TEMPLATE,
+                onDismiss = { picker = null },
+                onSave = { template ->
+                    update(if (isName) configuration.copy(nameTemplate = template) else configuration.copy(descriptionTemplate = template))
+                    picker = null
+                })
         }
         "provider", "indexer" -> {
             val isProvider = picker == "provider"
@@ -537,13 +569,40 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
     }
 }
 
+/** The template's first line, shortened; "Built-in" when it is blank. */
+@Composable
+private fun templateLabel(template: String): String {
+    val line = template.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+        ?: return stringResource(R.string.usenet_template_builtin)
+    return if (line.length > 40) line.take(37) + "…" else line
+}
+
+/** Edits a custom-format template; blank keeps the built-in text. */
+@Composable
+private fun TemplateEditor(title: String, hint: String, current: String, example: String,
+    onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var draft by remember(current) { mutableStateOf(current) }
+    NuvioDialog(title = title, subtitle = hint, onDismiss = onDismiss) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SourceField(title, draft, { draft = it }, multiLine = true)
+        }
+        SettingsDialogActionRow {
+            SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
+            SettingsDialogActionButton(text = stringResource(R.string.usenet_template_example), onClick = { draft = example })
+            SettingsDialogActionButton(text = stringResource(R.string.usenet_template_clear), onClick = { draft = "" })
+            SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true,
+                onClick = { onSave(draft.trim()) })
+        }
+    }
+}
+
 @Composable
 private fun PhoneSetupRow(onClick: () -> Unit) = SettingsActionRow(title = stringResource(R.string.usenet_phone_setup),
     subtitle = stringResource(R.string.usenet_phone_setup_description), onClick = onClick)
 
 @Composable
 internal fun SourceField(label: String, value: String, changed: (String) -> Unit,
-    secret: Boolean = false, numeric: Boolean = false) {
+    secret: Boolean = false, numeric: Boolean = false, multiLine: Boolean = false) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -551,7 +610,8 @@ internal fun SourceField(label: String, value: String, changed: (String) -> Unit
         Card(onClick = { focus.requestFocus() }, modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.colors(containerColor = NuvioTheme.colors.Background,
                 focusedContainerColor = NuvioTheme.colors.BackgroundElevated), scale = CardDefaults.scale(focusedScale = 1f)) {
-            BasicTextField(value = value, onValueChange = changed, singleLine = true,
+            BasicTextField(value = value, onValueChange = changed, singleLine = !multiLine,
+                minLines = if (multiLine) 3 else 1, maxLines = if (multiLine) 8 else 1,
                 modifier = Modifier.fillMaxWidth().padding(12.dp).focusRequester(focus).testTag(label)
                     // A focused text field keeps the D-pad; without this a remote cannot reach the next field.
                     .onPreviewKeyEvent { event ->
@@ -567,7 +627,7 @@ internal fun SourceField(label: String, value: String, changed: (String) -> Unit
                     secret -> KeyboardType.Password
                     numeric -> KeyboardType.Number
                     else -> KeyboardType.Text
-                }, imeAction = ImeAction.Next),
+                }, imeAction = if (multiLine) ImeAction.Default else ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = NuvioTheme.colors.TextPrimary,

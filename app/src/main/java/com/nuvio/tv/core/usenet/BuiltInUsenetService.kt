@@ -3,6 +3,7 @@ package com.nuvio.tv.core.usenet
 import android.content.Context
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
+import com.nuvio.tv.core.debrid.DebridTemplateBytes
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.plugin.absoluteAnimeEpisodeNumber
 import com.nuvio.tv.core.streams.StreamRankingProfile
@@ -793,8 +794,47 @@ class BuiltInUsenetService @Inject constructor(
         val details = listOfNotNull(labels.audio, UsenetReleaseLabels.languages(labels.languages), sizeLabel, bitrate, age,
             indexerName.takeIf { it.isNotBlank() }, labels.group.takeIf { !config.showReleaseNames })
             .joinToString(" • ")
-        return Stream(name = name, title = title,
-            description = listOfNotNull(title.takeIf { config.showReleaseNames }, details.ifEmpty { null }).joinToString("\n"),
+        var description = listOfNotNull(title.takeIf { config.showReleaseNames }, details.ifEmpty { null }).joinToString("\n")
+        var shownName = name
+        if (config.customFormat) {
+            val values = linkedMapOf<String, Any?>(
+                "stream.title" to title,
+                "stream.filename" to title,
+                "stream.resolution" to resolutionLabel,
+                "stream.quality" to UsenetReleaseLabels.quality(facts.quality),
+                "stream.service" to labels.service,
+                "stream.network" to labels.service,
+                "stream.visual" to UsenetReleaseLabels.visual(facts.visual),
+                "stream.visualTags" to UsenetReleaseLabels.visual(facts.visual)?.split(' ').orEmpty(),
+                "stream.encode" to UsenetReleaseLabels.codec(facts.codec),
+                "stream.tier" to tier,
+                "stream.audio" to labels.audio,
+                "stream.audioTags" to listOfNotNull(labels.audio),
+                "stream.languages" to labels.languages,
+                "stream.size" to (episodeShare ?: size).takeIf { it > 0 }?.let(::DebridTemplateBytes),
+                "stream.packSize" to size.takeIf { pack && it > 0 }?.let(::DebridTemplateBytes),
+                "stream.sizeLabel" to (if (size <= 0) null else sizeLabel ?: gb(size)),
+                "stream.bitrate" to bitrate,
+                "stream.age" to age,
+                "stream.ageDays" to publishedAt.takeIf { it > 0 }
+                    ?.let { ((System.currentTimeMillis() - it) / 86400000).coerceAtLeast(0) },
+                "stream.indexer" to indexerName.takeIf { it.isNotBlank() },
+                "stream.releaseGroup" to labels.group,
+                "stream.seasonPack" to pack,
+                "stream.available" to (played && !failed),
+                "stream.unavailable" to failed,
+                "stream.type" to "Usenet",
+                "service.name" to "Usenet",
+                "service.shortName" to "NZB",
+                "addon.name" to GROUP_NAME,
+                "default.name" to name,
+                "default.description" to description,
+            )
+            UsenetStreamFormat.name(config.nameTemplate, values)?.let { shownName = it }
+            UsenetStreamFormat.description(config.descriptionTemplate, values)?.let { description = it }
+        }
+        return Stream(name = shownName, title = title,
+            description = description,
             url = null, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
             // The size badge, as other sources show it, and the upload's binge group.
             behaviorHints = usenetHints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 }),
