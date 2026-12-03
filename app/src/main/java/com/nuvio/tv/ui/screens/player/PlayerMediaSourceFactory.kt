@@ -150,6 +150,14 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             .build()
     }
 
+    // The local Usenet engine answers a range only once its articles arrive from the provider,
+    // so its ranges get the loopback read timeout instead of the 15 s one.
+    private val usenetPlaybackHttpClient by lazy {
+        playbackHttpClient.newBuilder()
+            .readTimeout(PlayerPlaybackNetworking.LOOPBACK_READ_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     private fun computePrefetchDepthChunks(
         connections: Int,
         chunkBytes: Long,
@@ -283,10 +291,17 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             ClearKeyDrmSessionManager(keys)
         }
 
-        // The native engine owns Usenet concurrency/read-ahead. A second Java
-        // prefetch layer would duplicate memory and keep obsolete ranges alive.
         val nativeUsenet = com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(url)
         val directLoopback = isLoopbackUrl(url)
+        // A single request to the Usenet engine is one read-ahead window, which leaves most of the
+        // provider's connections idle. Parallel ranges keep several windows busy at once. On by
+        // default except on low-RAM devices; with parallel connections switched on, its settings apply.
+        val usenetParallel = usesUsenetParallel(
+            nativeUsenet = nativeUsenet,
+            adaptive = isHls || isDash,
+            parallelEnabled = useParallelConnections,
+            lowRamTier = com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier,
+        )
         Log.i(
             "PlayerMediaSource",
             "PLAYBACK_CONFIG: native=$nativeEngineEnabled " +
@@ -296,7 +311,8 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 "backBufferMs=${NuvioExoPlayerPerformanceHelper.backBufferMs} " +
                 "targetMb=${NuvioExoPlayerPerformanceHelper.targetBufferSizeMb} " +
                 "safeNativeMb=${NuvioExoPlayerPerformanceHelper.getSafeNativeMemoryLimitMb(context)} " +
-                "parallel=${if (useParallelConnections) parallelConnectionCount else 0} chunkKb=$parallelChunkSizeKb"
+                "parallel=${if (useParallelConnections) parallelConnectionCount else 0} chunkKb=$parallelChunkSizeKb " +
+                "usenetParallel=$usenetParallel"
         )
         // Progressive MP4 engages the chunk-session source even with parallel connections off, pinned
         // to one connection and 8 MB chunks. Non-faststart / poorly interleaved MP4s (moov at the tail)
@@ -304,7 +320,8 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         // chunks are what survive that boundary, so seeking does not stall on re-opened connections.
         val mp4SessionMode =
             usesMp4Session(useParallelConnections, false, isHls || isDash, resolvedMimeType, url)
-        val useChunkSessionSource = !nativeUsenet && (useParallelConnections || mp4SessionMode) && !isHls && !isDash
+        val useChunkSessionSource = usenetParallel ||
+            (!nativeUsenet && (useParallelConnections || mp4SessionMode) && !isHls && !isDash)
         parallelStartupPrefetchUnlocked.set(!useChunkSessionSource)
         val networkProgressiveFactory: DataSource.Factory = if (useChunkSessionSource) {
             if (mp4SessionMode) {
@@ -315,8 +332,15 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                         "for progressive MP4 with parallel connections off"
                 )
             }
-            val sessionConnections = if (mp4SessionMode) 1 else parallelConnectionCount
-            val okHttpFactory = OkHttpDataSource.Factory(playbackHttpClient).apply {
+            val sessionConnections = when {
+                mp4SessionMode -> 1
+                usenetParallel && !useParallelConnections ->
+                    com.nuvio.tv.ui.screens.settings.MemoryBudget.MAX_CONNECTIONS
+                else -> parallelConnectionCount
+            }
+            val okHttpFactory = OkHttpDataSource.Factory(
+                if (usenetParallel) usenetPlaybackHttpClient else playbackHttpClient
+            ).apply {
                 setDefaultRequestProperties(sanitizedHeaders)
                 if (sanitizedHeaders.none { it.key.equals("User-Agent", ignoreCase = true) }) {
                     setUserAgent(DEFAULT_USER_AGENT)
@@ -325,7 +349,11 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             val sessionChunkBytes = if (mp4SessionMode) {
                 MP4_SESSION_CHUNK_BYTES
             } else {
-                parallelChunkSizeKb
+                (if (usenetParallel && !useParallelConnections) {
+                    PlayerSettings.DEFAULT_PARALLEL_CHUNK_SIZE_KB
+                } else {
+                    parallelChunkSizeKb
+                })
                     .coerceAtMost(com.nuvio.tv.ui.screens.settings.MemoryBudget.tierMaxChunkMb * 1024)
                     .toLong() * 1024L
             }
@@ -345,6 +373,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 // MP4 session mode keeps whole-chunk retention: its scatter-read cursors revisit
                 // regions, and a retained chunk makes every repeat visit free.
                 allowContinuationReopen = !mp4SessionMode,
+                allowStallRestarts = !usenetParallel,
                 onResolvedUri = { resolved -> currentVodCacheResolvedUrl = resolved?.toString() }
             )
         } else if (directLoopback) {
@@ -756,6 +785,17 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             mimeType: String?,
             url: String
         ): Boolean = !parallel && !mediaServer && !adaptive && mimeType == MimeTypes.VIDEO_MP4 && !isLoopbackUrl(url)
+
+        /**
+         * Usenet engine streams take the chunk session: always with parallel connections on, and
+         * otherwise on every device but the low-RAM tier. Adaptive streams never do.
+         */
+        internal fun usesUsenetParallel(
+            nativeUsenet: Boolean,
+            adaptive: Boolean,
+            parallelEnabled: Boolean,
+            lowRamTier: Boolean
+        ): Boolean = nativeUsenet && !adaptive && (parallelEnabled || !lowRamTier)
 
         internal fun isLoopbackUrl(url: String): Boolean {
             val host = url.toHttpUrlOrNull()?.host ?: return false

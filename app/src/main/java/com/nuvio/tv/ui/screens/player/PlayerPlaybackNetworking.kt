@@ -26,7 +26,7 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 internal object PlayerPlaybackNetworking {
-    private const val LOOPBACK_READ_TIMEOUT_SECONDS = 65L
+    internal const val LOOPBACK_READ_TIMEOUT_SECONDS = 65L
 
     private val trustAllManager = object : X509TrustManager {
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
