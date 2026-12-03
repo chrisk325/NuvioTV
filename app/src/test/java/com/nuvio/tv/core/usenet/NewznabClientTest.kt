@@ -190,7 +190,7 @@ class NewznabClientTest {
             server.enqueue(MockResponse().setBody(emptyPage))
             server.enqueue(MockResponse().setBody(emptyPage))
             var settings = UsenetConfiguration()
-            val client = NewznabClient(MemoryStorage()) { settings.searchAgent }
+            val client = NewznabClient(MemoryStorage(), agent = { settings.searchAgent })
             client.capabilities(server.indexer(), live = true)
             settings = settings.copy(downloadUserAgent = "Downloader/2.0")
             val caps = client.capabilities(server.indexer(), live = true)
