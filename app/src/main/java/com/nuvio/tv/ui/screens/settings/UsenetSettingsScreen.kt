@@ -113,6 +113,9 @@ internal fun UsenetSettingsContent(
                 UsenetSettingsCard(
                     configuration = uiState.usenet,
                     update = { viewModel.onEvent(AdvancedSettingsEvent.SetUsenet(it)) },
+                    proxyTestIndexer = sources.configuration.indexers.firstOrNull { it.enabled }
+                        ?: sources.configuration.indexers.firstOrNull(),
+                    testProxy = sourcesViewModel::testProxy,
                     expanded = UsenetSettingsSection.PLAYBACK in expanded,
                     onToggle = { toggle(UsenetSettingsSection.PLAYBACK) },
                     initialFocusRequester = if (sources.loaded) null else initialFocusRequester,

@@ -4,6 +4,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.StreamRankingPreset
 import com.nuvio.tv.core.streams.StreamRankingPresets
 import com.nuvio.tv.core.streams.StreamRankingSettings
+import com.nuvio.tv.core.usenet.IndexerProxy
 import com.nuvio.tv.core.usenet.ProviderTestResult
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
@@ -26,6 +27,13 @@ interface UsenetPhoneSetup {
     /** Null when the settings are invalid. */
     fun testProvider(provider: UsenetProvider): ProviderTestResult?
     fun testIndexer(indexer: UsenetIndexer): Boolean
+    /** The device's indexer proxy, null when none is set; [indexerProxyUnreadable] when one is set but could not be read. */
+    fun indexerProxy(): IndexerProxy?
+    fun indexerProxyUnreadable(): Boolean
+    /** Saves the proxy [url]; blank turns it off. False when it could not be saved. */
+    fun saveIndexerProxy(url: String): Boolean
+    /** Reaches [indexer]'s host through [proxy], without its API key. */
+    fun testIndexerProxy(proxy: IndexerProxy, indexer: UsenetIndexer): Boolean
 }
 
 /**
@@ -65,6 +73,9 @@ class UsenetSourcesConfigServer(
             session.method == Method.POST && session.uri == "/api/indexers" -> saveIndexer(body)
             session.method == Method.POST && session.uri == "/api/providers/test" -> testProvider(body)
             session.method == Method.POST && session.uri == "/api/indexers/test" -> testIndexer(body)
+            session.method == Method.GET && session.uri == "/api/proxy" -> serveProxy()
+            session.method == Method.POST && session.uri == "/api/proxy" -> saveProxy(body)
+            session.method == Method.POST && session.uri == "/api/proxy/test" -> testProxy(body)
             else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
         }
     }
@@ -166,6 +177,39 @@ class UsenetSourcesConfigServer(
         return ok(json.encodeToString(Tested(success, text(if (success) R.string.usenet_test_success else R.string.usenet_test_failed))))
     }
 
+    /** The indexer whose host the proxy test reaches: the first enabled one, else the first. */
+    private fun proxyTestIndexer(configuration: UsenetSourceConfiguration) =
+        configuration.indexers.firstOrNull { it.enabled } ?: configuration.indexers.firstOrNull()
+
+    /** The proxy as the phone sees it: its password is never sent back. */
+    private fun serveProxy(): Response {
+        val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
+        val proxy = setup.indexerProxy()
+        return ok(json.encodeToString(PhoneProxyState(address = proxy?.displayName().orEmpty(), username = proxy?.username.orEmpty(),
+            hasPassword = proxy?.password?.isNotEmpty() == true, unreadable = setup.indexerProxyUnreadable(),
+            testHost = proxyTestIndexer(configuration)?.let { indexerHost(it.apiUrl) })))
+    }
+
+    private fun saveProxy(body: String): Response {
+        val input = parse<PhoneProxy>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_proxy_invalid)
+        if (setup.configuration() == null) return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
+        val url = if (input.off) "" else input.merge(setup.indexerProxy())?.url()
+            ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_proxy_invalid)
+        return if (setup.saveIndexerProxy(url)) ok(json.encodeToString(Saved("proxy", text(R.string.usenet_phone_saved))))
+        else error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
+    }
+
+    private fun testProxy(body: String): Response {
+        val input = parse<PhoneProxy>(body) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_proxy_invalid)
+        val configuration = setup.configuration() ?: return error(Response.Status.CONFLICT, R.string.usenet_phone_unavailable)
+        val proxy = input.merge(setup.indexerProxy()) ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_proxy_invalid)
+        val indexer = proxyTestIndexer(configuration)
+            ?: return error(Response.Status.BAD_REQUEST, R.string.usenet_indexer_proxy_test_no_indexer)
+        val success = setup.testIndexerProxy(proxy, indexer)
+        val message = text(if (success) R.string.usenet_indexer_proxy_test_success else R.string.usenet_indexer_proxy_test_failed)
+        return ok(json.encodeToString(Tested(success, message.replace("%1\$s", indexerHost(indexer.apiUrl)))))
+    }
+
     private inline fun <reified T> parse(body: String): T? = runCatching { json.decodeFromString<T>(body) }.getOrNull()
 
     /** Null when the body is too large to read. */
@@ -218,6 +262,44 @@ class UsenetSourcesConfigServer(
             }
             return null
         }
+    }
+}
+
+/** The host an indexer URL names, without scheme, login, path or query. */
+internal fun indexerHost(apiUrl: String) =
+    apiUrl.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringAfter('@')
+
+@Serializable
+internal data class PhoneProxyState(
+    val address: String = "",
+    val username: String = "",
+    val hasPassword: Boolean = false,
+    val unreadable: Boolean = false,
+    /** The host the proxy test reaches; null when there is no indexer to test with. */
+    val testHost: String? = null
+)
+
+/** The proxy the phone entered: the password is only ever sent from the phone, never to it. */
+@Serializable
+internal data class PhoneProxy(
+    val address: String = "",
+    val username: String = "",
+    val password: String = "",
+    /** Turns the proxy off; the other fields are ignored. */
+    val off: Boolean = false
+) {
+    /**
+     * The proxy entered, or null when the address is invalid. A login written into the address is kept
+     * when the username is blank. A blank password keeps the saved one only for the same proxy and
+     * username, so it is never sent to another proxy.
+     */
+    fun merge(existing: IndexerProxy?): IndexerProxy? {
+        val parsed = IndexerProxy.parse(address) ?: return null
+        val user = username.trim()
+        if (user.isEmpty()) return parsed
+        val keep = password.isEmpty() && existing != null && existing.type == parsed.type &&
+            existing.host == parsed.host && existing.port == parsed.port && existing.username == user
+        return IndexerProxy.parse(parsed.copy(username = user, password = if (keep) existing!!.password else password).url())
     }
 }
 

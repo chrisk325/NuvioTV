@@ -397,6 +397,7 @@ private fun indexerStatusLabel(status: IndexerStatus?, now: Long): String? {
     return when (status.problem) {
         IndexerProblem.AUTH -> stringResource(R.string.usenet_indexer_problem_auth)
         IndexerProblem.UNREACHABLE -> stringResource(R.string.usenet_indexer_problem_unreachable)
+        IndexerProblem.PROXY -> stringResource(R.string.usenet_indexer_problem_proxy)
         IndexerProblem.RESPONSE -> stringResource(R.string.usenet_indexer_problem_response)
         null -> {
             val resources = LocalContext.current.resources

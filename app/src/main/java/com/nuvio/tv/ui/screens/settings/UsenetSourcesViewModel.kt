@@ -13,6 +13,7 @@ import com.nuvio.tv.core.server.UsenetPhoneSetup
 import com.nuvio.tv.core.server.UsenetSourcesConfigServer
 import com.nuvio.tv.core.server.UsenetSourcesWebPage
 import com.nuvio.tv.core.usenet.IndexerCounts
+import com.nuvio.tv.core.usenet.IndexerProxy
 import com.nuvio.tv.core.usenet.IndexerStatus
 import com.nuvio.tv.core.usenet.NewznabClient
 import com.nuvio.tv.core.usenet.ProviderCounts
@@ -29,6 +30,7 @@ import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSettings
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
+import com.nuvio.tv.core.usenet.testIndexerProxy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -177,6 +179,11 @@ class UsenetSourcesViewModel @Inject constructor(
         catch (_: Exception) { false }
     }
 
+    /** Reaches [indexer]'s host through [proxy], without its API key; false on any failure. */
+    suspend fun testProxy(proxy: IndexerProxy, indexer: UsenetIndexer): Boolean = withContext(Dispatchers.IO) {
+        testIndexerProxy(proxy, indexer, usenetSettings.settings.value.searchAgent)
+    }
+
     /** Null when the entered settings are invalid. */
     suspend fun testProvider(provider: UsenetProvider): ProviderTestResult? {
         if (runCatching { provider.validate() }.isFailure) return null
@@ -274,6 +281,22 @@ class UsenetSourcesViewModel @Inject constructor(
         override fun testProvider(provider: UsenetProvider) = runBlocking { this@UsenetSourcesViewModel.testProvider(provider) }
 
         override fun testIndexer(indexer: UsenetIndexer) = runBlocking { test(indexer) }
+
+        override fun indexerProxy() = usenetSettings.settings.value.proxy
+
+        override fun indexerProxyUnreadable() = usenetSettings.settings.value.proxyUnreadable
+
+        /** Device-wide, like the setting on the TV; still only while this profile's code is shown. */
+        override fun saveIndexerProxy(url: String) = runBlocking(Dispatchers.Main.immediate) {
+            if (current() == null) return@runBlocking false
+            val saved = runCatching {
+                usenetSettings.update(usenetSettings.settings.value.copy(indexerProxy = url, proxyUnreadable = false))
+            }.isSuccess
+            if (saved) phone.update { it?.copy(lastSaved = context.getString(R.string.usenet_indexer_proxy)) }
+            saved
+        }
+
+        override fun testIndexerProxy(proxy: IndexerProxy, indexer: UsenetIndexer) = runBlocking { testProxy(proxy, indexer) }
 
         /** Null once the screen switched profile: the code was shown for this one. */
         private fun current() = state.value.takeIf {

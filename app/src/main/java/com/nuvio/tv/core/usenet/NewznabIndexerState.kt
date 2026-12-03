@@ -44,7 +44,7 @@ class SharedPreferencesNewznabStateStorage @Inject constructor(
 
 /** Why the last request to an indexer failed. Categories only: raw errors could echo keys. */
 @Serializable
-enum class IndexerProblem { AUTH, UNREACHABLE, RESPONSE }
+enum class IndexerProblem { AUTH, UNREACHABLE, RESPONSE, PROXY }
 
 /**
  * What settings show for an indexer: a limit pause, the last failure, and the API hits and
