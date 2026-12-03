@@ -243,6 +243,43 @@ class PlayerMediaSourceFactoryTest {
         assertFalse(PlayerMediaSourceFactory.isLoopbackUrl(""))
     }
 
+    @Test
+    fun `usenet engine streams use parallel ranges by default outside the low-RAM tier`() {
+        assertTrue(
+            PlayerMediaSourceFactory.usesUsenetParallel(
+                nativeUsenet = true, adaptive = false, parallelEnabled = false, lowRamTier = false
+            )
+        )
+        assertFalse(
+            PlayerMediaSourceFactory.usesUsenetParallel(
+                nativeUsenet = true, adaptive = false, parallelEnabled = false, lowRamTier = true
+            )
+        )
+    }
+
+    @Test
+    fun `parallel connections switched on apply to usenet engine streams on every tier`() {
+        assertTrue(
+            PlayerMediaSourceFactory.usesUsenetParallel(
+                nativeUsenet = true, adaptive = false, parallelEnabled = true, lowRamTier = true
+            )
+        )
+    }
+
+    @Test
+    fun `usenet parallel ranges skip adaptive and non-engine streams`() {
+        assertFalse(
+            PlayerMediaSourceFactory.usesUsenetParallel(
+                nativeUsenet = true, adaptive = true, parallelEnabled = true, lowRamTier = false
+            )
+        )
+        assertFalse(
+            PlayerMediaSourceFactory.usesUsenetParallel(
+                nativeUsenet = false, adaptive = false, parallelEnabled = true, lowRamTier = false
+            )
+        )
+    }
+
     private fun String.basicAuthHeader(): String =
         "Basic " + Base64.getEncoder().encodeToString(toByteArray(Charsets.UTF_8))
 }
