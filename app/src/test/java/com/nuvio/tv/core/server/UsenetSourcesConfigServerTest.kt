@@ -3,6 +3,7 @@ package com.nuvio.tv.core.server
 import com.nuvio.tv.core.streams.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.nuvio.tv.core.usenet.IndexerProxy
 import com.nuvio.tv.core.usenet.ProviderTestResult
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetProvider
@@ -37,6 +38,17 @@ class UsenetSourcesConfigServerTest {
             return ProviderTestResult.AUTH
         }
         override fun testIndexer(indexer: UsenetIndexer) = true
+        var proxyUrl = ""
+        var proxyUnreadable = false
+        var proxyTested: Pair<IndexerProxy, UsenetIndexer>? = null
+        override fun indexerProxy() = IndexerProxy.parse(proxyUrl)
+        override fun indexerProxyUnreadable() = proxyUnreadable
+        override fun saveIndexerProxy(url: String): Boolean {
+            proxyUrl = url; proxyUnreadable = false; saved += "proxy"; return true
+        }
+        override fun testIndexerProxy(proxy: IndexerProxy, indexer: UsenetIndexer): Boolean {
+            proxyTested = proxy to indexer; return true
+        }
     }
 
     private val setup = FakeSetup()
@@ -260,4 +272,38 @@ class UsenetSourcesConfigServerTest {
         assertEquals(original.indexers, setup.configuration.indexers)
     }
 
+
+    @Test fun `the proxy password never reaches the phone and a blank one is kept only for the same proxy`() {
+        setup.proxyUrl = "socks5h://me:proxy-secret@proxy.example:1080"
+        val (code, body) = call("/api/proxy")
+        assertEquals(200, code)
+        assertFalse(body.contains("proxy-secret"))
+        assertTrue(body.contains("\"address\":\"socks5h://proxy.example:1080\""))
+        assertTrue(body.contains("\"username\":\"me\""))
+        assertTrue(body.contains("\"hasPassword\":true"))
+        assertTrue(body.contains("\"testHost\":\"indexer.example\""))
+        assertEquals(403, call("/api/proxy", token = null).first)
+
+        assertEquals(200, call("/api/proxy", """{"address":"socks5://proxy.example:1080","username":"me","password":""}""").first)
+        assertEquals("socks5h://me:proxy-secret@proxy.example:1080", setup.proxyUrl)
+        // Another proxy never gets the saved password.
+        assertEquals(200, call("/api/proxy", """{"address":"http://other.example:3128","username":"me","password":""}""").first)
+        assertEquals("http://me@other.example:3128", setup.proxyUrl)
+    }
+
+    @Test fun `an invalid proxy is rejected, off clears it, and a test uses the first enabled indexer`() {
+        assertEquals(400, call("/api/proxy", """{"address":"ftp://nope"}""").first)
+        assertEquals(400, call("/api/proxy/test", """{"address":"nope"}""").first)
+        assertTrue(setup.saved.isEmpty())
+        val (code, body) = call("/api/proxy/test", """{"address":"http://proxy.example:3128"}""")
+        assertEquals(200, code)
+        assertTrue(body.contains("\"ok\":true"))
+        assertEquals(IndexerProxy(IndexerProxy.Type.HTTP, "proxy.example", 3128), setup.proxyTested!!.first)
+        assertEquals("i1", setup.proxyTested!!.second.id)
+        setup.proxyUrl = "http://proxy.example:3128"
+        assertEquals(200, call("/api/proxy", """{"off":true}""").first)
+        assertEquals("", setup.proxyUrl)
+        setup.configuration = setup.configuration.copy(indexers = emptyList())
+        assertEquals(400, call("/api/proxy/test", """{"address":"http://proxy.example:3128"}""").first)
+    }
 }

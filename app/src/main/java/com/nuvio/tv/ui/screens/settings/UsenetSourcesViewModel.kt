@@ -282,6 +282,22 @@ class UsenetSourcesViewModel @Inject constructor(
 
         override fun testIndexer(indexer: UsenetIndexer) = runBlocking { test(indexer) }
 
+        override fun indexerProxy() = usenetSettings.settings.value.proxy
+
+        override fun indexerProxyUnreadable() = usenetSettings.settings.value.proxyUnreadable
+
+        /** Device-wide, like the setting on the TV; still only while this profile's code is shown. */
+        override fun saveIndexerProxy(url: String) = runBlocking(Dispatchers.Main.immediate) {
+            if (current() == null) return@runBlocking false
+            val saved = runCatching {
+                usenetSettings.update(usenetSettings.settings.value.copy(indexerProxy = url, proxyUnreadable = false))
+            }.isSuccess
+            if (saved) phone.update { it?.copy(lastSaved = context.getString(R.string.usenet_indexer_proxy)) }
+            saved
+        }
+
+        override fun testIndexerProxy(proxy: IndexerProxy, indexer: UsenetIndexer) = runBlocking { testProxy(proxy, indexer) }
+
         /** Null once the screen switched profile: the code was shown for this one. */
         private fun current() = state.value.takeIf {
             it.loaded && it.profileId == profileId && profiles.activeProfileId.value == profileId

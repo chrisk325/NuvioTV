@@ -154,6 +154,25 @@ ${UsenetRankingWebPage.style}
         <button class="btn primary" type="submit">${s(R.string.action_save)}</button>
       </div>
     </form>
+    <div id="proxySection" hidden>
+      <button class="item" type="button" id="proxyItem" style="margin-top:1.5rem"><b>${s(R.string.usenet_indexer_proxy)}</b><span id="proxyState"></span></button>
+      <form id="proxyForm" autocomplete="off">
+        <div class="form-title">${s(R.string.usenet_indexer_proxy)}</div>
+        <div class="hint" style="margin-top:0">${s(R.string.usenet_indexer_proxy_description)}</div>
+        <label for="xAddress">${s(R.string.usenet_indexer_proxy_address)}</label>
+        <input id="xAddress" autocapitalize="none" spellcheck="false" inputmode="url" placeholder="socks5://host:1080">
+        <label for="xUser">${s(R.string.usenet_indexer_proxy_username)}</label>
+        <input id="xUser" autocapitalize="none" spellcheck="false">
+        <label for="xPassword">${s(R.string.usenet_indexer_proxy_password)}</label>
+        <input id="xPassword" type="password" autocomplete="new-password">
+        <div class="actions">
+          <button class="btn" type="button" data-cancel>${s(R.string.action_cancel)}</button>
+          <button class="btn" type="button" id="testProxy">${s(R.string.usenet_indexer_proxy_test)}</button>
+          <button class="btn primary" type="submit">${s(R.string.action_save)}</button>
+        </div>
+        <div class="actions"><button class="btn" type="button" id="proxyOff">${s(R.string.usenet_indexer_proxy_turn_off)}</button></div>
+      </form>
+    </div>
   </div>
 
 ${UsenetRankingWebPage.panel(context)}
@@ -172,6 +191,7 @@ const $ = id => document.getElementById(id);
 const statusBox = $('status');
 let sources = { providers: [], indexers: [] };
 let editing = { provider: null, indexer: null };
+let proxy = null;
 
 function setStatus(text, error) {
   statusBox.textContent = text || '';
@@ -206,9 +226,18 @@ function render() {
   document.querySelectorAll('[data-provider]').forEach(b => b.onclick = () => openProvider(sources.providers[b.dataset.provider]));
   document.querySelectorAll('[data-indexer]').forEach(b => b.onclick = () => openIndexer(sources.indexers[b.dataset.indexer]));
 }
+function renderProxy() {
+  $('proxySection').hidden = !proxy;
+  if (!proxy) return;
+  $('proxyState').textContent = proxy.unreadable ? '${js(R.string.usenet_indexer_proxy_unreadable)}'
+    : (proxy.address || '${js(R.string.usenet_indexer_proxy_off)}');
+}
 async function load() {
   sources = await api('/api/sources');
   render();
+  // An older TV app without the proxy answers 404: the section stays hidden.
+  proxy = await api('/api/proxy').catch(() => null);
+  renderProxy();
   await loadRanking();
 }
 function secretHint(input, saved) {
@@ -243,6 +272,34 @@ function openIndexer(x) {
   setStatus('');
   $('iName').focus();
 }
+function openProxy() {
+  $('xAddress').value = proxy.address || '';
+  $('xUser').value = proxy.username || '';
+  secretHint($('xPassword'), proxy.hasPassword);
+  $('proxyOff').hidden = !proxy.address && !proxy.unreadable;
+  $('testProxy').disabled = !proxy.testHost;
+  $('proxyForm').classList.add('open');
+  setStatus(proxy.testHost ? '' : '${js(R.string.usenet_indexer_proxy_test_no_indexer)}');
+  $('xAddress').focus();
+}
+function proxyValue() {
+  return { address: $('xAddress').value, username: $('xUser').value, password: $('xPassword').value };
+}
+async function saveProxy(button, body) {
+  await run(button, '${js(R.string.web_status_saving)}', async () => {
+    const r = await api('/api/proxy', body);
+    $('proxyForm').classList.remove('open');
+    await load();
+    setStatus(r.message);
+  });
+}
+$('proxyItem').onclick = openProxy;
+$('testProxy').onclick = e => run(e.target, '${js(R.string.usenet_indexer_proxy_testing)}', async () => {
+  const r = await api('/api/proxy/test', proxyValue());
+  setStatus(r.message, !r.ok);
+});
+$('proxyOff').onclick = e => saveProxy(e.target, { off: true });
+$('proxyForm').onsubmit = e => { e.preventDefault(); saveProxy(e.submitter || e.target, proxyValue()); };
 function providerValue() {
   return { id: editing.provider, name: $('pName').value, host: $('pHost').value, port: parseInt($('pPort').value, 10) || 0,
     connections: parseInt($('pConnections').value, 10) || 0, tls: $('pTls').checked, username: $('pUser').value,
