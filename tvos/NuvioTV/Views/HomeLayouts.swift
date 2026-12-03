@@ -89,101 +89,118 @@ struct HeroCarousel: View {
     }
 }
 
-/// The Classic home hero: the featured title's artwork across the whole top of the screen (under
-/// the tab bar), its logo, info, ratings and description at the bottom left, fading into the rows
-/// below. Left / right changes the title; select opens it.
-struct FullBleedHero: View {
-    let items: [MetaPreview]
-    @State private var index = 0
-    @State private var trailerShowing = false
-    @State private var onScreen = true
+/// The Classic home hero's state, shared by its full-page artwork (behind everything) and its
+/// info and focus block (in the scrolling page). Held in @State but not observed by the page, so a
+/// slide change only redraws the hero, not every row.
+@MainActor
+final class ClassicHeroModel: ObservableObject {
+    @Published var items: [MetaPreview] = []
+    @Published var index = 0
+    /// The current title's trailer is playing (the carousel waits for it to end).
+    @Published var trailerShowing = false
+    /// The hero block is on screen; scrolled away, the page shows the focused card's art instead.
+    @Published var onScreen = true
 
-    /// Most of a 1080p screen: the first row's title shows below it.
-    private let height: CGFloat = 860
+    var current: MetaPreview? { items.isEmpty ? nil : items[min(index, items.count - 1)] }
 
-    var body: some View {
-        if items.isEmpty {
-            EmptyView()
-        } else {
-            let item = items[min(index, items.count - 1)]
-            NavigationLink(value: Route.detail(item)) {
-                Color.clear
-                    .frame(maxWidth: .infinity)
-                    .frame(height: height)
-                    .overlay {
-                        ZStack {
-                            RemoteImage(url: item.backdropUrl ?? item.poster)
-                                .id(item.id)
-                                .transition(.opacity)
-                            HeroTrailer(item: onScreen ? item : nil, delay: 2,
-                                        onFinished: { step(1) },
-                                        onShowingChange: { trailerShowing = $0 })
-                        }
-                        // Dissolves into the page's backdrop instead of ending at a hard edge.
-                        .mask(
-                            LinearGradient(stops: [
-                                .init(color: .black, location: 0),
-                                .init(color: .black, location: 0.62),
-                                .init(color: .clear, location: 1)
-                            ], startPoint: .top, endPoint: .bottom)
-                        )
-                    }
-                    .overlay {
-                        ZStack {
-                            // Left side dark for the text; a light shade at the top for the tab bar.
-                            LinearGradient(stops: [
-                                .init(color: .black.opacity(0.88), location: 0),
-                                .init(color: .black.opacity(0.55), location: 0.35),
-                                .init(color: .clear, location: 0.7)
-                            ], startPoint: .leading, endPoint: .trailing)
-                            LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.25))
-                        }
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        VStack(alignment: .leading, spacing: 26) {
-                            HeroInfo(item: item, maxWidth: 860, logoMaxHeight: 150, spacing: 16)
-                                .shadow(color: .black.opacity(0.6), radius: 12)
-                            HStack(spacing: 10) {
-                                ForEach(0..<items.count, id: \.self) { i in
-                                    Capsule()
-                                        .fill(i == index ? Color.white : Color.white.opacity(0.35))
-                                        .frame(width: i == index ? 36 : 10, height: 8)
-                                }
-                            }
-                        }
-                        .padding(.leading, 140)
-                        .padding(.bottom, 120)
-                        .id(item.id)
-                        .transition(.opacity)
-                    }
-                    .clipped()
-            }
-            .buttonStyle(FullBleedHeroStyle())
-            .onMoveCommand { direction in
-                switch direction {
-                case .left: step(-1)
-                case .right: step(1)
-                default: break
-                }
-            }
-            .focusSection()
-            .background(OnScreenReporter { onScreen = $0 })
-            .animation(.easeInOut(duration: 0.5), value: index)
-            .task(id: "\(items.map(\.id).joined())|\(index)|\(trailerShowing)") {
-                guard !trailerShowing else { return }
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
-                if !Task.isCancelled && !trailerShowing { step(1) }
-            }
-        }
-    }
-
-    private func step(_ delta: Int) {
+    func step(_ delta: Int) {
         guard !items.isEmpty else { return }
         index = (index + delta + items.count) % items.count
     }
 }
 
-/// No card lift for the full-screen hero: focus brightens it a little instead.
+/// The Classic hero's artwork and trailer across the whole screen, under the tab bar, the hero's
+/// text and the first rows. Fades out once the hero is scrolled away.
+struct ClassicHeroBackdrop: View {
+    @ObservedObject var model: ClassicHeroModel
+
+    var body: some View {
+        ZStack {
+            if let item = model.current {
+                RemoteImage(url: item.backdropUrl ?? item.poster)
+                    .id(item.id)
+                    .transition(.opacity)
+                HeroTrailer(item: model.onScreen ? item : nil, delay: 2,
+                            onFinished: { model.step(1) },
+                            onShowingChange: { model.trailerShowing = $0 })
+            }
+            // Dark on the left for the text, a light shade under the tab bar, and the bottom of the
+            // screen dark enough for the rows: no edge anywhere.
+            LinearGradient(stops: [
+                .init(color: .black.opacity(0.85), location: 0),
+                .init(color: .black.opacity(0.5), location: 0.38),
+                .init(color: .clear, location: 0.72)
+            ], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(stops: [
+                .init(color: .black.opacity(0.4), location: 0),
+                .init(color: .clear, location: 0.18),
+                .init(color: .clear, location: 0.5),
+                .init(color: .black.opacity(0.75), location: 0.82),
+                .init(color: .black.opacity(0.92), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .opacity(model.onScreen && model.current != nil ? 1 : 0)
+        .animation(.easeInOut(duration: 0.5), value: model.index)
+        .animation(.easeInOut(duration: 0.45), value: model.onScreen)
+    }
+}
+
+/// The Classic hero in the page: the featured title's logo, info, ratings and description over the
+/// full-page artwork. Left / right changes the title; select opens it.
+struct FullBleedHero: View {
+    @ObservedObject var model: ClassicHeroModel
+
+    /// From under the tab bar to just above the first row's title on a 1080p screen.
+    private let height: CGFloat = 640
+
+    var body: some View {
+        if let item = model.current {
+            NavigationLink(value: Route.detail(item)) {
+                VStack(alignment: .leading, spacing: 26) {
+                    Spacer(minLength: 0)
+                    HeroInfo(item: item, maxWidth: 860, logoMaxHeight: 150, spacing: 16)
+                        .shadow(color: .black.opacity(0.6), radius: 12)
+                        .id(item.id)
+                        .transition(.opacity)
+                    HStack(spacing: 10) {
+                        ForEach(0..<model.items.count, id: \.self) { i in
+                            Capsule()
+                                .fill(i == model.index ? Color.white : Color.white.opacity(0.35))
+                                .frame(width: i == model.index ? 36 : 10, height: 8)
+                        }
+                    }
+                }
+                .padding(.leading, 60)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: height)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(FullBleedHeroStyle())
+            .onMoveCommand { direction in
+                switch direction {
+                case .left: model.step(-1)
+                case .right: model.step(1)
+                default: break
+                }
+            }
+            .background(OnScreenReporter { model.onScreen = $0 })
+            .animation(.easeInOut(duration: 0.5), value: model.index)
+            // Next title every 8 s, counted from when each one appears; never while its trailer plays.
+            .task(id: "\(model.items.map(\.id).joined())|\(model.index)|\(model.trailerShowing)") {
+                guard !model.trailerShowing else { return }
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if !Task.isCancelled && !model.trailerShowing { model.step(1) }
+            }
+        }
+    }
+}
+
+/// No card lift for the hero: focus brightens its text and shows a thin line under it instead.
 private struct FullBleedHeroStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         HeroSurface(configuration: configuration)
@@ -195,8 +212,8 @@ private struct FullBleedHeroStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .brightness(isFocused ? 0.04 : -0.06)
-                .scaleEffect(configuration.isPressed ? 0.99 : 1)
+                .opacity(isFocused ? 1 : 0.82)
+                .scaleEffect(configuration.isPressed ? 0.99 : (isFocused ? 1.01 : 1), anchor: .bottomLeading)
                 .animation(.easeOut(duration: 0.2), value: isFocused)
         }
     }
@@ -303,20 +320,21 @@ struct ClassicHomeView: View {
     @State private var artwork = FocusedArtwork()
     @FocusState private var homeFocus: HomeFocus?
     @State private var lastContinueWatchingId: String?
+    @State private var hero = ClassicHeroModel()
 
     var body: some View {
+        let heroItems = app.settings.showHero ? feed.heroItems(slots, core: app.core) : []
         ZStack {
             FocusBackdrop(artwork: artwork)
+            // The hero's artwork is the page's background while the hero is on screen.
+            ClassicHeroBackdrop(model: hero)
             ScrollView(.vertical) {
                 // Plain VStack: a LazyVStack unloads rows scrolled off screen, and tvOS then finds
                 // nothing above on Up (first catalog → Continue Watching / hero).
                 VStack(alignment: .leading, spacing: 30) {
-                    // Edge to edge and up under the tab bar; the rows keep the TV's safe margins.
-                    if app.settings.showHero {
-                        FullBleedHero(items: feed.heroItems(slots, core: app.core))
-                            .padding(.bottom, -10)
+                    if !heroItems.isEmpty {
+                        FullBleedHero(model: hero)
                     }
-                    VStack(alignment: .leading, spacing: 30) {
                     if app.settings.showContinueWatching && !app.resumeItems.isEmpty {
                         ContinueWatchingRow(items: app.resumeItems, onFocus: setFocus, focus: $homeFocus,
                                             lastFocusedId: $lastContinueWatchingId)
@@ -334,14 +352,20 @@ struct ClassicHomeView: View {
                                        onMoveUp: upToContinueWatching(from: slot))
                     }
                     NuvioCollectionRows(pinned: false)
-                    }
-                    .safeAreaPadding(.horizontal, 80)
-                    .padding(.top, app.settings.showHero ? 0 : 140)
                 }
                 .padding(.bottom, 40)
+                .padding(.top, heroItems.isEmpty ? 40 : 0)
             }
-            .ignoresSafeArea(edges: [.top, .horizontal])
         }
+        .onAppear { syncHero(heroItems) }
+        .onChange(of: heroItems.map(\.id)) { _, _ in syncHero(heroItems) }
+    }
+
+    private func syncHero(_ items: [MetaPreview]) {
+        guard hero.items.map(\.id) != items.map(\.id) else { return }
+        hero.items = items
+        if hero.index >= items.count { hero.index = 0 }
+        if items.isEmpty { hero.onScreen = false }
     }
 
     private func setFocus(_ item: MetaPreview) {
