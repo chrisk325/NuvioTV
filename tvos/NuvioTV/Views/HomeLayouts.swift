@@ -115,32 +115,45 @@ struct ClassicHeroBackdrop: View {
     @ObservedObject var model: ClassicHeroModel
 
     var body: some View {
-        ZStack {
-            if let item = model.current {
-                RemoteImage(url: item.backdropUrl ?? item.poster)
-                    .id(item.id)
-                    .transition(.opacity)
-                HeroTrailer(item: model.onScreen ? item : nil, delay: 2,
-                            onFinished: { model.step(1) },
-                            onShowingChange: { model.trailerShowing = $0 })
+        // A screen-sized base with the artwork and trailer as overlays: an artwork filling its frame
+        // would otherwise size the stack past the screen, and the trailer would be stretched to it.
+        GeometryReader { screen in
+        Color.clear
+            .frame(width: screen.size.width, height: screen.size.height)
+            .overlay {
+                if let item = model.current {
+                    RemoteImage(url: item.backdropUrl ?? item.poster)
+                        .id(item.id)
+                        .transition(.opacity)
+                }
             }
-            // Dark on the left for the text, a light shade under the tab bar, and the bottom of the
-            // screen dark enough for the rows: no edge anywhere.
-            LinearGradient(stops: [
-                .init(color: .black.opacity(0.85), location: 0),
-                .init(color: .black.opacity(0.5), location: 0.38),
-                .init(color: .clear, location: 0.72)
-            ], startPoint: .leading, endPoint: .trailing)
-            LinearGradient(stops: [
-                .init(color: .black.opacity(0.4), location: 0),
-                .init(color: .clear, location: 0.18),
-                .init(color: .clear, location: 0.5),
-                .init(color: .black.opacity(0.75), location: 0.82),
-                .init(color: .black.opacity(0.92), location: 1)
-            ], startPoint: .top, endPoint: .bottom)
+            .overlay {
+                if let item = model.current {
+                    HeroTrailer(item: model.onScreen ? item : nil, delay: 2,
+                                onFinished: { model.step(1) },
+                                onShowingChange: { model.trailerShowing = $0 })
+                }
+            }
+            .overlay {
+                // Dark on the left for the text, a light shade under the tab bar, and the bottom of
+                // the screen dark enough for the rows: no edge anywhere.
+                ZStack {
+                    LinearGradient(stops: [
+                        .init(color: .black.opacity(0.85), location: 0),
+                        .init(color: .black.opacity(0.5), location: 0.38),
+                        .init(color: .clear, location: 0.72)
+                    ], startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(stops: [
+                        .init(color: .black.opacity(0.4), location: 0),
+                        .init(color: .clear, location: 0.18),
+                        .init(color: .clear, location: 0.5),
+                        .init(color: .black.opacity(0.75), location: 0.82),
+                        .init(color: .black.opacity(0.92), location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                }
+            }
+            .clipped()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .opacity(model.onScreen && model.current != nil ? 1 : 0)
@@ -162,10 +175,9 @@ struct FullBleedHero: View {
             NavigationLink(value: Route.detail(item)) {
                 VStack(alignment: .leading, spacing: 26) {
                     Spacer(minLength: 0)
+                    // Updated in place, like the other heroes: the ratings follow the title (HeroRatings).
                     HeroInfo(item: item, maxWidth: 860, logoMaxHeight: 150, spacing: 16)
-                        .shadow(color: .black.opacity(0.6), radius: 12)
-                        .id(item.id)
-                        .transition(.opacity)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         ForEach(0..<model.items.count, id: \.self) { i in
                             Capsule()
@@ -298,6 +310,8 @@ struct HeroRatings: View {
         Group {
             if !ratings.isEmpty {
                 RatingsRow(ratings: ratings, iconHeight: 28)
+                    // Never squeezed out of a hero of fixed height.
+                    .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
         }
