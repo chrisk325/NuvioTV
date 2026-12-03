@@ -139,6 +139,12 @@ data class UsenetSourceConfiguration(
     val hideDuplicates: Boolean = false,
     /** On: each result shows its release name above its size, age and indexer. */
     val showReleaseNames: Boolean = true,
+    /** On: [nameTemplate] and [descriptionTemplate] replace the built-in text of results. See [UsenetStreamFormat]. */
+    val customFormat: Boolean = false,
+    /** Blank keeps the built-in name. */
+    val nameTemplate: String = "",
+    /** Blank keeps the built-in description. */
+    val descriptionTemplate: String = "",
     /** On: releases that played recently are listed first, whatever the sort. */
     val availableFirst: Boolean = false,
     /** On: results show as each indexer answers. Off: once all answered, or after a short wait. */
@@ -173,6 +179,7 @@ data class UsenetSourceConfiguration(
         indexers.forEach { it.validate() }
         require(providers.filter { it.enabled }.sumOf { it.connections } <= 4096) { "Total connections exceed 4096" }
         require(minResolution in listOf(0, 480, 720, 1080, 2160))
+        require(nameTemplate.length <= 4000 && descriptionTemplate.length <= 4000) { "Template too long" }
         require(maxSizeGb in 0..1000 && maxAgeDays in 0..10000 &&
             (maxResults == UNLIMITED_RESULTS || maxResults in 1..MAX_LISTED_RESULTS) &&
             indexerResultsLimit in AUTO_INDEXER_RESULTS..MAX_INDEXER_RESULTS)

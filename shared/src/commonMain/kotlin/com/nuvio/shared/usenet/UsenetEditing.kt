@@ -18,6 +18,9 @@ class UsenetOptions internal constructor(s: UsenetSourceConfiguration, c: Usenet
     var indexerFallback = s.indexerFallback
     var hideDuplicates = s.hideDuplicates
     var showReleaseNames = s.showReleaseNames
+    var customFormat = s.customFormat
+    var nameTemplate = s.nameTemplate
+    var descriptionTemplate = s.descriptionTemplate
     var availableFirst = s.availableFirst
     var progressiveResults = s.progressiveResults
     var listFirst = s.listFirst
@@ -44,7 +47,8 @@ class UsenetOptions internal constructor(s: UsenetSourceConfiguration, c: Usenet
         sort = runCatching { UsenetSort.valueOf(sort) }.getOrDefault(UsenetSort.QUALITY), minResolution = minResolution,
         maxSizeGb = maxSizeGb, maxAgeDays = maxAgeDays, maxResults = maxResults, indexerResultsLimit = indexerResultsLimit,
         excludeLowQuality = excludeLowQuality, excludeFullDisc = excludeFullDisc, indexerFallback = indexerFallback,
-        hideDuplicates = hideDuplicates, showReleaseNames = showReleaseNames, availableFirst = availableFirst,
+        hideDuplicates = hideDuplicates, showReleaseNames = showReleaseNames, customFormat = customFormat,
+        nameTemplate = nameTemplate.trim(), descriptionTemplate = descriptionTemplate.trim(), availableFirst = availableFirst,
         progressiveResults = progressiveResults, listFirst = listFirst)
 
     internal fun engine() = UsenetConfiguration(profile, readAhead, maxConnections, prewarmOnLaunch, fastMkvStartup,
@@ -118,4 +122,24 @@ fun UsenetManager.setSourceEnabled(id: String, enabled: Boolean) {
     updateSources(sources.copy(
         providers = sources.providers.map { if (it.id == id) it.copy(enabled = enabled) else it },
         indexers = sources.indexers.map { if (it.id == id) it.copy(enabled = enabled) else it }))
+}
+
+/**
+ * Turns the custom formatter on or off. The first switch-on starts from the example templates
+ * rather than empty fields.
+ */
+@Throws(Exception::class)
+fun UsenetManager.setCustomFormat(on: Boolean) {
+    val current = sources
+    updateSources(if (on && current.nameTemplate.isBlank() && current.descriptionTemplate.isBlank()) {
+        current.copy(customFormat = true, nameTemplate = UsenetStreamFormat.NAME_TEMPLATE,
+            descriptionTemplate = UsenetStreamFormat.DESCRIPTION_TEMPLATE)
+    } else current.copy(customFormat = on))
+}
+
+/** Saves the name (or description) template; blank keeps the built-in text. */
+@Throws(Exception::class)
+fun UsenetManager.saveTemplate(name: Boolean, template: String) {
+    val text = template.trim()
+    updateSources(if (name) sources.copy(nameTemplate = text) else sources.copy(descriptionTemplate = text))
 }

@@ -112,6 +112,22 @@ struct UsenetSettingsView: View {
                 toggle("Hide repeated releases", options, \.hideDuplicates) { $0.hideDuplicates = $1 }
                 toggle("Search lower priorities only as fallback", options, \.indexerFallback) { $0.indexerFallback = $1 }
                 toggle("Show release names", options, \.showReleaseNames) { $0.showReleaseNames = $1 }
+                Toggle("Custom formatter", isOn: Binding(
+                    get: { sources.customFormat },
+                    set: { on in save { try usenet.setCustomFormat(on: on) } }
+                ))
+                if sources.customFormat {
+                    NavigationLink {
+                        UsenetTemplateEditor(isName: true, initial: sources.nameTemplate) { revision += 1 }
+                    } label: {
+                        LabeledContent("Name template", value: UsenetStreamFormat.shared.label(template: sources.nameTemplate))
+                    }
+                    NavigationLink {
+                        UsenetTemplateEditor(isName: false, initial: sources.descriptionTemplate) { revision += 1 }
+                    } label: {
+                        LabeledContent("Description template", value: UsenetStreamFormat.shared.label(template: sources.descriptionTemplate))
+                    }
+                }
                 toggle("Show available releases first", options, \.availableFirst) { $0.availableFirst = $1 }
                 toggle("Show results as each indexer answers", options, \.progressiveResults) { $0.progressiveResults = $1 }
                 toggle("List before add-on streams", options, \.listFirst) { $0.listFirst = $1 }
@@ -557,6 +573,94 @@ struct UsenetIndexerEditor: View {
     private func move(_ offset: Int32) {
         try? usenet.moveIndexer(id: draft.id, offset: offset)
         onDone()
+    }
+}
+
+/// Edits a custom-formatter template (Usenet › Search results › Custom formatter). The name is one
+/// line; the description is edited line by line (tvOS has no multi-line text field), and empty lines
+/// are left out of results. A blank template keeps the built-in text. The preview renders a sample release.
+struct UsenetTemplateEditor: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let isName: Bool
+    let initial: String
+    let onChange: () -> Void
+
+    private struct Line: Identifiable {
+        let id = UUID()
+        var text: String
+    }
+
+    @State private var lines: [Line] = []
+    @State private var error: String?
+
+    private var template: String { lines.map(\.text).joined(separator: "\n") }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach($lines) { $line in
+                    HStack(spacing: 20) {
+                        TextField(isName ? "Name template" : "Line", text: $line.text)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        if !isName && lines.count > 1 {
+                            Button {
+                                lines.removeAll { $0.id == line.id }
+                            } label: {
+                                Image(systemName: "minus")
+                            }
+                            .buttonStyle(StepButtonStyle())
+                        }
+                    }
+                }
+                if !isName {
+                    Button {
+                        lines.append(Line(text: ""))
+                    } label: {
+                        Label("Add line", systemImage: "plus")
+                    }
+                }
+            } header: {
+                Text(isName ? "Name template" : "Description template")
+            } footer: {
+                Text((isName ? "The name of each result, on one line." : "The description of each result; empty lines are left out.") +
+                     " Write {field}, or {field::exists[\"shown\"||\"otherwise\"]} for text that depends on it. Leave it blank for the built-in text. Fields: " +
+                     UsenetStreamFormat.shared.fieldsHint)
+            }
+            Section("Preview") {
+                let preview = UsenetStreamFormat.shared.preview(name: isName, template: template)
+                Text(preview.isEmpty ? "Built-in text" : preview)
+                    .font(isName ? .headline : .callout)
+                    .foregroundStyle(preview.isEmpty ? .secondary : .primary)
+            }
+            Section {
+                Button("Save") { save() }
+                Button("Example") { load(UsenetStreamFormat.shared.example(name: isName)) }
+                Button("Clear", role: .destructive) { load("") }
+                Button("Cancel", role: .cancel) { dismiss() }
+            }
+            if let error {
+                Section { Text(error).foregroundStyle(.red) }
+            }
+        }
+        .frame(maxWidth: 1400)
+        .onAppear { if lines.isEmpty { load(initial) } }
+    }
+
+    private func load(_ text: String) {
+        let parts = isName ? [text.replacingOccurrences(of: "\n", with: " ")] : text.components(separatedBy: "\n")
+        lines = parts.map { Line(text: $0) }
+        if lines.isEmpty { lines = [Line(text: "")] }
+    }
+
+    private func save() {
+        do {
+            try app.core.usenet.saveTemplate(name: isName, template: template)
+            onChange()
+            dismiss()
+        } catch {
+            self.error = (error as NSError).localizedDescription
+        }
     }
 }
 

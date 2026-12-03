@@ -301,8 +301,49 @@ class BuiltInUsenetService internal constructor(
             .joinToString(" • ").ifEmpty { "Usenet" }
         val details = listOfNotNull(labels.audio, UsenetReleaseLabels.languages(labels.languages), sizeLabel, bitrate, age,
             indexerName.takeIf { it.isNotBlank() }, labels.group.takeIf { !config.showReleaseNames }).joinToString(" • ")
-        return Stream(name = name, title = title,
-            description = listOfNotNull(title.takeIf { config.showReleaseNames }, details.ifEmpty { null }).joinToString("\n"),
+        var description = listOfNotNull(title.takeIf { config.showReleaseNames }, details.ifEmpty { null }).joinToString("\n")
+        var shownName = name
+        if (config.customFormat) {
+            val visual = UsenetReleaseLabels.visual(facts.visual)
+            val values = linkedMapOf<String, Any?>(
+                "stream.title" to title,
+                "stream.filename" to title,
+                "stream.resolution" to resolutionLabel,
+                "stream.quality" to UsenetReleaseLabels.quality(facts.quality),
+                "stream.service" to labels.service,
+                "stream.network" to labels.service,
+                "stream.visual" to visual,
+                "stream.visualTags" to visual?.split(' ').orEmpty(),
+                "stream.encode" to UsenetReleaseLabels.codec(facts.codec),
+                // Quality tiers come from Android's ranking profiles, which tvOS doesn't have.
+                "stream.tier" to null,
+                "stream.audio" to labels.audio,
+                "stream.audioTags" to listOfNotNull(labels.audio),
+                "stream.languages" to labels.languages,
+                "stream.size" to (episodeShare ?: size).takeIf { it > 0 }?.let(::TemplateBytes),
+                "stream.packSize" to size.takeIf { pack && it > 0 }?.let(::TemplateBytes),
+                "stream.sizeLabel" to (if (size <= 0) null else sizeLabel ?: gb(size)),
+                "stream.bitrate" to bitrate,
+                "stream.age" to age,
+                "stream.ageDays" to publishedAt.takeIf { it > 0 }
+                    ?.let { ((currentTimeMillis() - it) / 86400000).coerceAtLeast(0) },
+                "stream.indexer" to indexerName.takeIf { it.isNotBlank() },
+                "stream.releaseGroup" to labels.group,
+                "stream.seasonPack" to pack,
+                "stream.available" to (played && !failed),
+                "stream.unavailable" to failed,
+                "stream.type" to "Usenet",
+                "service.name" to "Usenet",
+                "service.shortName" to "NZB",
+                "addon.name" to GROUP_NAME,
+                "default.name" to name,
+                "default.description" to description,
+            )
+            UsenetStreamFormat.name(config.nameTemplate, values)?.let { shownName = it }
+            UsenetStreamFormat.description(config.descriptionTemplate, values)?.let { description = it }
+        }
+        return Stream(name = shownName, title = title,
+            description = description,
             url = null, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
             behaviorHints = hints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 }),
             addonName = GROUP_NAME, addonLogo = null,
