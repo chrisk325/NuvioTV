@@ -83,6 +83,7 @@ final class AppModel: ObservableObject {
         // Built-in Usenet: sources (with credentials) in the Keychain, the engine linked into the app.
         core.usenet.secureStore = KeychainStore(service: "com.nuvio.tv.usenet")
         core.usenet.engine.host = UsenetEngineBridge.shared
+        core.usenet.proxyTransport = UsenetProxyHTTP.shared
         core.usenet.engine.prewarm(always: false)
         subscriptions.append(core.observeAddons { [weak self] list in
             MainActor.assumeIsolated { self?.addons = list }

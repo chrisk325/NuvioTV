@@ -88,7 +88,8 @@ fun UsenetManager.options(): UsenetOptions = UsenetOptions(sources, settings)
 /** Saves both parts; throws [IllegalArgumentException] with a message for invalid values. */
 @Throws(Exception::class)
 fun UsenetManager.saveOptions(options: UsenetOptions) {
-    updateSettings(options.engine())
+    // The proxy is edited on its own screen: other settings keep it.
+    updateSettings(options.engine().copy(indexerProxy = settings.indexerProxy, proxyUnreadable = settings.proxyUnreadable))
     updateSources(options.source(sources))
 }
 

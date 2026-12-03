@@ -116,6 +116,7 @@ fun usenetFailureExplanation(kind: String?): String? = when (kind) {
     "provider-authentication" -> "Your Usenet provider refused the login. Check the username and password."
     "provider-quota" -> "Your Usenet provider's quota is used up."
     "blank-content" -> "This release is empty (a fake upload)."
+    "proxy" -> "The NZB couldn't be downloaded through your indexer proxy. Check it in Settings › Usenet."
     else -> null
 }
 
@@ -128,6 +129,7 @@ fun usenetFailureReason(kind: String?): String? = when (kind) {
     "provider-quota" -> "Provider quota reached"
     "provider" -> "Provider unavailable"
     "blank-content" -> "Empty release"
+    "proxy" -> "Indexer proxy unreachable"
     else -> null
 }
 
@@ -154,6 +156,8 @@ class UsenetEngine internal constructor(
     private var endpoint: String? = null
     private var token: String? = null
     private var runningProfile: String? = null
+    /** What the running engine named in its readiness record beyond protocol 1 (e.g. "nzbProxy"). */
+    private var engineFeatures: Set<String> = emptySet()
     private var sessionId: String? = null
     private var playbackUrl: String? = null
     private var sessionServers: Map<String, List<String>> = emptyMap()
@@ -193,6 +197,19 @@ class UsenetEngine internal constructor(
     }
 
     private var openJob: Deferred<UsenetPlayback>? = null
+
+    /**
+     * The proxy the engine downloads the NZB through, or null for a direct download. A proxy that
+     * cannot be read, or an engine that would ignore it, stops the open: a direct download would show
+     * the indexer the device's address.
+     */
+    private fun nzbProxy(configuration: UsenetConfiguration): String? = when (val route = IndexerRoute.of(configuration)) {
+        IndexerRoute.Direct -> null
+        IndexerRoute.Unavailable -> throw UsenetPreparationException(
+            "The indexer proxy could not be read. Set it again in Usenet settings.", UsenetPreparationException.Scope.ENGINE, "proxy")
+        is IndexerRoute.Via -> if (NZB_PROXY_FEATURE in engineFeatures) route.proxy.url() else throw UsenetPreparationException(
+            "This Usenet engine cannot use the indexer proxy.", UsenetPreparationException.Scope.ENGINE, "proxy")
+    }
 
     /**
      * Opens [stream] (or reuses its prefetched session) within [timeoutMs]. Throws
@@ -270,6 +287,7 @@ class UsenetEngine internal constructor(
         try {
             startLocked()
             previousId = sessionId
+            val nzbProxy = nzbProxy(configuration)
             val (engineSeason, engineEpisode) = engineSeason(stream, season, episode)
             val request = buildJsonObject {
                 put("keepSessionId", previousId ?: "")
@@ -293,6 +311,7 @@ class UsenetEngine internal constructor(
                     put("holeFilling", configuration.holeFilling)
                     put("maxMissingArticles", configuration.maxMissingArticles)
                     put("maxConsecutiveMissing", configuration.maxConsecutiveMissing)
+                    nzbProxy?.let { put("nzbProxy", it) }
                 }
             }
             val result = json.parseToJsonElement(control("/sessions", request.toString())) as JsonObject
@@ -503,6 +522,8 @@ class UsenetEngine internal constructor(
         endpoint = "http://127.0.0.1:$port"
         token = secret
         runningProfile = cfg.profile
+        engineFeatures = (parsed["features"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(String::isNotEmpty) }.toSet()
     }
 
     private fun stopLocked() {
@@ -510,7 +531,7 @@ class UsenetEngine internal constructor(
         idleStop?.cancel(); idleStop = null
         sessionServers = emptyMap()
         val wasRunning = endpoint != null
-        endpoint = null; token = null; runningProfile = null; sessionId = null; playbackUrl = null
+        endpoint = null; token = null; runningProfile = null; engineFeatures = emptySet(); sessionId = null; playbackUrl = null
         if (wasRunning) runCatching { host?.stop() }
     }
 
@@ -537,10 +558,16 @@ class UsenetEngine internal constructor(
         val scope = when (failure) {
             "configuration" -> UsenetPreparationException.Scope.ENGINE
             "provider" -> UsenetPreparationException.Scope.PROVIDER
+            // Every release would fail the same way until the proxy is fixed.
+            "proxy" -> UsenetPreparationException.Scope.ENGINE
             else -> UsenetPreparationException.Scope.SOURCE
         }
         throw UsenetPreparationException(usenetRedacted(text.take(240)).ifBlank { "Usenet engine error ${response.status.value}" },
             scope, failure, providers = response.headers["X-Usenet-Providers"])
+    }
+
+    private companion object {
+        const val NZB_PROXY_FEATURE = "nzbProxy"
     }
 
     private fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content

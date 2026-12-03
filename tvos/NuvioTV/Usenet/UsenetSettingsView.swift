@@ -161,6 +161,20 @@ struct UsenetSettingsView: View {
 
             Section {
                 NavigationLink {
+                    UsenetIndexerProxyView { revision += 1 }
+                } label: {
+                    LabeledContent("Indexer proxy", value: usenet.indexerProxyUnreadable
+                                   ? "Couldn't be read: set it again"
+                                   : (usenet.indexerProxyDisplay ?? "Off"))
+                }
+            } header: {
+                Text("Privacy")
+            } footer: {
+                Text("Indexer searches and NZB downloads go through this proxy, so indexers always see its address, as with a hosted add-on. Usenet providers are still reached directly. If the proxy can't be reached, indexer requests fail rather than going direct.")
+            }
+
+            Section {
+                NavigationLink {
                     UsenetUserAgentView(kind: .search) { revision += 1 }
                 } label: {
                     LabeledContent("Search/API User-Agent", value: usenet.settings.searchAgent)
@@ -296,6 +310,7 @@ struct UsenetSettingsView: View {
         if let problem = status.problem {
             if problem == IndexerProblem.auth { return "API key rejected" }
             if problem == IndexerProblem.unreachable { return "Could not reach the indexer" }
+            if problem == IndexerProblem.proxy { return "Could not reach the indexer through the proxy" }
             return "Unexpected response"
         }
         var parts: [String] = []
@@ -542,6 +557,96 @@ struct UsenetIndexerEditor: View {
     private func move(_ offset: Int32) {
         try? usenet.moveIndexer(id: draft.id, offset: offset)
         onDone()
+    }
+}
+
+/// Usenet › Indexer proxy: an http:// or socks5:// proxy for indexer searches and NZB downloads.
+/// The login has fields of its own, so the address shown never carries it.
+struct UsenetIndexerProxyView: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let onChange: () -> Void
+    @State private var address = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var message: String?
+    @State private var failed = false
+    @State private var testing = false
+
+    private var usenet: UsenetManager { app.core.usenet }
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Proxy address (socks5://host:1080 or http://host:3128)", text: $address)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("Username (optional)", text: $username)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField(usenet.indexerProxyHasPassword ? "Password (saved – leave blank to keep)" : "Password (optional)",
+                            text: $password)
+            } header: {
+                Text("Indexer proxy")
+            } footer: {
+                Text(usenet.indexerProxyUnreadable
+                     ? "The saved proxy couldn't be read. Set it again; indexer requests are paused until then."
+                     : "Indexer searches and NZB downloads go through this proxy, so indexers always see its address. Usenet providers are still reached directly. If the proxy can't be reached, indexer requests fail rather than going direct.")
+            }
+            Section {
+                Button("Save") { save() }
+                Button(testing ? "Connecting through the proxy…" : "Test proxy") { test() }
+                    .disabled(testing || usenet.proxyTestHost == nil)
+                if usenet.indexerProxyDisplay != nil || usenet.indexerProxyUnreadable {
+                    Button("Turn off", role: .destructive) {
+                        do {
+                            try usenet.turnOffIndexerProxy()
+                            onChange()
+                            dismiss()
+                        } catch {
+                            show((error as NSError).localizedDescription, failed: true)
+                        }
+                    }
+                }
+            } footer: {
+                if usenet.proxyTestHost == nil {
+                    Text("Add an indexer to test the proxy.")
+                } else {
+                    Text("Test reaches \(usenet.proxyTestHost ?? "") through the proxy, without your API key.")
+                }
+            }
+            if let message {
+                Section { Text(message).foregroundStyle(failed ? .red : .green) }
+            }
+        }
+        .frame(maxWidth: 1300)
+        .onAppear {
+            address = usenet.indexerProxyDisplay ?? ""
+            username = usenet.indexerProxyUsername
+        }
+    }
+
+    private func show(_ text: String, failed: Bool) {
+        message = text
+        self.failed = failed
+    }
+
+    private func save() {
+        do {
+            try usenet.saveIndexerProxy(address: address, username: username, password: password)
+            onChange()
+            dismiss()
+        } catch {
+            show((error as NSError).localizedDescription, failed: true)
+        }
+    }
+
+    private func test() {
+        testing = true
+        message = nil
+        Task { @MainActor in
+            let result = try? await usenet.testIndexerProxy(address: address, username: username, password: password)
+            testing = false
+            show(result?.message ?? "The test failed.", failed: result?.ok != true)
+        }
     }
 }
 

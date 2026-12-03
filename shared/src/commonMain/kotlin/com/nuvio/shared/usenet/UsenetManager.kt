@@ -18,6 +18,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
+/** What Test proxy found. */
+data class UsenetProxyTest(val ok: Boolean, val message: String)
+
 /** The release that opened ([source], after [attempts] fallbacks) and its session. */
 data class UsenetOpened(val playback: UsenetPlayback, val source: Stream, val attempts: Int)
 
@@ -44,13 +47,17 @@ class UsenetManager internal constructor(
 
     /** Where sources (with their credentials) are kept; the app sets the Keychain before anything reads them. */
     var secureStore: KeyValueStore? = null
-        set(value) { field = value; cachedSources = null }
+        set(value) { field = value; cachedSources = null; settingsStore.invalidate() }
 
-    private val settingsStore = UsenetSettingsStore(deviceStore)
+    /** HTTP through the indexer proxy (the app's URLSession); without it a set proxy stops indexer traffic. */
+    var proxyTransport: UsenetProxyTransport? = null
+
+    private val settingsStore = UsenetSettingsStore(deviceStore) { secureStore }
     private val states = NewznabIndexerStates(deviceStore)
     val stats = UsenetSourceStats(deviceStore)
     val unplayable = UnplayableReleases(deviceStore)
-    val client = NewznabClient(http, states, stats) { settingsStore.read().searchAgent }
+    val client = NewznabClient(http, states, stats, { settingsStore.read().searchAgent },
+        { IndexerRoute.of(settingsStore.read()) }, { proxyTransport })
     val search = BuiltInUsenetService(client, tmdb, unplayable, stats)
     val engine = UsenetEngine(http, { settingsStore.read() }, stats, unplayable, profileIndex)
 
@@ -222,7 +229,77 @@ class UsenetManager internal constructor(
 
     fun onForeground() = engine.onForeground()
 
+    // --- Indexer proxy -------------------------------------------------------------------------
+
+    /** The proxy as settings show it (no login), null when none is set. */
+    val indexerProxyDisplay: String? get() = settings.proxy?.displayName()
+    val indexerProxyUsername: String get() = settings.proxy?.username.orEmpty()
+    val indexerProxyHasPassword: Boolean get() = settings.proxy?.password?.isNotEmpty() == true
+    /** A proxy is set but could not be read: indexer requests are paused until it is set again. */
+    val indexerProxyUnreadable: Boolean get() = settings.proxyUnreadable
+
+    /** The indexer whose host the proxy test reaches: the first enabled one, else the first. */
+    val proxyTestHost: String? get() = proxyTestIndexer()?.let { indexerHost(it.apiUrl) }
+
+    private fun proxyTestIndexer() = sources.indexers.firstOrNull { it.enabled } ?: sources.indexers.firstOrNull()
+
+    /**
+     * Saves the proxy entered ([address], and a login of its own fields); a blank password keeps the
+     * saved one for the same proxy and username. Throws [IllegalArgumentException] for an invalid address.
+     */
+    @Throws(Exception::class)
+    fun saveIndexerProxy(address: String, username: String, password: String) {
+        val proxy = IndexerProxy.entered(address, username, password, settings.proxy)
+            ?: throw IllegalArgumentException("Enter an http:// or socks5:// address with a host name or IP address.")
+        updateSettings(settings.copy(indexerProxy = proxy.url(), proxyUnreadable = false))
+    }
+
+    /** Indexers are reached directly again. */
+    @Throws(Exception::class)
+    fun turnOffIndexerProxy() = updateSettings(settings.copy(indexerProxy = "", proxyUnreadable = false))
+
+    /**
+     * Reaches the first indexer's host through the proxy entered, asking for its front page: no API
+     * key, path or third-party service is involved. Returns whether it answered and what to show.
+     */
+    suspend fun testIndexerProxy(address: String, username: String, password: String): UsenetProxyTest {
+        val proxy = IndexerProxy.entered(address, username, password, settings.proxy)
+            ?: return UsenetProxyTest(false, "Enter an http:// or socks5:// address with a host name or IP address.")
+        val indexer = proxyTestIndexer() ?: return UsenetProxyTest(false, "Add an indexer to test the proxy.")
+        val host = indexerHost(indexer.apiUrl)
+        val transport = proxyTransport ?: return UsenetProxyTest(false, "The proxy can't be used here.")
+        val scheme = if (indexer.apiUrl.trim().startsWith("http://", ignoreCase = true)) "http" else "https"
+        val result = try {
+            transport.send("$scheme://$host/", "HEAD", mapOf(USER_AGENT to settings.searchAgent), proxy, 20.0)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        return if (result != null && result.status > 0) UsenetProxyTest(true, "Reached $host through the proxy.")
+        else UsenetProxyTest(false, "Could not reach $host through the proxy.")
+    }
+
     // --- Phone setup page ----------------------------------------------------------------------
+
+    /** The proxy as the phone sees it: its password is never sent back. */
+    fun phoneProxySnapshot(): String = buildJsonObject {
+        put("address", indexerProxyDisplay.orEmpty())
+        put("username", indexerProxyUsername)
+        put("hasPassword", indexerProxyHasPassword)
+        put("unreadable", indexerProxyUnreadable)
+        proxyTestHost?.let { put("testHost", it) }
+    }.toString()
+
+    /** Saves (or with "off", turns off) the proxy sent by the phone page; throws with a message to show. */
+    @Throws(Exception::class)
+    fun phoneSaveProxy(body: String) {
+        val o = json.parseToJsonElement(body) as JsonObject
+        if (o.flag("off") == true) turnOffIndexerProxy()
+        else saveIndexerProxy(o.text("address").orEmpty(), o.text("username").orEmpty(), o.text("password").orEmpty())
+    }
+
+    suspend fun phoneTestProxy(body: String): UsenetProxyTest {
+        val o = runCatching { json.parseToJsonElement(body) as JsonObject }.getOrNull()
+            ?: return UsenetProxyTest(false, "Enter an http:// or socks5:// address with a host name or IP address.")
+        return testIndexerProxy(o.text("address").orEmpty(), o.text("username").orEmpty(), o.text("password").orEmpty())
+    }
 
     /**
      * The sources as the phone page sees them: no passwords or API keys, and no query part of an

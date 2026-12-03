@@ -32,12 +32,22 @@ class IndexerHttpException(val code: Int) : IllegalStateException("Indexer HTTP 
 /** The indexer could not be reached. */
 class IndexerUnreachableException : IllegalStateException("Could not reach indexer")
 
+/** One request through [UsenetProxyTransport], cancelled with its coroutine. */
+internal suspend fun UsenetProxyTransport.send(url: String, method: String, headers: Map<String, String>,
+    proxy: IndexerProxy, timeoutSeconds: Double): UsenetTransportResult =
+    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        val call = request(url, method, headers, proxy.url(), timeoutSeconds) { result ->
+            if (continuation.isActive) continuation.resumeWith(Result.success(result))
+        }
+        continuation.invokeOnCancellation { call.cancel() }
+    }
+
 internal fun isSearchRejection(e: Exception): Boolean = e is NewznabUnsupportedSearchException ||
     (e is IndexerHttpException && e.code in 400..499 && e.code !in setOf(401, 403, 408, 429))
 
 /** Why the last request to an indexer failed. Categories only: raw errors could echo keys. */
 @Serializable
-enum class IndexerProblem { AUTH, UNREACHABLE, RESPONSE }
+enum class IndexerProblem { AUTH, UNREACHABLE, RESPONSE, PROXY }
 
 /** What settings show for an indexer: a limit pause, the last failure, and what it reported left for today. */
 data class IndexerStatus(
@@ -104,7 +114,10 @@ class NewznabClient internal constructor(
     private val states: NewznabIndexerStates,
     private val stats: UsenetSourceStats?,
     /** The User-Agent of the next request; settings can change it at any time. */
-    private val agent: () -> String
+    private val agent: () -> String,
+    /** Where the next request goes; settings can change it at any time. */
+    private val route: () -> IndexerRoute = { IndexerRoute.Direct },
+    private val transport: () -> UsenetProxyTransport? = { null }
 ) {
     private val seasons = LinkedHashMap<String, Pair<Long, List<UsenetRelease>>>()
 
@@ -202,7 +215,13 @@ class NewznabClient internal constructor(
         val started = now()
         val response = try { get(url) }
             catch (e: CancellationException) { throw e }
-            catch (e: IndexerUnreachableException) { count(RequestOutcome.FAILED); note(indexer, IndexerProblem.UNREACHABLE); throw e }
+            catch (e: IndexerUnreachableException) {
+                count(RequestOutcome.FAILED)
+                // Through a proxy, the proxy is the likelier cause, and the one the user can fix.
+                note(indexer, if (route() != IndexerRoute.Direct) IndexerProblem.PROXY else IndexerProblem.UNREACHABLE)
+                throw e
+            }
+            catch (e: IndexerProxyException) { count(RequestOutcome.FAILED); note(indexer, IndexerProblem.PROXY); throw e }
             catch (e: Exception) { count(RequestOutcome.FAILED); note(indexer, IndexerProblem.RESPONSE); throw e }
         val elapsedMs = now() - started
         val retryAfter = UsenetDates.retryAfterMs(response.headers["retry-after"])
@@ -260,7 +279,23 @@ class NewznabClient internal constructor(
 
     private fun now() = currentTimeMillis()
 
-    private suspend fun get(url: Url): IndexerResponse {
+    private suspend fun get(url: Url): IndexerResponse = when (val current = route()) {
+        IndexerRoute.Direct -> getDirect(url)
+        // Never a direct request instead: the indexer would see the device's address.
+        IndexerRoute.Unavailable -> throw IndexerProxyException("The indexer proxy setting could not be read")
+        is IndexerRoute.Via -> getVia(url, current.proxy)
+    }
+
+    private suspend fun getVia(url: Url, proxy: IndexerProxy): IndexerResponse {
+        val transport = transport() ?: throw IndexerProxyException("The indexer proxy isn't available here")
+        val result = transport.send(url.toString(), "GET", mapOf(USER_AGENT to agent(), "Cache-Control" to "no-store"), proxy, 25.0)
+        if (result.status <= 0) throw IndexerUnreachableException()
+        val body = result.body.orEmpty()
+        check(body.length <= MAX_XML_BYTES) { "Indexer response is too large" }
+        return IndexerResponse(result.status, result.headers.mapKeys { it.key.lowercase() }, body)
+    }
+
+    private suspend fun getDirect(url: Url): IndexerResponse {
         val response: HttpResponse = try {
             http.get(url) {
                 header(USER_AGENT, agent())

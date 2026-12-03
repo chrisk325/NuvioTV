@@ -153,6 +153,21 @@ final class UsenetPhoneServer: ObservableObject {
             } catch {
                 return ("200 OK", "application/json", json(["error": (error as NSError).localizedDescription]))
             }
+        case ("GET", "/usenet/proxy"):
+            return ("200 OK", "application/json", Data(usenet.phoneProxySnapshot().utf8))
+        case ("POST", "/usenet/proxy"):
+            do {
+                try usenet.phoneSaveProxy(body: request.bodyText)
+                lastSaved = "Indexer proxy"
+                return ("200 OK", "application/json", json(["saved": "the indexer proxy"]))
+            } catch {
+                return ("400 Bad Request", "application/json", json(["error": (error as NSError).localizedDescription]))
+            }
+        case ("POST", "/usenet/test/proxy"):
+            let result = try? await usenet.phoneTestProxy(body: request.bodyText)
+            let answer: [String: Any] = result?.ok == true ? ["ok": true, "message": result?.message ?? ""]
+                : ["error": result?.message ?? "The test failed."]
+            return ("200 OK", "application/json", json(answer))
         case ("POST", "/usenet/test/indexer"):
             let message = try? await usenet.phoneTestIndexer(body: request.bodyText)
             let answer: [String: Any] = message.flatMap { $0 }.map { (m: String) -> [String: Any] in ["error": m] } ?? ["ok": true]
@@ -249,6 +264,15 @@ select option{color:#000}.row{display:grid;grid-template-columns:1fr 1fr;gap:.75
 <label class="check"><input type="checkbox" name="enabled" checked> Enabled</label>
 <div class="actions"><button type="button" class="btn" onclick="test('indexer')">Test</button><button type="button" class="btn primary" onclick="save('indexer')">Save</button></div>
 </form>
+<button class="item" id="proxyItem" style="margin-top:1.5rem" onclick="openProxy()"><b>Indexer proxy</b><span id="proxyState"></span></button>
+<form id="fx">
+<p class="hint" style="margin-top:0">Indexer searches and NZB downloads go through this proxy, so indexers always see its address. Usenet providers are still reached directly. If the proxy can't be reached, indexer requests fail rather than going direct.</p>
+<label>Proxy address</label><input name="address" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="socks5://host:1080 or http://host:3128">
+<label>Username (optional)</label><input name="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label>Password (optional)</label><input name="password" type="password" autocomplete="new-password">
+<div class="actions"><button type="button" class="btn" id="testProxy" onclick="testProxy()">Test</button><button type="button" class="btn primary" onclick="saveProxy(false)">Save</button></div>
+<div class="actions" style="margin-top:.6rem"><button type="button" class="btn" id="proxyOff" onclick="saveProxy(true)">Turn off</button></div>
+</form>
 <div id="status"></div></div>
 <script>
 const token=new URLSearchParams(location.search).get('token');let data={providers:[],indexers:[]},cur='p';
@@ -272,7 +296,20 @@ async function save(kind){status('Saving…',true);const r=await fetch(q('/usene
 if(r.ok){status('Saved '+j.saved+' on the TV.',true);await load()}else status(j.error||'Could not save.',false)}
 async function test(kind){status('Testing…',true);const r=await fetch(q('/usenet/test/'+kind),{method:'POST',body:body(kind)});const j=await r.json().catch(()=>({}));
 if(j.ok)status(kind=='provider'?'Signed in.':'The indexer works.',true);else status(j.error||'The test failed.',false)}
-load();
+let proxy=null;
+async function loadProxy(){const r=await fetch(q('/usenet/proxy')).catch(()=>null);proxy=r&&r.ok?await r.json():null;
+document.getElementById('proxyItem').style.display=proxy?'':'none';
+if(proxy)document.getElementById('proxyState').textContent=proxy.unreadable?"Couldn't be read: set it again":(proxy.address||'Off: indexers see the TV\'s address')}
+function openProxy(){const f=document.getElementById('fx');f.reset();f.address.value=proxy.address||'';f.username.value=proxy.username||'';
+f.password.placeholder=proxy.hasPassword?'Saved – leave blank to keep':'';document.getElementById('proxyOff').style.display=(proxy.address||proxy.unreadable)?'':'none';
+document.getElementById('testProxy').disabled=!proxy.testHost;f.classList.add('open');f.scrollIntoView({behavior:'smooth'});
+status(proxy.testHost?'':'Add an indexer to test the proxy.',true)}
+function proxyBody(off){const f=document.getElementById('fx');return JSON.stringify(off?{off:true}:{address:f.address.value,username:f.username.value,password:f.password.value})}
+async function saveProxy(off){status('Saving…',true);const r=await fetch(q('/usenet/proxy'),{method:'POST',body:proxyBody(off)});const j=await r.json().catch(()=>({}));
+if(r.ok){document.getElementById('fx').classList.remove('open');status(off?'Proxy turned off on the TV.':'Saved the proxy on the TV.',true);await loadProxy()}else status(j.error||'Could not save.',false)}
+async function testProxy(){status('Connecting through the proxy…',true);const r=await fetch(q('/usenet/test/proxy'),{method:'POST',body:proxyBody(false)});const j=await r.json().catch(()=>({}));
+if(j.ok)status(j.message,true);else status(j.error||'The test failed.',false)}
+load();loadProxy();
 </script></body></html>
 """
 }
