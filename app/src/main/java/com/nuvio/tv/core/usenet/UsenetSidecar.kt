@@ -58,6 +58,8 @@ class UsenetSidecar private constructor(private val context: Context) {
     private var processProfile: String? = null
     private var endpoint: String? = null
     @Volatile private var token: String? = null
+    /** What the running engine named in its readiness record beyond protocol 1. */
+    private var engineFeatures: Set<String> = emptySet()
     private var sessionId: String? = null
     @Volatile private var playbackUrl: String? = null
     @Volatile private var liveSession: Pair<String, List<String>>? = null
@@ -101,6 +103,19 @@ class UsenetSidecar private constructor(private val context: Context) {
         val headers = stream.behaviorHints?.proxyHeaders?.request.orEmpty().toMap()
         return if (headers.keys.any { it.equals(USER_AGENT, ignoreCase = true) }) headers
         else headers + (USER_AGENT to configuration.downloadAgent)
+    }
+
+    /**
+     * The proxy the engine downloads the NZB through, or null for a direct download. A proxy
+     * that cannot be read, or an engine that would ignore it, stops the open: a direct download
+     * would show the indexer the device's address.
+     */
+    private fun nzbProxy(configuration: UsenetConfiguration): String? = when (val route = IndexerRoute.of(configuration)) {
+        IndexerRoute.Direct -> null
+        IndexerRoute.Unavailable -> throw UsenetPreparationException(
+            context.getString(R.string.usenet_indexer_proxy_open_unreadable), UsenetPreparationException.Scope.ENGINE, "proxy")
+        is IndexerRoute.Via -> if (NZB_PROXY_FEATURE in engineFeatures) route.proxy.url() else throw UsenetPreparationException(
+            context.getString(R.string.usenet_indexer_proxy_open_unsupported), UsenetPreparationException.Scope.ENGINE, "proxy")
     }
 
     /** Start immediately. Only one candidate may own a prepared session. */
@@ -248,6 +263,7 @@ class UsenetSidecar private constructor(private val context: Context) {
             start(trace)
             previousId = sessionId
             trace.mark("engine_ready")
+            val nzbProxy = nzbProxy(configuration)
             val request = JSONObject().apply {
                 put("keepSessionId", previousId ?: "")
                 // The NZB URL carries the indexer key, so profiles of one account share its cache
@@ -276,6 +292,7 @@ class UsenetSidecar private constructor(private val context: Context) {
                     put("holeFilling", configuration.holeFilling)
                     put("maxMissingArticles", configuration.maxMissingArticles)
                     put("maxConsecutiveMissing", configuration.maxConsecutiveMissing)
+                    nzbProxy?.let { put("nzbProxy", it) }
                 })
             }
             trace.mark("session_request")
@@ -510,6 +527,9 @@ class UsenetSidecar private constructor(private val context: Context) {
             require(record.getInt("protocol") == 1)
             val port = record.getInt("port"); require(port in 1..65535)
             endpoint = "http://127.0.0.1:$port"; token = secret
+            engineFeatures = record.optJSONArray("features")
+                ?.let { features -> (0 until features.length()).mapNotNull { features.optString(it).takeIf(String::isNotEmpty) } }
+                .orEmpty().toSet()
             UsenetEngineUrls.remember(port)
             trace?.mark("sidecar_ready")
         } catch (e: Exception) { ready.cancel(true); stopLocked(); throw UsenetPreparationException(context.getString(R.string.usenet_engine_start_failed), UsenetPreparationException.Scope.ENGINE) }
@@ -533,6 +553,8 @@ class UsenetSidecar private constructor(private val context: Context) {
                             val scope = when (failure) {
                                 "configuration" -> UsenetPreparationException.Scope.ENGINE
                                 "provider" -> UsenetPreparationException.Scope.PROVIDER
+                                // Every release would fail the same way until the proxy is fixed.
+                                "proxy" -> UsenetPreparationException.Scope.ENGINE
                                 // Busy can be the previous cancelled open still
                                 // unwinding; it is not a permanent engine failure.
                                 else -> UsenetPreparationException.Scope.SOURCE
@@ -562,7 +584,7 @@ class UsenetSidecar private constructor(private val context: Context) {
         clearPreparedLocked()
         idleStop?.cancel(); idleStop = null
         val child = process
-        process = null; processProfile = null; endpoint = null; token = null; sessionId = null; playbackUrl = null
+        process = null; processProfile = null; endpoint = null; token = null; engineFeatures = emptySet(); sessionId = null; playbackUrl = null
         if (child != null) {
             runCatching { child.outputStream.close() }
             // Process.isAlive / timed waitFor / destroyForcibly require API 26;
@@ -577,6 +599,7 @@ class UsenetSidecar private constructor(private val context: Context) {
     }
 
     companion object {
+        const val NZB_PROXY_FEATURE = "nzbProxy"
         private fun isRunning(child: Process): Boolean = try { child.exitValue(); false } catch (_: IllegalThreadStateException) { true }
         @Volatile private var instance: UsenetSidecar? = null
         @Volatile private var appForeground = true

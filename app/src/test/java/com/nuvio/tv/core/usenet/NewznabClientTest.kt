@@ -618,4 +618,47 @@ class NewznabClientTest {
             }
         }
     }
+
+    @Test fun `searches go through the indexer proxy and only through it`() = runBlocking {
+        MockWebServer().use { proxy ->
+            proxy.enqueue(MockResponse().setBody(capsXml))
+            val indexer = UsenetIndexer(name = "Remote", apiUrl = "http://indexer.example/api", apiKey = "k")
+            val via = IndexerRoute.Via(IndexerProxy(IndexerProxy.Type.HTTP, proxy.hostName, proxy.port))
+            val client = NewznabClient(MemoryStorage(), route = { via })
+            client.capabilities(indexer, live = true)
+            val asked = proxy.takeRequest().requestUrl!!
+            assertEquals("indexer.example", asked.host)
+            assertEquals("caps", asked.queryParameter("t"))
+        }
+    }
+
+    @Test fun `an unreachable proxy is reported as the proxy and never bypassed`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(capsXml))
+            val closed = java.net.ServerSocket(0).use { it.localPort }
+            val indexer = server.indexer()
+            val client = NewznabClient(MemoryStorage(),
+                route = { IndexerRoute.Via(IndexerProxy(IndexerProxy.Type.SOCKS5, "127.0.0.1", closed)) })
+            try {
+                client.capabilities(indexer, live = true)
+                fail("reached the indexer")
+            } catch (_: java.io.IOException) {
+            }
+            assertEquals(IndexerProblem.PROXY, client.status(indexer).problem)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun `an unreadable proxy sends nothing`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(capsXml))
+            val client = NewznabClient(MemoryStorage(), route = { IndexerRoute.Unavailable })
+            try {
+                client.capabilities(server.indexer(), live = true)
+                fail("sent without the proxy")
+            } catch (_: IndexerProxyException) {
+            }
+            assertEquals(0, server.requestCount)
+        }
+    }
 }

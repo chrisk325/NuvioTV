@@ -1,7 +1,8 @@
 # Nuvio Usenet engine dependency
 
-The Go engine is maintained in https://github.com/NuvioMedia/nuvio-usenet-engine.
-This directory contains only the Android adapter, pinned release metadata,
+The Go engine is built from https://github.com/chrisk325/nuvio-usenet-engine, a
+fork of https://github.com/NuvioMedia/nuvio-usenet-engine that adds the indexer
+proxy for NZB downloads (the same engine release NuvioMobile uses). This directory contains only the Android adapter, pinned release metadata,
 download verification and license notices. No Go engine source is embedded.
 
 Normal app builds download the exact four ABI assets named by
@@ -20,7 +21,7 @@ They do not replace the pinned release cache. To update the dependency, publish
 and verify a new engine release, copy its manifest here, update the source
 revision in `engine-source.json`, and refresh the license notices.
 
-Source and release hosting both use `NuvioMedia/nuvio-usenet-engine`.
+Source and release hosting both use `chrisk325/nuvio-usenet-engine`.
 Publish and verify assets there before updating the app pin; a source-only
 repository copy does not copy GitHub Release assets.
 

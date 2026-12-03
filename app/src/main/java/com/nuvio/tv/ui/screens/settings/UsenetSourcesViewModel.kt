@@ -13,6 +13,7 @@ import com.nuvio.tv.core.server.UsenetPhoneSetup
 import com.nuvio.tv.core.server.UsenetSourcesConfigServer
 import com.nuvio.tv.core.server.UsenetSourcesWebPage
 import com.nuvio.tv.core.usenet.IndexerCounts
+import com.nuvio.tv.core.usenet.IndexerProxy
 import com.nuvio.tv.core.usenet.IndexerStatus
 import com.nuvio.tv.core.usenet.NewznabClient
 import com.nuvio.tv.core.usenet.ProviderCounts
@@ -29,6 +30,7 @@ import com.nuvio.tv.core.usenet.UsenetProvider
 import com.nuvio.tv.core.usenet.UsenetSettings
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
+import com.nuvio.tv.core.usenet.testIndexerProxy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -175,6 +177,11 @@ class UsenetSourcesViewModel @Inject constructor(
         try { indexer.validate(); client.verify(indexer); true }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { false }
+    }
+
+    /** Reaches [indexer]'s host through [proxy], without its API key; false on any failure. */
+    suspend fun testProxy(proxy: IndexerProxy, indexer: UsenetIndexer): Boolean = withContext(Dispatchers.IO) {
+        testIndexerProxy(proxy, indexer, usenetSettings.settings.value.searchAgent)
     }
 
     /** Null when the entered settings are invalid. */

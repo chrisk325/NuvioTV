@@ -42,13 +42,7 @@ class UsenetSourceSettings @Inject constructor(
         decrypted[profileId]?.let { return it }
         val encrypted = preferences.getString("profile_$profileId", null) ?: return UsenetSourceConfiguration()
         // Do not silently overwrite credentials if the device keystore becomes unavailable.
-        val bytes = Base64.decode(encrypted, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        cipher.updateAAD("profile_$profileId".toByteArray())
-        return json.decodeFromString<UsenetSourceConfiguration>(
-            cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8)
-        ).also {
+        return json.decodeFromString<UsenetSourceConfiguration>(UsenetKeystore.open(encrypted, "profile_$profileId")).also {
             decrypted[profileId] = it
             stats.knowProviders(it.providers)
         }
@@ -57,11 +51,8 @@ class UsenetSourceSettings @Inject constructor(
     @Synchronized
     fun update(value: UsenetSourceConfiguration, profileId: Int = profiles.get().activeProfileId.value) {
         value.validate()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        cipher.updateAAD("profile_$profileId".toByteArray())
-        val bytes = cipher.iv + cipher.doFinal(json.encodeToString(value).toByteArray())
-        check(preferences.edit().putString("profile_$profileId", Base64.encodeToString(bytes, Base64.NO_WRAP)).commit()) {
+        val sealed = UsenetKeystore.seal(json.encodeToString(value), "profile_$profileId")
+        check(preferences.edit().putString("profile_$profileId", sealed).commit()) {
             "Could not save Usenet sources"
         }
         decrypted[profileId] = value
@@ -84,7 +75,30 @@ class UsenetSourceSettings @Inject constructor(
         revision.value += 1
     }
 
-    private fun key(): SecretKey {
+}
+
+/** AES-GCM under a key that never leaves the Android keystore; [context] is bound as associated data. */
+internal object UsenetKeystore {
+    private const val KEY_ALIAS = "nuvio_usenet_sources_v1"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+    fun seal(plain: String, context: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        cipher.updateAAD(context.toByteArray())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(plain.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun open(sealed: String, context: String): String {
+        val bytes = Base64.decode(sealed, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        cipher.updateAAD(context.toByteArray())
+        return cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8)
+    }
+
+    @Synchronized
+    private fun secretKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
@@ -93,6 +107,4 @@ class UsenetSourceSettings @Inject constructor(
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
-
-    private companion object { const val KEY_ALIAS = "nuvio_usenet_sources_v1" }
 }

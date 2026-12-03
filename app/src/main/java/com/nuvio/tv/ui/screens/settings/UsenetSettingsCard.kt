@@ -1,20 +1,31 @@
 package com.nuvio.tv.ui.screens.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.core.usenet.IndexerProxy
 import com.nuvio.tv.core.usenet.UsenetConfiguration
+import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.isValidUserAgent
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun UsenetSettingsCard(
     configuration: UsenetConfiguration,
     update: (UsenetConfiguration) -> Unit,
+    /** The indexer whose host the proxy test reaches; null when there is none. */
+    proxyTestIndexer: UsenetIndexer? = null,
+    testProxy: suspend (IndexerProxy, UsenetIndexer) -> Boolean = { _, _ -> false },
     expanded: Boolean = true,
     onToggle: () -> Unit = {},
     initialFocusRequester: FocusRequester? = null,
@@ -44,6 +55,13 @@ internal fun UsenetSettingsCard(
             value = if (configuration.downloadUserAgent.isBlank()) stringResource(R.string.usenet_user_agent_default, configuration.downloadAgent)
                 else configuration.downloadAgent,
             onClick = { picker = "downloadUserAgent" })
+        SettingsActionRow(title = stringResource(R.string.usenet_indexer_proxy),
+            subtitle = stringResource(R.string.usenet_indexer_proxy_description),
+            value = when {
+                configuration.proxyUnreadable -> stringResource(R.string.usenet_indexer_proxy_unreadable)
+                else -> configuration.proxy?.displayName() ?: stringResource(R.string.usenet_indexer_proxy_off)
+            },
+            onClick = { picker = "indexerProxy" })
         SettingsToggleRow(title = stringResource(R.string.usenet_fallback),
             subtitle = stringResource(R.string.usenet_fallback_description),
             checked = configuration.fallbackEnabled,
@@ -126,6 +144,80 @@ internal fun UsenetSettingsCard(
             description = stringResource(R.string.usenet_download_user_agent_description),
             agent = configuration.downloadAgent,
             update = { update(configuration.copy(downloadUserAgent = it)) }, onDismiss = { picker = null })
+        "indexerProxy" -> IndexerProxyEditor(
+            current = configuration.proxy,
+            testIndexer = proxyTestIndexer,
+            test = testProxy,
+            save = { update(configuration.copy(indexerProxy = it, proxyUnreadable = false)) },
+            onDismiss = { picker = null })
+    }
+}
+
+/**
+ * Edits the indexer proxy. The login has fields of its own, so the address shown never carries it;
+ * a login written into the address is kept when the fields are left empty.
+ */
+@Composable
+private fun IndexerProxyEditor(
+    current: IndexerProxy?,
+    testIndexer: UsenetIndexer?,
+    test: suspend (IndexerProxy, UsenetIndexer) -> Boolean,
+    save: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf(current?.displayName().orEmpty()) }
+    var username by remember { mutableStateOf(current?.username.orEmpty()) }
+    var password by remember { mutableStateOf(current?.password.orEmpty()) }
+    var invalid by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    // Keyed by the tested proxy, so a result that arrives after an edit is not shown for the new values.
+    var tested by remember { mutableStateOf<Pair<IndexerProxy, Boolean>?>(null) }
+
+    fun entered(): IndexerProxy? {
+        val parsed = IndexerProxy.parse(address) ?: return null
+        return if (username.isBlank()) parsed else parsed.copy(username = username.trim(), password = password)
+            .let { IndexerProxy.parse(it.url()) }
+    }
+    fun changed() { invalid = false }
+
+    NuvioDialog(title = stringResource(R.string.usenet_indexer_proxy),
+        subtitle = stringResource(R.string.usenet_indexer_proxy_description), onDismiss = onDismiss) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SourceField(stringResource(R.string.usenet_indexer_proxy_address), address, { address = it; changed() })
+            SourceField(stringResource(R.string.usenet_indexer_proxy_username), username, { username = it; changed() })
+            SourceField(stringResource(R.string.usenet_indexer_proxy_password), password, { password = it; changed() }, secret = true)
+        }
+        val host = testIndexer?.apiUrl?.substringAfter("://")?.substringBefore('/')?.substringBefore('?')?.substringAfter('@').orEmpty()
+        val result = tested?.takeIf { it.first == entered() }?.second
+        when {
+            invalid -> Text(stringResource(R.string.usenet_indexer_proxy_invalid), color = NuvioTheme.colors.TextSecondary)
+            testIndexer == null -> Text(stringResource(R.string.usenet_indexer_proxy_test_no_indexer), color = NuvioTheme.colors.TextSecondary)
+            testing -> Text(stringResource(R.string.usenet_indexer_proxy_testing), color = NuvioTheme.colors.TextSecondary)
+            result != null -> Text(stringResource(
+                if (result) R.string.usenet_indexer_proxy_test_success else R.string.usenet_indexer_proxy_test_failed, host),
+                color = NuvioTheme.colors.TextSecondary)
+        }
+        SettingsDialogActionRow {
+            if (current != null) {
+                SettingsDialogActionButton(text = stringResource(R.string.usenet_indexer_proxy_turn_off), onClick = { save(""); onDismiss() })
+            }
+            SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
+            if (testIndexer != null) {
+                SettingsDialogActionButton(text = stringResource(R.string.usenet_indexer_proxy_test), enabled = !testing, onClick = {
+                    val proxy = entered()
+                    if (proxy == null) invalid = true
+                    else scope.launch {
+                        testing = true; tested = null
+                        try { tested = proxy to test(proxy, testIndexer) } finally { testing = false }
+                    }
+                })
+            }
+            SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
+                val proxy = entered()
+                if (proxy == null) invalid = true else { save(proxy.url()); onDismiss() }
+            })
+        }
     }
 }
 
