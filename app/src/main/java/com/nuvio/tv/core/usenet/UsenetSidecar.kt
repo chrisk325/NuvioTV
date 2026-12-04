@@ -506,7 +506,7 @@ class UsenetSidecar private constructor(private val context: Context) {
         val bootstrap = JSONObject().apply {
             put("token", secret)
             put("nzbCacheDir", File(context.cacheDir, "usenet-nzb").absolutePath)
-            put("memoryMiB", when (cfg.profile) { "low-memory" -> 96; "throughput" -> 224; else -> 144 })
+            put("memoryMiB", UsenetEngineMemory.memoryMiB(cfg.profile, UsenetEngineMemory.deviceMemoryMb(context)))
             // Go cannot consistently locate Android's APEX trust store across
             // OS versions. Export the system trust manager's public CA certs.
             val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
