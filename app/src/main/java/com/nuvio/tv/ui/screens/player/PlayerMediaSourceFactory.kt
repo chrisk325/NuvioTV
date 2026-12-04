@@ -322,7 +322,12 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
             usesMp4Session(useParallelConnections, false, isHls || isDash, resolvedMimeType, url)
         val useChunkSessionSource = usenetParallel ||
             (!nativeUsenet && (useParallelConnections || mp4SessionMode) && !isHls && !isDash)
-        parallelStartupPrefetchUnlocked.set(!useChunkSessionSource)
+        // Startup prefetch waits for READY on remote hosts, where it competes with the first
+        // bytes on one link. The local Usenet engine is different: with it held back, the startup
+        // buffer came one chunk at a time, a single read-ahead window that left most provider
+        // connections idle while the player buffered. The engine's article store still bounds what
+        // all chunks together hold in flight.
+        parallelStartupPrefetchUnlocked.set(!useChunkSessionSource || usenetParallel)
         val networkProgressiveFactory: DataSource.Factory = if (useChunkSessionSource) {
             if (mp4SessionMode) {
                 Log.i(
