@@ -155,6 +155,7 @@ class UsenetEngine internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var endpoint: String? = null
     private var token: String? = null
+    /** The profile and memory target the running engine started with; another one restarts it when idle. */
     private var runningProfile: String? = null
     /** What the running engine named in its readiness record beyond protocol 1 (e.g. "nzbProxy"). */
     private var engineFeatures: Set<String> = emptySet()
@@ -498,7 +499,7 @@ class UsenetEngine internal constructor(
         val host = host ?: throw UsenetPreparationException("The Usenet engine isn't set up in this app.", UsenetPreparationException.Scope.ENGINE)
         if (!host.isAvailable) throw UsenetPreparationException("This build does not include the Usenet engine.", UsenetPreparationException.Scope.ENGINE)
         val cfg = settings()
-        if (endpoint != null && (runningProfile == cfg.profile || sessionId != null)) {
+        if (endpoint != null && (runningProfile == "${cfg.profile}:${cfg.memoryMiB}" || sessionId != null)) {
             // tvOS may reclaim the listening socket of a suspended app: check before reuse.
             if (healthy()) return
         }
@@ -521,7 +522,7 @@ class UsenetEngine internal constructor(
         }
         endpoint = "http://127.0.0.1:$port"
         token = secret
-        runningProfile = cfg.profile
+        runningProfile = "${cfg.profile}:${cfg.memoryMiB}"
         engineFeatures = (parsed["features"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(String::isNotEmpty) }.toSet()
     }

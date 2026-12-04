@@ -55,8 +55,12 @@ data class UsenetConfiguration(
     val searchAgent: String get() = searchUserAgent.trim().ifEmpty { AppUserAgent.orDefault(USENET_DEFAULT_USER_AGENT) }
     val downloadAgent: String get() = downloadUserAgent.trim().ifEmpty { AppUserAgent.orDefault(USENET_DEFAULT_USER_AGENT) }
 
-    /** The engine's soft memory target for this profile, MiB. */
-    val memoryMiB: Int get() = when (profile) { "low-memory" -> 96; "throughput" -> 224; else -> 144 }
+    /**
+     * The engine's soft memory target for this profile, MiB. Throughput takes the engine's maximum
+     * (512), so its automatic read-ahead window can reach 256 articles (two per connection for up to
+     * 128 connections) on an account with that many connections.
+     */
+    val memoryMiB: Int get() = when (profile) { "low-memory" -> 96; "throughput" -> 512; else -> 144 }
 
     fun validate() {
         require(isValidUserAgent(searchUserAgent) && isValidUserAgent(downloadUserAgent)) { "Invalid User-Agent" }
