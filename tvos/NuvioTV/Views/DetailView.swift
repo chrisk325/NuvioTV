@@ -160,9 +160,9 @@ struct DetailView: View {
             let target = initialEpisode.flatMap { matchEpisode($0, in: loaded) }
             if let season = target?.season?.int32Value, seasons.contains(season) {
                 selectedSeason = season
-            } else if let latest = app.core.latestProgressFor(contentId: loaded.id)?.season?.int32Value,
-               seasons.contains(latest) {
-                selectedSeason = latest
+            } else if let season = nextUp(loaded)?.video.season?.int32Value, seasons.contains(season) {
+                // The season of the episode Play suggests (progress here, or watched marks from Jellyfin etc.).
+                selectedSeason = season
             } else {
                 selectedSeason = seasons.first ?? 1
             }
@@ -499,20 +499,44 @@ struct DetailView: View {
         }
     }
 
-    /// Resume the last-watched episode, or start the first watchable one.
+    /// Resume the last-watched episode, play the one after the furthest watched, or start the first.
     private func nextEpisodeAction(_ meta: Meta) -> EpisodeAction? {
+        guard let pick = nextUp(meta) else { return nil }
+        let label = pick.resume ? "Resume \(pick.video.episodeLabel ?? "")" : "Play \(pick.video.episodeLabel ?? "next")"
+        return EpisodeAction(target: StreamTarget(meta: meta, video: pick.video), label: label)
+    }
+
+    /// The episode to continue with. Two sources, the further one wins:
+    /// - playback progress saved on this Apple TV: resume an unfinished episode, or the one after a finished one;
+    /// - watched marks (Jellyfin / Emby, Trakt, Simkl, …, also those from other devices): the first unwatched
+    ///   episode after the furthest watched one. On a new Apple TV only these know where you are.
+    private func nextUp(_ meta: Meta) -> (video: Video, resume: Bool)? {
         let episodes = meta.watchableEpisodes()
+        guard !episodes.isEmpty else { return meta.videos.first.map { ($0, false) } }
+        var fromProgress: (index: Int, resume: Bool)?
         if let last = app.core.latestProgressFor(contentId: meta.id),
            let index = episodes.firstIndex(where: { $0.id == last.videoId }) {
-            if last.isCompleted, index + 1 < episodes.count {
-                let next = episodes[index + 1]
-                return EpisodeAction(target: StreamTarget(meta: meta, video: next), label: "Play \(next.episodeLabel ?? "next")")
+            if !last.isCompleted {
+                fromProgress = (index, true)
+            } else if index + 1 < episodes.count {
+                fromProgress = (index + 1, false)
             }
-            let video = episodes[index]
-            return EpisodeAction(target: StreamTarget(meta: meta, video: video), label: "Resume \(video.episodeLabel ?? "")")
         }
-        guard let first = episodes.first ?? meta.videos.first else { return nil }
-        return EpisodeAction(target: StreamTarget(meta: meta, video: first), label: "Play \(first.episodeLabel ?? "")")
+        var fromWatched: Int?
+        if let furthest = episodes.lastIndex(where: { app.isWatched(meta, $0) }), furthest + 1 < episodes.count {
+            fromWatched = episodes[(furthest + 1)...].firstIndex { !app.isWatched(meta, $0) }
+        }
+        switch (fromProgress, fromWatched) {
+        case let (progress?, watched?):
+            // Watched further elsewhere (or marked watched): continue from there.
+            return watched > progress.index ? (episodes[watched], false) : (episodes[progress.index], progress.resume)
+        case let (progress?, nil):
+            return (episodes[progress.index], progress.resume)
+        case let (nil, watched?):
+            return (episodes[watched], false)
+        default:
+            return (episodes[0], false)
+        }
     }
 }
 
