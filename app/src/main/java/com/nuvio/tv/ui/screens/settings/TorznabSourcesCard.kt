@@ -13,6 +13,7 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.usenet.DEFAULT_API_PATH
 import com.nuvio.tv.core.usenet.IndexerProtocol
 import com.nuvio.tv.core.usenet.IndexerStatus
+import com.nuvio.tv.core.usenet.NUVIO_USER_AGENT
 import com.nuvio.tv.core.usenet.TorznabConfiguration
 import com.nuvio.tv.core.usenet.UsenetIndexer
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
@@ -29,7 +30,9 @@ internal fun TorznabSourcesCard(
     update: (UsenetSourceConfiguration) -> Unit,
     testIndexer: suspend (UsenetIndexer) -> Boolean,
     debridReady: Boolean,
-    indexerStatuses: Map<String, IndexerStatus> = emptyMap()
+    indexerStatuses: Map<String, IndexerStatus> = emptyMap(),
+    /** The search User-Agent an indexer without its own sends, shown in its editor. */
+    globalSearchAgent: String = NUVIO_USER_AGENT
 ) {
     val torznab = configuration.torznab
     fun change(value: TorznabConfiguration) = update(configuration.copy(torznab = value))
@@ -114,6 +117,7 @@ internal fun TorznabSourcesCard(
 
     editing?.let { item ->
         IndexerEditor(item, isNew = torznab.indexers.none { it.id == item.id }, testIndexer,
+            globalSearchAgent = globalSearchAgent,
             onDismiss = { editing = null }, onSetUpFromPhone = null,
             onSave = {
                 change(torznab.copy(indexers = torznab.indexers.replaceOrAdd(it.copy(protocol = IndexerProtocol.TORZNAB)) { p -> p.id }))
