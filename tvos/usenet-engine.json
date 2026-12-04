@@ -1,6 +1,6 @@
 {
   "repository": "chrisk325/nuvio-usenet-engine",
-  "commit": "41a55a9d7890d73e0b609eb3cd32231ffdda895a",
+  "commit": "f7d4900391382258c38cbdbafd9eec7df0b11634",
   "license": "GPL-3.0",
   "note": "Fork of NuvioMedia/nuvio-usenet-engine that adds the indexer proxy for NZB downloads (same engine as the Android app)."
 }
