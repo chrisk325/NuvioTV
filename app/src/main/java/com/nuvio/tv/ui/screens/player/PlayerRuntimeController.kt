@@ -216,8 +216,22 @@ class PlayerRuntimeController(
         }
     }
 
+    // Read on the disk read-ahead thread, so only from the state flows, never the player itself.
+    private val readAheadPlaybackStateProvider: () -> VodReadAhead.PlaybackState? = {
+        val timeline = playbackTimeline.value
+        val ui = _uiState.value
+        VodReadAhead.PlaybackState(
+            positionMs = timeline.currentPosition,
+            bufferedPositionMs = timeline.bufferedPosition,
+            durationMs = timeline.duration,
+            isPlaying = ui.isPlaying,
+            isBuffering = ui.isBuffering
+        )
+    }
+
     init {
         PlayerMediaSourceFactory.vodCachePlayheadBytesProvider = vodCachePlayheadBytesProvider
+        VodReadAhead.playbackStateProvider = readAheadPlaybackStateProvider
     }
 
     // Closed on exit (stopAndRelease) or when the ViewModel is cleared, whichever comes first.
@@ -325,6 +339,9 @@ class PlayerRuntimeController(
     private fun releaseProcessWideReferences() {
         if (PlayerMediaSourceFactory.vodCachePlayheadBytesProvider === vodCachePlayheadBytesProvider) {
             PlayerMediaSourceFactory.vodCachePlayheadBytesProvider = null
+        }
+        if (VodReadAhead.playbackStateProvider === readAheadPlaybackStateProvider) {
+            VodReadAhead.playbackStateProvider = null
         }
         val ownAllocator = _loadControl?.allocator
         if (ownAllocator != null && NuvioExoPlayerPerformanceHelper.liveAllocator === ownAllocator) {
