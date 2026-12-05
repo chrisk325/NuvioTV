@@ -3647,4 +3647,6 @@
         <item quantity="one">%d clip</item>
         <item quantity="other">%d clips</item>
     </plurals>
+    <string name="player_slow_link_hint_full">Your connection (%1$d Mbps) is slower than this file (%2$d Mbps). Pause for about %3$d min to watch the rest without stopping.</string>
+    <string name="player_slow_link_hint_partial">Your connection (%1$d Mbps) is slower than this file (%2$d Mbps). Pausing for about %3$d min gives about %4$d min without stopping.</string>
 </resources>

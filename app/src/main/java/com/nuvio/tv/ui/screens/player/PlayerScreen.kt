@@ -5001,7 +5001,49 @@ private fun PlayerBufferingIndicator(
                 }
             }
         } else {
-            LoadingIndicator()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                LoadingIndicator()
+                SlowLinkHintText()
+            }
         }
     }
+}
+
+/**
+ * Shown under the buffering spinner when the link is slower than the file, so the stalls are
+ * explained and the user knows how long a pause would buy them smooth playback.
+ */
+@Composable
+private fun SlowLinkHintText() {
+    val hint by androidx.compose.runtime.produceState<VodReadAhead.SlowLinkHint?>(initialValue = VodReadAhead.hint) {
+        while (true) {
+            value = VodReadAhead.hint
+            delay(1_000L)
+        }
+    }
+    val current = hint ?: return
+    val text = if (current.smoothMinutes < 0) {
+        stringResource(
+            R.string.player_slow_link_hint_full,
+            current.linkMbps,
+            current.fileMbps,
+            current.pauseMinutes
+        )
+    } else {
+        stringResource(
+            R.string.player_slow_link_hint_partial,
+            current.linkMbps,
+            current.fileMbps,
+            current.pauseMinutes,
+            current.smoothMinutes
+        )
+    }
+    Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = Color.White.copy(alpha = 0.8f),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.width(420.dp)
+    )
 }
