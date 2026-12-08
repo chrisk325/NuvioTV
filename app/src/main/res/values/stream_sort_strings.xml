@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_sort_title">Sort streams</string>
+    <string name="stream_sort_button">Sort: %1$s</string>
+    <string name="stream_sort_highest_quality">Highest quality</string>
+    <string name="stream_sort_highest_quality_description">4K first, then HDR, then 1080p</string>
+    <string name="stream_sort_smallest_file">Smallest file</string>
+    <string name="stream_sort_smallest_file_description">Starts faster and uses less data</string>
+    <string name="stream_sort_largest_file">Largest file</string>
+    <string name="stream_sort_largest_file_description">Usually the highest bitrate</string>
+    <string name="stream_sort_addon_order">Addon order</string>
+    <string name="stream_sort_addon_order_description">Grouped by addon, like before</string>
+    <string name="stream_sort_remember">Use for every title</string>
+    <string name="stream_sort_remember_description">Remember this sort and your filters next time</string>
+</resources>

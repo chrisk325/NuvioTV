@@ -270,7 +270,7 @@ class AddonManagerViewModel @Inject constructor(
         runCatching {
             val updated = change(usenetSourceSettings.read())
             usenetSourceSettings.update(updated)
-            _uiState.update { it.copy(builtInUsenet = BuiltInUsenetRow(updated.enabled, updated.addonsAbove, updated.firstUseAccepted)) }
+            _uiState.update { it.copy(builtInUsenet = BuiltInUsenetRow(updated.enabled, updated.addonsAbove, updated.firstUseAccepted, updated.customAddonName)) }
         }
     }
 
@@ -902,7 +902,7 @@ class AddonManagerViewModel @Inject constructor(
     private fun observeBuiltInUsenet() {
         viewModelScope.launch {
             usenetSourceSettings.snapshots.flowOn(Dispatchers.IO).collectLatest { (_, result) ->
-                val row = result.getOrNull()?.takeIf { it.configured }?.let { BuiltInUsenetRow(it.enabled, it.addonsAbove, it.firstUseAccepted) }
+                val row = result.getOrNull()?.takeIf { it.configured }?.let { BuiltInUsenetRow(it.enabled, it.addonsAbove, it.firstUseAccepted, it.customAddonName) }
                 _uiState.update { it.copy(builtInUsenet = row) }
             }
         }

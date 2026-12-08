@@ -44,8 +44,12 @@ data class Stream(
     val serverTarget: ServerPlaybackTarget? = null,
     val pluginSourceName: String? = null,
     /** True when [url] was produced by Nuvio's own debrid resolver, not returned by the add-on. */
-    val debridResolved: Boolean = false
+    val debridResolved: Boolean = false,
+    val builtInUsenetRank: Int? = null,
+    val addonGroupNameOverride: String? = null
 ) {
+    val addonGroupName: String get() = addonGroupNameOverride ?: addonName
+
     fun isUsenet(): Boolean = !nzbUrl.isNullOrBlank() && url.isNullOrBlank()
     /**
      * Returns the primary stream source URL
@@ -354,6 +358,16 @@ data class AddonStreams(
     val addonLogo: String?,
     val streams: List<Stream>
 )
+
+/** Restore the search order across indexer groups when presenting a flat list of results. */
+internal fun List<AddonStreams>.flattenInSearchOrder(): List<Stream> {
+    val streams = flatMap { it.streams }
+    val sortedUsenet = streams.filter { it.builtInUsenetRank != null }
+        .sortedBy { it.builtInUsenetRank }
+        .iterator()
+    if (!sortedUsenet.hasNext()) return streams
+    return streams.map { if (it.builtInUsenetRank != null) sortedUsenet.next() else it }
+}
 
 private fun String?.isMagnetLink(): Boolean =
     this?.trimStart()?.startsWith("magnet:", ignoreCase = true) == true
