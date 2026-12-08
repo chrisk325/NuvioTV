@@ -89,10 +89,10 @@ internal data class UsenetReleaseLabels(
     companion object {
         fun parse(title: String): UsenetReleaseLabels {
             val tags = tags(title.take(2048))
-            val service = ITUNES.find(tags)?.let { "iTunes" }
+            val service = ITUNES_SOURCE_TAG.find(tags)?.let { "iTunes" }
                 ?: SERVICES.firstNotNullOfOrNull { (name, pattern) -> name.takeIf { pattern.containsMatchIn(tags) } }
             return UsenetReleaseLabels(service, audio(tags),
-                UsenetReleaseFacts.languagesOf(ITUNES.replace(tags, " ")).map { it.uppercase() },
+                UsenetReleaseFacts.languagesOf(ITUNES_SOURCE_TAG.replace(tags, " ")).map { it.uppercase() },
                 group(title.take(2048)))
         }
 
@@ -133,6 +133,62 @@ internal data class UsenetReleaseLabels(
 
         fun codec(codec: String): String? = codec.takeIf { it != "UNKNOWN" }
 
+        /** Categorical filters use every reported track, including the channels attached to its codec. */
+        fun filterTags(release: UsenetRelease): Map<UsenetCriterion, Set<String>> {
+            val text = tags(release.title.take(2048))
+            val facts = release.facts
+            val quality = QUALITY_TYPES.firstOrNull { it.second.containsMatchIn(text) }?.first ?: when (facts.quality) {
+                UsenetReleaseQuality.REMUX -> "BluRay REMUX"
+                UsenetReleaseQuality.DVD -> "DVDRip"
+                else -> quality(facts.quality)
+            }
+            val encode = codec(facts.codec) ?: OTHER_ENCODES.firstOrNull { it.second.containsMatchIn(text) }?.first
+            val visual = buildSet {
+                for ((name, pattern) in VISUAL_TAGS) if (pattern.containsMatchIn(text)) add(name)
+                if ("DV" in facts.visual) add("DV")
+                if ("HDR" in facts.visual || "HDR10_PLUS" in facts.visual || "HDR10" in this || "HDR10+" in this || "HLG" in this) add("HDR")
+                if (SDR.containsMatchIn(text)) add("SDR")
+                when {
+                    "DV" in this && "HDR" in this -> add("HDR+DV")
+                    "DV" in this -> add("DV Only")
+                    "HDR" in this -> add("HDR Only")
+                }
+            }
+            val audio = mutableSetOf<String>()
+            val channels = mutableSetOf<String>()
+            // The longest codec at each position, so DTS-HD MA is one track.
+            for (match in TRACK.findAll(text)) {
+                val found = CODECS.firstNotNullOfOrNull { (name, pattern) ->
+                    pattern.matchEntire(match.value)?.let { name to it.groupValues }
+                } ?: continue
+                val (name, groups) = found
+                audio += if (name == "LPCM") "PCM" else name
+                if (groups.size > 2 && groups[1].isNotEmpty()) channels += "${groups[1]}.${groups[2]}"
+            }
+            if (ATMOS.containsMatchIn(text)) audio += "Atmos"
+            CHANNELS.findAll(text).map { "${it.groupValues[1]}.${it.groupValues[2]}" }.filterTo(channels) { it in KNOWN_CHANNELS }
+            CHANNEL_COUNT.findAll(text).mapNotNullTo(channels) { SPEAKERS[it.groupValues[1]] }
+            return mapOf(UsenetCriterion.QUALITY to setOfNotNull(quality), UsenetCriterion.ENCODE to setOfNotNull(encode),
+                UsenetCriterion.VISUAL to visual, UsenetCriterion.AUDIO to audio, UsenetCriterion.CHANNEL to channels)
+        }
+
+        private val QUALITY_TYPES by lazy { listOf(
+            "DVD REMUX" to token("dvd[ ._-]?remux|remux[ ._-]?dvd"),
+            "HC HD-Rip" to token("hc[ ._-]?hd[ ._-]?rip"), "HDRip" to token("hd[ ._-]?rip"),
+            "TS" to token("telesync|hdts|ts"), "TC" to token("telecine|hdtc|tc"), "SCR" to token("dvd[ ._-]?scr|scr|screener")
+        ) }
+        private val OTHER_ENCODES by lazy { listOf("VC-1" to token("vc[ ._-]?1"), "XviD" to token("xvid"),
+            "DivX" to token("divx"), "MPEG-4" to token("mpeg[ ._-]?4")) }
+        private val VISUAL_TAGS by lazy { listOf(
+            "HDR10+" to token("hdr10(?:[+]|plus)"), "HDR10" to token("hdr10(?![+])"), "HLG" to token("hlg"),
+            "10bit" to token("10[ ._-]?bit"), "3D" to token("3d"), "IMAX" to token("imax"),
+            "AI" to token("ai"), "Upscaled" to token("upscal(?:e|ed)"), "H-OU" to token("h[ ._-]?ou"),
+            "H-SBS" to token("h[ ._-]?sbs")
+        ) }
+        private val SDR by lazy { token("sdr") }
+        /** Any codec, so each position is matched once by the longest one. */
+        private val TRACK by lazy { Regex(CODECS.joinToString("|") { "(?:" + it.second.pattern.removePrefix("(?i)") + ")" }, RegexOption.IGNORE_CASE) }
+
         fun languages(codes: List<String>): String? = when {
             codes.isEmpty() -> null
             codes.size <= 2 -> codes.joinToString("+")
@@ -151,8 +207,7 @@ internal data class UsenetReleaseLabels(
         private fun token(value: String) = Regex("(?i)(?<![a-z0-9])(?:$value)(?![a-z0-9])")
         private val YEAR = Regex("(?<![0-9a-zA-Z])(?:19|20)[0-9]{2}(?![0-9a-zA-Z])")
         private val EPISODE = Regex("(?i)(?<![a-z0-9])s[0-9]{1,3}(?:[ ._-]?e[0-9]{1,4})?(?![a-z0-9])")
-        private val RESOLUTION = Regex("(?i)(?<![0-9a-z])(?:2160|1440|1080|720|576|480|360)[pi](?![a-z0-9])|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])")
-        private val ITUNES = Regex("(?<![A-Za-z0-9])iT(?![A-Za-z0-9])")
+        private val RESOLUTION = Regex("(?i)(?<![0-9a-z])(?:2160|1440|1080|720|576|480|360|240|144)[pi](?![a-z0-9])|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])")
         private val EXTENSION = Regex("(?i)\\.(?:mkv|mp4|m2ts|ts|nzb)$")
         private val REPOST = Regex("(?i)(?:-(?:xpost|repost|postbot|xsp|obfuscated|scrambled|asrequested|" +
             "alternativetorequested|rakuv[a-z0-9]*|buymore|4p|4planet|chamele0n|whiterev)|\\[[^\\]]{1,20}\\])$")
@@ -172,6 +227,7 @@ internal data class UsenetReleaseLabels(
             "DTS-HD" to audioCodec("dts[ ._-]?hd(?:[ ._-]?hra)?"),
             "DD+" to audioCodec("ddp|dd\\+|e[ ._-]?ac[ ._-]?3"),
             "DD" to audioCodec("dd|ac[ ._-]?3"),
+            "DTS-ES" to audioCodec("dts[ ._-]?es"),
             "DTS" to audioCodec("dts"),
             "FLAC" to audioCodec("flac"),
             "LPCM" to audioCodec("l?pcm"),

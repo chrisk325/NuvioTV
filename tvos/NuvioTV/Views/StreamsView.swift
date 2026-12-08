@@ -25,6 +25,9 @@ struct StreamsView: View {
     @State private var usenetMessage = "Preparing Usenet release…"
     @State private var usenetError: String?
     @State private var prefetched: String?
+    /// Sort streams (Android's stream sort): addon order, or one list by quality / size.
+    @State private var sortMode = StreamSortPreferences.initialMode
+    @State private var showSort = false
     /// The first stream card got focus for this load (later updates don't take focus away).
     @State private var focusedFirstStream = false
 
@@ -101,6 +104,9 @@ struct StreamsView: View {
             subscription = nil
             if preparingUsenet != nil { app.core.usenet.engine.cancelOpen() }
             if playback == nil { app.core.usenet.engine.cancelPrefetch() }
+        }
+        .sheet(isPresented: $showSort) {
+            StreamSortSheet(mode: $sortMode) { showSort = false }
         }
         .fullScreenCover(item: $playback) { request in
             PlayerContainer(request: request)
@@ -181,7 +187,9 @@ struct StreamsView: View {
             contentId: target.meta.id,
             season: season,
             episode: episode,
-            runtimeMinutes: Int32(RuntimeText.minutes(video: target.video, meta: target.meta))
+            runtimeMinutes: Int32(RuntimeText.minutes(video: target.video, meta: target.meta)),
+            catalogTitle: target.meta.name,
+            catalogYear: CatalogYear.of(target.meta)
         ) { value in
             MainActor.assumeIsolated {
                 update = value
@@ -204,7 +212,7 @@ struct StreamsView: View {
 
     /// Every stream in the order the list shows them (fallback follows this order).
     private func shownStreams(_ value: StreamsUpdate) -> [AddonStream] {
-        value.groups.flatMap { sorted($0.streams) }
+        sortMode == .addonOrder ? value.groups.flatMap { sorted($0.streams) } : shownGroups(value).flatMap(\.streams)
     }
 
     /// Settings ▸ Player ▸ auto-play regex: start the first matching playable stream.
@@ -267,15 +275,27 @@ struct StreamsView: View {
                         Label("Reload", systemImage: "arrow.clockwise")
                     }
                     .padding(.top, 10)
+                    Button {
+                        showSort = true
+                    } label: {
+                        Label("Sort: \(sortMode.title)", systemImage: "arrow.up.arrow.down")
+                    }
                 }
             }
         }
     }
 
+    /// The groups as shown: by add-on, or one list in the chosen sort (each card names its add-on).
+    private func shownGroups(_ update: StreamsUpdate) -> [AddonStreams] {
+        guard sortMode != .addonOrder else { return update.groups }
+        let all = update.groups.flatMap { sorted($0.streams) }
+        return [AddonStreams(addonName: "All streams · \(sortMode.title)", addonLogo: nil, streams: StreamSorter.sorted(all, by: sortMode))]
+    }
+
     private func list(_ update: StreamsUpdate) -> some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 22) {
-                ForEach(Array(update.groups.enumerated()), id: \.offset) { groupIndex, group in
+                ForEach(Array(shownGroups(update).enumerated()), id: \.offset) { groupIndex, group in
                     HStack(spacing: 14) {
                         if let logo = group.addonLogo {
                             RemoteImage(url: logo, contentMode: .fit).frame(width: 40, height: 40)
@@ -284,12 +304,13 @@ struct StreamsView: View {
                         Text("\(group.streams.count)").font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.top, 20)
-                    ForEach(Array(sorted(group.streams).enumerated()), id: \.offset) { index, stream in
+                    ForEach(Array((sortMode == .addonOrder ? sorted(group.streams) : group.streams).enumerated()), id: \.offset) { index, stream in
                         Button {
                             select(stream)
                         } label: {
                             StreamRow(stream: stream, debridEnabled: app.core.debrid.hasAnyProvider,
-                                      usenetAvailable: app.core.usenet.engine.isAvailable)
+                                      usenetAvailable: app.core.usenet.engine.isAvailable,
+                                      addonLabel: sortMode == .addonOrder ? nil : stream.addonGroupName)
                         }
                         .buttonStyle(StreamCardStyle())
                         .focused($focus, equals: .stream(groupIndex, index))
@@ -428,6 +449,8 @@ struct StreamRow: View {
     let stream: AddonStream
     var debridEnabled = false
     var usenetAvailable = true
+    /// The add-on the stream came from, shown when the list is sorted across add-ons.
+    var addonLabel: String? = nil
 
     private var isPlayable: Bool {
         stream.isDirectlyPlayable || (debridEnabled && stream.needsDebridResolve) || (usenetAvailable && stream.isUsenet())
@@ -443,11 +466,16 @@ struct StreamRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 28) {
-            Text(stream.getDisplayName())
-                .font(.headline.weight(.bold))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 230, alignment: .leading)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(stream.getDisplayName())
+                    .font(.headline.weight(.bold))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let addonLabel {
+                    Text(addonLabel).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            .frame(width: 230, alignment: .leading)
             VStack(alignment: .leading, spacing: 10) {
                 if let detail = stream.getDisplayDescription(), detail != stream.getDisplayName() {
                     Text(detail)

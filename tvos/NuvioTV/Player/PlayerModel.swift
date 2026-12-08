@@ -486,7 +486,9 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             contentId: request.meta.id,
             season: season,
             episode: episode,
-            runtimeMinutes: Int32(RuntimeText.minutes(video: next, meta: request.meta))
+            runtimeMinutes: Int32(RuntimeText.minutes(video: next, meta: request.meta)),
+            catalogTitle: request.meta.name,
+            catalogYear: CatalogYear.of(request.meta)
         ) { [weak self] update in
             MainActor.assumeIsolated {
                 guard let self, self.isResolvingNext else { return }

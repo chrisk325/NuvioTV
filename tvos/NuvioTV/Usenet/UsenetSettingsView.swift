@@ -92,6 +92,26 @@ struct UsenetSettingsView: View {
             }
 
             Section("Search results") {
+                NavigationLink {
+                    UsenetFiltersView { revision += 1 }
+                } label: {
+                    LabeledContent("Filters", value: filtersSummary)
+                }
+                NavigationLink {
+                    UsenetSortPriorityView { revision += 1 }
+                } label: {
+                    LabeledContent("Sort priority", value: usenet.sortPriority().map(\.title).joined(separator: ", ").ifEmpty("Default"))
+                }
+                NavigationLink {
+                    UsenetNameFormatView(isGroupName: true) { revision += 1 }
+                } label: {
+                    LabeledContent("Usenet addon name", value: sources.customAddonName.isEmpty ? "By result label" : sources.customAddonName)
+                }
+                NavigationLink {
+                    UsenetNameFormatView(isGroupName: false) { revision += 1 }
+                } label: {
+                    LabeledContent("Result label format", value: sources.addonNameFormat)
+                }
                 ChoiceRow(title: "Sort", options: [("QUALITY", "Best quality"), ("LARGEST", "Largest first"), ("SMALLEST", "Smallest first"),
                                                    ("NEWEST", "Newest first"), ("INDEXER", "Indexer priority")],
                           selection: string(options, \.sort) { $0.sort = $1 })
@@ -298,6 +318,11 @@ struct UsenetSettingsView: View {
     }
 
     // MARK: Text
+
+    private var filtersSummary: String {
+        let count = UsenetCriterion.companion.filterable.filter { !usenet.filterRules(criterion: $0).isEmpty }.count
+        return count == 0 ? "None" : "\(count) categories"
+    }
 
     private func statusLine(_ sources: UsenetSourceConfiguration) -> String {
         if sources.providers.isEmpty || sources.indexers.isEmpty {
@@ -514,10 +539,22 @@ struct UsenetIndexerEditor: View {
                               selection: Binding(get: { String(draft.fetchResultsLimit) },
                                                  set: { draft.fetchResultsLimit = Int32($0) ?? -1; revision += 1 }))
                     Toggle("Enabled", isOn: Binding(get: { draft.enabled }, set: { draft.enabled = $0; revision += 1 }))
+                    ChoiceRow(title: "Search mode", options: [("AUTO", "Automatic"), ("FORCED_QUERY", "Forced query"), ("BOTH", "Both")],
+                              selection: Binding(get: { draft.searchMode }, set: { draft.searchMode = $0; revision += 1 }))
                 } header: {
                     Text(draft.isNew ? "New indexer" : draft.name)
                 } footer: {
                     Text("The API path is appended to the URL. Leave it empty when the URL already is the complete Newznab endpoint (e.g. Prowlarr's /1/api).")
+                }
+                Section {
+                    Toggle("Reject conflicting IDs", isOn: Binding(get: { draft.rejectConflictingIds },
+                                                                   set: { draft.rejectConflictingIds = $0; revision += 1 }))
+                    Toggle("Hide ambiguous title matches", isOn: Binding(get: { draft.strictTitleMatching },
+                                                                         set: { draft.strictTitleMatching = $0; revision += 1 }))
+                } header: {
+                    Text("Advanced")
+                } footer: {
+                    Text("Search mode: Automatic searches by ID and tries the title when the ID finds nothing; Forced query always searches by title; Both adds the title matches to the ID matches. Reject conflicting IDs drops a title-search release whose IMDb, TMDB or TVDB ID disagrees with the title's. Hide ambiguous title matches drops releases whose name adds words to the title (House → Full House) unless an ID confirms them; indexers sometimes leave IDs out, so this can hide valid releases.")
                 }
                 Section {
                     Button("Save") { save() }
@@ -883,6 +920,289 @@ struct UsenetTuneView: View {
         }
         task = Task { @MainActor in
             outcome = await tuner.run()
+        }
+    }
+}
+
+
+private extension String {
+    func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
+}
+
+/// Settings › Usenet › Search results › Filters: Required, Excluded, Included and Preferred values
+/// for each category (Android's Usenet filters).
+struct UsenetFiltersView: View {
+    @EnvironmentObject private var app: AppModel
+    let onChange: () -> Void
+    @State private var revision = 0
+
+    var body: some View {
+        let usenet = app.core.usenet
+        List {
+            Section {
+                ForEach(UsenetCriterion.companion.filterable, id: \.name) { criterion in
+                    NavigationLink {
+                        UsenetFilterCategoryView(criterion: criterion) { revision += 1; onChange() }
+                    } label: {
+                        let rules = usenet.filterRules(criterion: criterion)
+                        let count = [rules.required, rules.excluded, rules.included, rules.preferred].filter { !$0.isEmpty }.count
+                        LabeledContent(criterion.title, value: count == 0 ? "None" : "\(count) lists")
+                    }
+                    .disabled(criterion == .indexer && usenet.sources.indexers.isEmpty)
+                }
+            } footer: {
+                Text("Required keeps releases matching any selected value. Excluded hides releases with a selected tag (for languages, only when every language of that track is excluded). Included keeps a match through the other rules and the size, age and quality limits. Preferred orders the values within a category; Sort priority decides which category wins first.")
+            }
+        }
+        .id(revision)
+        .frame(maxWidth: 1400)
+    }
+}
+
+struct UsenetFilterCategoryView: View {
+    @EnvironmentObject private var app: AppModel
+    let criterion: UsenetCriterion
+    let onChange: () -> Void
+    @State private var revision = 0
+
+    private let lists: [(UsenetFilterList, String, String)] = [
+        (.required, "Required", "Keeps releases matching any of these."),
+        (.excluded, "Excluded", "Hides releases with any of these."),
+        (.included, "Included", "Keeps a match through the other rules and limits."),
+        (.preferred, "Preferred", "Orders releases by these, first to last."),
+    ]
+
+    var body: some View {
+        let usenet = app.core.usenet
+        let rules = usenet.filterRules(criterion: criterion)
+        let names = Dictionary(usenet.filterOptions(criterion: criterion).map { ($0.value, $0.title) }, uniquingKeysWith: { a, _ in a })
+        List {
+            Section {
+                ForEach(lists, id: \.1) { list, title, hint in
+                    NavigationLink {
+                        UsenetFilterValuesView(criterion: criterion, list: list, title: title) { revision += 1; onChange() }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title)
+                            let values = rules.values(list: list)
+                            Text(values.isEmpty ? hint : values.map { names[$0] ?? $0 }.joined(separator: ", "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                }
+            } header: {
+                Text(criterion.title)
+            }
+            if !rules.preferred.isEmpty {
+                Section("Preferred order") {
+                    ForEach(Array(rules.preferred.enumerated()), id: \.element) { index, value in
+                        HStack(spacing: 20) {
+                            Text("\(index + 1). \(names[value] ?? value)").frame(maxWidth: .infinity, alignment: .leading)
+                            Button { move(value, -1) } label: { Image(systemName: "chevron.up") }
+                                .buttonStyle(StepButtonStyle()).disabled(index == 0)
+                            Button { move(value, 1) } label: { Image(systemName: "chevron.down") }
+                                .buttonStyle(StepButtonStyle()).disabled(index == rules.preferred.count - 1)
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Clear all lists", role: .destructive) {
+                    try? usenet.clearFilters(criterion: criterion)
+                    revision += 1
+                    onChange()
+                }
+            }
+        }
+        .id(revision)
+        .frame(maxWidth: 1400)
+    }
+
+    private func move(_ value: String, _ offset: Int32) {
+        try? app.core.usenet.movePreferred(criterion: criterion, value: value, offset: offset)
+        revision += 1
+        onChange()
+    }
+}
+
+/// Picks the values of one filter list (each selection is saved at once).
+struct UsenetFilterValuesView: View {
+    @EnvironmentObject private var app: AppModel
+    let criterion: UsenetCriterion
+    let list: UsenetFilterList
+    let title: String
+    let onChange: () -> Void
+    @State private var revision = 0
+
+    var body: some View {
+        let usenet = app.core.usenet
+        let selected = usenet.filterRules(criterion: criterion).values(list: list)
+        List {
+            Section {
+                ForEach(usenet.filterOptions(criterion: criterion), id: \.value) { option in
+                    Button {
+                        try? usenet.toggleFilterValue(criterion: criterion, list: list, value: option.value)
+                        revision += 1
+                        onChange()
+                    } label: {
+                        HStack {
+                            Text(option.title)
+                            Spacer()
+                            if let index = selected.firstIndex(of: option.value) {
+                                if list == .preferred {
+                                    Text("\(index + 1)").foregroundStyle(.secondary)
+                                }
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("\(criterion.title) · \(title)")
+            } footer: {
+                if list == .preferred {
+                    Text("Values are preferred in the order you pick them; reorder them on the previous screen.")
+                }
+            }
+        }
+        .id(revision)
+        .frame(maxWidth: 1400)
+    }
+}
+
+/// Settings › Usenet › Search results › Sort priority: which category decides the order first.
+struct UsenetSortPriorityView: View {
+    @EnvironmentObject private var app: AppModel
+    let onChange: () -> Void
+    @State private var revision = 0
+
+    var body: some View {
+        let usenet = app.core.usenet
+        let order = usenet.sortPriority()
+        List {
+            Section {
+                if order.isEmpty {
+                    Text("Nothing yet: add preferred values in Filters, or add size, age or indexer priority below.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(order.enumerated()), id: \.element.name) { index, criterion in
+                    HStack(spacing: 20) {
+                        Text("\(index + 1). \(criterion.title)").frame(maxWidth: .infinity, alignment: .leading)
+                        Button { change { try usenet.moveSortPriority(criterion: criterion, offset: -1) } } label: { Image(systemName: "chevron.up") }
+                            .buttonStyle(StepButtonStyle()).disabled(index == 0)
+                        Button { change { try usenet.moveSortPriority(criterion: criterion, offset: 1) } } label: { Image(systemName: "chevron.down") }
+                            .buttonStyle(StepButtonStyle()).disabled(index == order.count - 1)
+                        Button { change { try usenet.removeFromSortPriority(criterion: criterion) } } label: { Image(systemName: "minus") }
+                            .buttonStyle(StepButtonStyle())
+                    }
+                }
+            } header: {
+                Text("Order")
+            } footer: {
+                Text("The first category decides first. With audio language first and resolution second, a Dutch 720p release can beat an English 4K one; put resolution first to reverse that. Your sort then settles the remaining ties.")
+            }
+            let candidates = usenet.sortCandidates()
+            if !candidates.isEmpty {
+                Section("Add") {
+                    ForEach(candidates, id: \.name) { criterion in
+                        Button {
+                            change { try usenet.addToSortPriority(criterion: criterion) }
+                        } label: {
+                            Label(criterion.title, systemImage: "plus")
+                        }
+                    }
+                }
+            }
+            if order.contains(.size) || order.contains(.age) {
+                Section {
+                    if order.contains(.size) {
+                        Toggle("Smallest first", isOn: binding(\.smallestFirst) { $0.smallestFirst = $1 })
+                    }
+                    if order.contains(.age) {
+                        Toggle("Oldest first", isOn: binding(\.oldestFirst) { $0.oldestFirst = $1 })
+                    }
+                }
+            }
+        }
+        .id(revision)
+        .frame(maxWidth: 1400)
+    }
+
+    private func change(_ action: () throws -> Void) {
+        try? action()
+        revision += 1
+        onChange()
+    }
+
+    private func binding(_ key: KeyPath<UsenetOptions, Bool>, _ set: @escaping (UsenetOptions, Bool) -> Void) -> Binding<Bool> {
+        Binding(get: { app.core.usenet.options()[keyPath: key] }, set: { value in
+            let options = app.core.usenet.options()
+            set(options, value)
+            change { try app.core.usenet.saveOptions(options: options) }
+        })
+    }
+}
+
+/// The Usenet addon name (one group for every Usenet result) or the result label format.
+struct UsenetNameFormatView: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let isGroupName: Bool
+    let onChange: () -> Void
+    @State private var text = ""
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            Section {
+                TextField(isGroupName ? "Usenet addon name (blank: by result label)" : "Result label format", text: $text)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !isGroupName {
+                    LabeledContent("Example", value: UsenetSourcesKt.previewUsenetAddonName(format: text))
+                }
+            } header: {
+                Text(isGroupName ? "Usenet addon name" : "Result label format")
+            } footer: {
+                Text(isGroupName
+                     ? "Lists every Usenet result under one name, such as Nuvio Usenet. Leave it blank to group results by their labels (one group per indexer by default)."
+                     : "The label of each release. Plain text gives every release the same label; an empty result uses the indexer's name. The default is {indexer.name}.")
+            }
+            if !isGroupName {
+                Section("Insert variable") {
+                    ForEach(UsenetIndexerVariable.companion.all, id: \.token) { variable in
+                        Button {
+                            text += variable.token
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(variable.token)
+                                Text(variable.description_).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Save") { save(text) }
+                Button("Reset to default") { save("") }
+            }
+            if let error { Section { Text(error).foregroundStyle(.red) } }
+        }
+        .frame(maxWidth: 1400)
+        .onAppear {
+            let sources = app.core.usenet.sources
+            text = isGroupName ? sources.customAddonName : sources.addonNameFormat
+        }
+    }
+
+    private func save(_ value: String) {
+        let options = app.core.usenet.options()
+        if isGroupName { options.customAddonName = value } else { options.addonNameFormat = value }
+        do {
+            try app.core.usenet.saveOptions(options: options)
+            onChange()
+            dismiss()
+        } catch {
+            self.error = (error as NSError).localizedDescription
         }
     }
 }

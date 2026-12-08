@@ -696,6 +696,8 @@ class NuvioCore(
         season: Int,
         episode: Int,
         runtimeMinutes: Int,
+        catalogTitle: String?,
+        catalogYear: Int,
         onUpdate: (StreamsUpdate) -> Unit
     ): CoreSubscription {
         val addonFlow = addonStreamsFlow(type, videoId, embedded, serverVideoId, serverReleased)
@@ -704,16 +706,16 @@ class NuvioCore(
             onUpdate(update)
         }
         val usenetFlow = usenet.searchFlow(type, videoId, season.takeIf { it >= 0 }, episode.takeIf { it >= 0 },
-            contentId, runtimeMinutes.takeIf { it > 0 })
+            contentId, runtimeMinutes.takeIf { it > 0 }, catalogTitle, catalogYear.takeIf { it > 0 })
         val listFirst = usenet.sources.listFirst
         return observe(kotlinx.coroutines.flow.channelFlow {
             var addons: StreamsUpdate? = null
-            var builtIn: com.nuvio.shared.model.AddonStreams? = null
+            var builtIn: List<com.nuvio.shared.model.AddonStreams>? = null
             var builtInDone = false
             val failures = mutableListOf<String>()
             fun combined(): StreamsUpdate {
                 val base = addons ?: StreamsUpdate(emptyList(), false, emptyList())
-                val group = builtIn?.let { usenet.arrange(listOf(it)) }.orEmpty()
+                val group = builtIn?.let { usenet.arrange(it) }.orEmpty()
                 return StreamsUpdate(if (listFirst) group + base.groups else base.groups + group,
                     base.isComplete && builtInDone, base.failedAddons + failures)
             }
@@ -721,7 +723,7 @@ class NuvioCore(
             launch {
                 try {
                     usenetFlow.collect { result ->
-                        result.group?.let {
+                        result.groups?.let {
                             if (builtIn == null) usenet.engine.prewarm(always = true)
                             builtIn = it
                         }

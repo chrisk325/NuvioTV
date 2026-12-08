@@ -153,6 +153,14 @@ final class UsenetPhoneServer: ObservableObject {
             } catch {
                 return ("200 OK", "application/json", json(["error": (error as NSError).localizedDescription]))
             }
+        case ("POST", "/usenet/formatter"):
+            do {
+                try usenet.phoneFormatter(body: request.bodyText)
+                lastSaved = "Formatter"
+                return ("200 OK", "application/json", json(["saved": "the formatter"]))
+            } catch {
+                return ("400 Bad Request", "application/json", json(["error": (error as NSError).localizedDescription]))
+            }
         case ("GET", "/usenet/proxy"):
             return ("200 OK", "application/json", Data(usenet.phoneProxySnapshot().utf8))
         case ("POST", "/usenet/proxy"):
@@ -261,8 +269,19 @@ select option{color:#000}.row{display:grid;grid-template-columns:1fr 1fr;gap:.75
 <label>API key</label><input name="apiKey" type="password" autocapitalize="off" placeholder="Leave blank to keep the saved one">
 <div class="row"><div><label>Priority</label><select name="priority"><option value="1">1 (highest)</option><option>2</option><option>3</option><option>4</option><option value="5">5 (lowest)</option></select></div>
 <div><label>Fetch limit</label><select name="fetchResultsLimit"><option value="-1">Default</option><option value="100">100</option><option value="200">200</option><option value="500">500</option><option value="1000">1000</option><option value="0">Unlimited</option></select></div></div>
+<label>Search mode</label><select name="searchMode"><option value="AUTO">Automatic: ID, then title when the ID finds nothing</option><option value="FORCED_QUERY">Forced query: always by title</option><option value="BOTH">Both: ID and title</option></select>
+<label class="check"><input type="checkbox" name="rejectConflictingIds" checked> Reject conflicting IDs</label>
+<label class="check"><input type="checkbox" name="strictTitleMatching"> Hide ambiguous title matches</label>
 <label class="check"><input type="checkbox" name="enabled" checked> Enabled</label>
 <div class="actions"><button type="button" class="btn" onclick="test('indexer')">Test</button><button type="button" class="btn primary" onclick="save('indexer')">Save</button></div>
+</form>
+<button class="item" style="margin-top:1.5rem" onclick="openFormatter()"><b>Formatter</b><span id="formatterState"></span></button>
+<form id="ff">
+<label>Usenet addon name</label><input name="customAddonName" placeholder="Blank: group results by their label">
+<p class="hint">One name for every Usenet result, such as Nuvio Usenet.</p>
+<label>Result label format</label><input name="addonNameFormat" autocapitalize="off" autocorrect="off" placeholder="{indexer.name}">
+<p class="hint">Variables: {indexer.name} {indexer.customName} {indexer.aggregator} {indexer.host} {indexer.url} {indexer.tagline}</p>
+<div class="actions"><button type="button" class="btn primary" onclick="saveFormatter()">Save</button></div>
 </form>
 <button class="item" id="proxyItem" style="margin-top:1.5rem" onclick="openProxy()"><b>Indexer proxy</b><span id="proxyState"></span></button>
 <form id="fx">
@@ -281,7 +300,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','
 function status(t,ok){const s=document.getElementById('status');s.textContent=t;s.className=ok?'ok':'err'}
 function tab(t){cur=t;['p','i'].forEach(x=>{document.getElementById('t'+x).classList.toggle('active',x==t);document.getElementById('l'+x).style.display=x==t?'':'none';document.getElementById('f'+x).classList.remove('open')});status('',true)}
 async function load(){const r=await fetch(q('/usenet/sources'));if(!r.ok){status((await r.json().catch(()=>({}))).error||'This link has expired.',false);return}data=await r.json();render()}
-function render(){
+function render(){document.getElementById('formatterState').textContent=(data.customAddonName||'By result label')+' · '+(data.addonNameFormat||'{indexer.name}');
 document.getElementById('lp').innerHTML=data.providers.map((p,i)=>'<button class="item" onclick="edit(\\'p\\','+i+')"><b>'+esc(p.name)+(p.enabled?'':' (off)')+'</b><span>'+esc(p.host)+':'+p.port+(p.tls?' · TLS':'')+' · '+p.connections+' connections · priority '+p.priority+'</span></button>').join('')+'<button class="item" onclick="edit(\\'p\\',-1)"><b>+ Add provider</b></button>';
 document.getElementById('li').innerHTML=data.indexers.map((x,i)=>'<button class="item" onclick="edit(\\'i\\','+i+')"><b>'+esc(x.name)+(x.enabled?'':' (off)')+'</b><span>'+esc(x.apiUrl)+esc(x.apiPath)+' · priority '+x.priority+'</span></button>').join('')+'<button class="item" onclick="edit(\\'i\\',-1)"><b>+ Add indexer</b></button>'}
 function edit(t,i){const f=document.getElementById('f'+t);f.reset();const o=i<0?null:(t=='p'?data.providers:data.indexers)[i];f.id.value=o?o.id:'';
@@ -296,6 +315,9 @@ async function save(kind){status('Saving…',true);const r=await fetch(q('/usene
 if(r.ok){status('Saved '+j.saved+' on the TV.',true);await load()}else status(j.error||'Could not save.',false)}
 async function test(kind){status('Testing…',true);const r=await fetch(q('/usenet/test/'+kind),{method:'POST',body:body(kind)});const j=await r.json().catch(()=>({}));
 if(j.ok)status(kind=='provider'?'Signed in.':'The indexer works.',true);else status(j.error||'The test failed.',false)}
+function openFormatter(){const f=document.getElementById('ff');f.customAddonName.value=data.customAddonName||'';f.addonNameFormat.value=data.addonNameFormat||'';f.classList.add('open');f.scrollIntoView({behavior:'smooth'});status('',true)}
+async function saveFormatter(){const f=document.getElementById('ff');status('Saving…',true);const r=await fetch(q('/usenet/formatter'),{method:'POST',body:JSON.stringify({customAddonName:f.customAddonName.value,addonNameFormat:f.addonNameFormat.value})});const j=await r.json().catch(()=>({}));
+if(r.ok){f.classList.remove('open');status('Saved the formatter on the TV.',true);await load()}else status(j.error||'Could not save.',false)}
 let proxy=null;
 async function loadProxy(){const r=await fetch(q('/usenet/proxy')).catch(()=>null);proxy=r&&r.ok?await r.json():null;
 document.getElementById('proxyItem').style.display=proxy?'':'none';

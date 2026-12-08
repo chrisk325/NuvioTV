@@ -74,7 +74,13 @@ data class UsenetIndexer(
     /** Path of the Newznab API under [apiUrl], usually /api. */
     val apiPath: String = "",
     /** Null uses the global fetch setting; zero reads all pages. */
-    val fetchResultsLimit: Int? = null
+    val fetchResultsLimit: Int? = null,
+    /** Automatic: an ID search, then the title when it finds nothing. Forced query: title only. Both: ID and title. */
+    val searchMode: UsenetSearchMode = UsenetSearchMode.AUTO,
+    /** Hide ambiguous title matches: extra title words must be confirmed (off by default). */
+    val strictTitleMatching: Boolean = false,
+    /** A title search drops a release whose reported IMDb / TMDB / TVDB ID disagrees with the title's. */
+    val rejectConflictingIds: Boolean = true
 ) {
     /** [apiUrl] with [apiPath] appended; a URL that already ends with the path is used as is. */
     fun endpointUrl(): Url? {
@@ -114,6 +120,64 @@ data class UsenetIndexer(
 @Serializable
 enum class UsenetSort { QUALITY, LARGEST, SMALLEST, NEWEST, INDEXER }
 
+@Serializable
+enum class UsenetSearchMode { AUTO, FORCED_QUERY, BOTH }
+
+const val DEFAULT_USENET_ADDON_NAME_FORMAT = "{indexer.name}"
+internal const val LEGACY_USENET_INDEXER_NAME_TOKEN = "{indexer}"
+
+/** What an indexer advertises about itself (caps, feed), or what NZBHydra2 reports for each result. */
+@Serializable
+data class UsenetIndexerMetadata(
+    val name: String? = null,
+    val aggregator: String? = null,
+    val host: String? = null,
+    val url: String? = null,
+    val tagline: String? = null
+)
+
+/** The variables a result label format can use. */
+enum class UsenetIndexerVariable(val token: String, val description: String) {
+    CUSTOM_NAME("{indexer.customName}", "The name entered in Nuvio"),
+    NAME(DEFAULT_USENET_ADDON_NAME_FORMAT, "The indexer's advertised name (through NZBHydra2: the original indexer)"),
+    AGGREGATOR("{indexer.aggregator}", "NZBHydra2 when the result came through it, else empty"),
+    HOST("{indexer.host}", "The indexer's website or API host"),
+    URL("{indexer.url}", "The indexer's advertised website"),
+    TAGLINE("{indexer.tagline}", "The indexer's advertised tagline");
+
+    companion object {
+        val all: List<UsenetIndexerVariable> get() = entries
+    }
+}
+
+internal fun usenetIndexerPreviewMetadata(tagline: String) = UsenetIndexerMetadata(
+    name = "altHUB", aggregator = "NZBHydra2", host = "hydra.example.com", url = "https://hydra.example.com", tagline = tagline
+)
+
+private val indexerVariablePattern = Regex("\\{indexer(?:\\.[a-zA-Z]+)?\\}")
+
+internal fun normalizeUsenetAddonNameFormat(format: String): String = format.trim().ifEmpty { DEFAULT_USENET_ADDON_NAME_FORMAT }
+
+/** A result's label: [format] with the indexer variables filled in; the indexer's name when it comes out empty. */
+fun formatUsenetAddonName(format: String, customName: String, indexer: UsenetIndexerMetadata): String {
+    val name = indexer.name ?: customName
+    return indexerVariablePattern.replace(normalizeUsenetAddonNameFormat(format)) { match ->
+        when (match.value) {
+            LEGACY_USENET_INDEXER_NAME_TOKEN, UsenetIndexerVariable.CUSTOM_NAME.token -> customName
+            UsenetIndexerVariable.NAME.token -> name
+            UsenetIndexerVariable.AGGREGATOR.token -> indexer.aggregator.orEmpty()
+            UsenetIndexerVariable.HOST.token -> indexer.host.orEmpty()
+            UsenetIndexerVariable.URL.token -> indexer.url.orEmpty()
+            UsenetIndexerVariable.TAGLINE.token -> indexer.tagline.orEmpty()
+            else -> match.value
+        }
+    }.trim().ifEmpty { name }
+}
+
+/** The label format applied to a sample NZBHydra2 result, for the settings preview. */
+fun previewUsenetAddonName(format: String): String =
+    formatUsenetAddonName(format, "Hydra", usenetIndexerPreviewMetadata("Usenet indexer"))
+
 /** A profile's built-in Usenet source: providers, indexers and result options. */
 @Serializable
 data class UsenetSourceConfiguration(
@@ -150,8 +214,49 @@ data class UsenetSourceConfiguration(
     /** On: results show as each indexer answers. Off: once all answered, or after a short wait. */
     val progressiveResults: Boolean = false,
     /** On: the Built-in Usenet group is listed before the add-ons' streams. */
-    val listFirst: Boolean = false
+    val listFirst: Boolean = false,
+    /** Filter lists per category (audio and subtitle languages included). */
+    val categoryFilters: Map<UsenetCriterion, UsenetFilterRules> = emptyMap(),
+    /** The order categories decide the sort in; null: languages first, then the other categories. */
+    val sortPriority: List<UsenetCriterion>? = null,
+    val smallestFirst: Boolean = false,
+    val oldestFirst: Boolean = false,
+    /** The label of each result's group ("{indexer.name}" by default: one group per indexer). */
+    val addonNameFormat: String = DEFAULT_USENET_ADDON_NAME_FORMAT,
+    /** Set: every Usenet result is listed under this one name instead of [addonNameFormat]'s. */
+    val customAddonName: String = ""
 ) {
+    fun rules(key: UsenetCriterion): UsenetFilterRules = when (key) {
+        UsenetCriterion.INDEXER -> categoryFilters[key]?.let { saved ->
+            val ids = indexers.map { it.id }.toSet()
+            saved.copy(required = saved.required.filter(ids::contains), excluded = saved.excluded.filter(ids::contains),
+                included = saved.included.filter(ids::contains), preferred = saved.preferred.filter(ids::contains))
+        } ?: UsenetFilterRules()
+        else -> categoryFilters[key] ?: UsenetFilterRules()
+    }
+
+    /** The categories that decide the order, first to last: those with preferred values (and size, age, indexer priority when chosen). */
+    val effectivePriority: List<UsenetCriterion> get() = sortPriority?.distinct()?.filter { key ->
+        !key.categorical || rules(key).let { it.sortEnabled && it.preferred.isNotEmpty() }
+    } ?: (listOf(UsenetCriterion.AUDIO_LANGUAGE, UsenetCriterion.SUBTITLE_LANGUAGE) +
+        UsenetCriterion.entries.filter { it.categorical && !it.language })
+        .filter { rules(it).let { rule -> rule.sortEnabled && rule.preferred.isNotEmpty() } }
+
+    /** The priority list as the settings show it: the saved order, then the other categories. */
+    val priorityOrder: List<UsenetCriterion> get() {
+        val saved = sortPriority?.distinct().orEmpty()
+        val defaults = listOf(UsenetCriterion.AUDIO_LANGUAGE, UsenetCriterion.SUBTITLE_LANGUAGE) +
+            UsenetCriterion.entries.filter { !it.language }
+        return saved + defaults.filter { it !in saved }
+    }
+
+    fun withRules(key: UsenetCriterion, value: UsenetFilterRules): UsenetSourceConfiguration {
+        val updated = copy(categoryFilters = if (value.isEmpty && value.sortEnabled) categoryFilters - key else categoryFilters + (key to value))
+        // A newly chosen preference joins the end of an explicitly ordered list.
+        return if (sortPriority != null && key !in sortPriority && rules(key).preferred.isEmpty() && value.preferred.isNotEmpty())
+            updated.copy(sortPriority = sortPriority + key) else updated
+    }
+
     val ready: Boolean get() = enabled && providers.any { it.enabled } && indexers.any { it.enabled }
     val configured: Boolean get() = providers.isNotEmpty() && indexers.isNotEmpty()
     val resultLimit: Int get() = if (maxResults == UNLIMITED_RESULTS) Int.MAX_VALUE else maxResults

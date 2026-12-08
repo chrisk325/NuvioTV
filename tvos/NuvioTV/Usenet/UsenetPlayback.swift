@@ -93,3 +93,11 @@ enum UsenetBadge {
         }
     }
 }
+
+enum CatalogYear {
+    /// The title's first year ("2019–2023" → 2019), 0 when unknown: built-in Usenet title searches use it.
+    static func of(_ meta: Meta) -> Int32 {
+        let text = meta.releaseInfo ?? ""
+        return Int32(text.prefix(4)) ?? 0
+    }
+}

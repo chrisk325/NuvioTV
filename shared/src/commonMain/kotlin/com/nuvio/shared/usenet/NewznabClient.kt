@@ -123,7 +123,8 @@ class NewznabClient internal constructor(
 
     suspend fun capabilities(indexer: UsenetIndexer, live: Boolean = false): NewznabCapabilities {
         val cached = states.get(indexer)?.takeIf { it.caps != null }
-        if (!live && cached != null && now() - cached.capsFetchedAt < CAPS_TTL_MS) return cached.caps!!
+        // Capabilities saved before the indexer's own name and site were read are fetched again once.
+        if (!live && cached?.caps?.server != null && now() - cached.capsFetchedAt < CAPS_TTL_MS) return cached.caps
         val caps = try {
             request(indexer, NewznabProtocol.apiUrl(indexer, "caps").build(), live, parse = NewznabProtocol::capabilities)
         } catch (e: CancellationException) { throw e }
@@ -190,7 +191,7 @@ class NewznabClient internal constructor(
             val base = if (offset == 0) url else NewznabProtocol.searchUrl(indexer, request, caps, offset, wholeSeason) ?: break
             val next = NewznabProtocol.withLimit(base, pageSize)
             val answer = try {
-                request(indexer, next, kind = kind) { xml -> NewznabProtocol.releases(xml, indexer) to Sha256.hex(xml) }
+                request(indexer, next, kind = kind) { xml -> NewznabProtocol.releases(xml, indexer, caps) to Sha256.hex(xml) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { if (offset == 0) throw e else break }
             val (page, fingerprint) = answer

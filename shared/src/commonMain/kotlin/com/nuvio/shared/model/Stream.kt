@@ -32,8 +32,15 @@ data class Stream(
     val usenetSeason: Int? = null,
     val usenetEpisode: Int? = null,
     /** Labels shown on the card (Built-in Usenet: UNAVAILABLE, AVAILABLE, SEASON PACK, BLU-RAY …). */
-    val badges: List<String> = emptyList()
+    val badges: List<String> = emptyList(),
+    /** Built-in Usenet: the result's place in the search order, across its indexer groups. */
+    val builtInUsenetRank: Int? = null,
+    /** Built-in Usenet: one group name for every Usenet result (Settings › Usenet › Usenet addon name). */
+    val addonGroupNameOverride: String? = null
 ) {
+    /** The group the stream is listed under. */
+    val addonGroupName: String get() = addonGroupNameOverride ?: addonName
+
     /** A Usenet release the built-in engine opens (no direct URL yet). */
     fun isUsenet(): Boolean = !nzbUrl.isNullOrBlank() && url.isNullOrBlank()
 
@@ -129,6 +136,14 @@ data class Subtitle(
     val isStreamProvided: Boolean = false,
     val headers: Map<String, String>? = null
 )
+
+/** Restores the search order across indexer groups when presenting a flat list of results. */
+fun List<AddonStreams>.flattenInSearchOrder(): List<Stream> {
+    val streams = flatMap { it.streams }
+    val sortedUsenet = streams.filter { it.builtInUsenetRank != null }.sortedBy { it.builtInUsenetRank }.iterator()
+    if (!sortedUsenet.hasNext()) return streams
+    return streams.map { if (it.builtInUsenetRank != null) sortedUsenet.next() else it }
+}
 
 /** Streams grouped by the add-on that returned them. */
 data class AddonStreams(

@@ -24,6 +24,12 @@ class UsenetOptions internal constructor(s: UsenetSourceConfiguration, c: Usenet
     var availableFirst = s.availableFirst
     var progressiveResults = s.progressiveResults
     var listFirst = s.listFirst
+    var smallestFirst = s.smallestFirst
+    var oldestFirst = s.oldestFirst
+    /** Blank: the default, "{indexer.name}". */
+    var addonNameFormat = s.addonNameFormat
+    /** Blank: results are grouped by their labels. */
+    var customAddonName = s.customAddonName
 
     // Engine (device)
     var profile = c.profile
@@ -49,7 +55,8 @@ class UsenetOptions internal constructor(s: UsenetSourceConfiguration, c: Usenet
         excludeLowQuality = excludeLowQuality, excludeFullDisc = excludeFullDisc, indexerFallback = indexerFallback,
         hideDuplicates = hideDuplicates, showReleaseNames = showReleaseNames, customFormat = customFormat,
         nameTemplate = nameTemplate.trim(), descriptionTemplate = descriptionTemplate.trim(), availableFirst = availableFirst,
-        progressiveResults = progressiveResults, listFirst = listFirst)
+        progressiveResults = progressiveResults, listFirst = listFirst, smallestFirst = smallestFirst, oldestFirst = oldestFirst,
+        addonNameFormat = normalizeUsenetAddonNameFormat(addonNameFormat), customAddonName = customAddonName.trim())
 
     internal fun engine() = UsenetConfiguration(profile, readAhead, maxConnections, prewarmOnLaunch, fastMkvStartup,
         fastNzbFetch, prefetchResults, cacheNzb, allowPrivateNetwork, holeFilling, maxMissingArticles,
@@ -82,9 +89,15 @@ class UsenetIndexerDraft internal constructor(i: UsenetIndexer, val isNew: Boole
     var apiPath = i.apiPath
     /** -1: the global default; 0: unlimited. */
     var fetchResultsLimit = i.fetchResultsLimit ?: -1
+    /** AUTO, FORCED_QUERY or BOTH. */
+    var searchMode: String = i.searchMode.name
+    var strictTitleMatching = i.strictTitleMatching
+    var rejectConflictingIds = i.rejectConflictingIds
 
     fun build() = UsenetIndexer(id, name.trim(), apiUrl.trim(), apiKey.trim(), enabled, priority, apiPath.trim(),
-        fetchResultsLimit.takeIf { it >= 0 })
+        fetchResultsLimit.takeIf { it >= 0 },
+        UsenetSearchMode.entries.firstOrNull { it.name == searchMode } ?: UsenetSearchMode.AUTO,
+        strictTitleMatching, rejectConflictingIds)
 }
 
 fun UsenetManager.options(): UsenetOptions = UsenetOptions(sources, settings)
@@ -142,4 +155,73 @@ fun UsenetManager.setCustomFormat(on: Boolean) {
 fun UsenetManager.saveTemplate(name: Boolean, template: String) {
     val text = template.trim()
     updateSources(if (name) sources.copy(nameTemplate = text) else sources.copy(descriptionTemplate = text))
+}
+
+
+// --- Filters and sort priority (Settings › Usenet › Search results) -----------------------------
+
+fun UsenetManager.filterRules(criterion: UsenetCriterion): UsenetFilterRules = sources.rules(criterion)
+
+fun UsenetManager.filterOptions(criterion: UsenetCriterion): List<UsenetFilterOption> = criterion.options(sources)
+
+/** The values of one of [criterion]'s lists. */
+fun UsenetFilterRules.values(list: UsenetFilterList): List<String> = when (list) {
+    UsenetFilterList.REQUIRED -> required
+    UsenetFilterList.EXCLUDED -> excluded
+    UsenetFilterList.INCLUDED -> included
+    UsenetFilterList.PREFERRED -> preferred
+}
+
+/** Adds [value] to, or removes it from, one of [criterion]'s lists (a preferred value joins the end). */
+@Throws(Exception::class)
+fun UsenetManager.toggleFilterValue(criterion: UsenetCriterion, list: UsenetFilterList, value: String) {
+    val rules = sources.rules(criterion)
+    val current = rules.values(list)
+    val values = if (value in current) current - value else current + value
+    val updated = when (list) {
+        UsenetFilterList.REQUIRED -> rules.copy(required = values)
+        UsenetFilterList.EXCLUDED -> rules.copy(excluded = values)
+        UsenetFilterList.INCLUDED -> rules.copy(included = values)
+        UsenetFilterList.PREFERRED -> rules.copy(preferred = values)
+    }
+    updateSources(sources.withRules(criterion, updated))
+}
+
+/** Moves a preferred value up (-1) or down (+1). */
+@Throws(Exception::class)
+fun UsenetManager.movePreferred(criterion: UsenetCriterion, value: String, offset: Int) {
+    val rules = sources.rules(criterion)
+    updateSources(sources.withRules(criterion, rules.copy(preferred = moved(rules.preferred, value, offset))))
+}
+
+/** Clears every list of [criterion]. */
+@Throws(Exception::class)
+fun UsenetManager.clearFilters(criterion: UsenetCriterion) = updateSources(sources.withRules(criterion, UsenetFilterRules()))
+
+/** The categories deciding the order, first to last. */
+fun UsenetManager.sortPriority(): List<UsenetCriterion> = sources.effectivePriority
+
+/** Categories that can join the sort priority: size, age, indexer priority and those with preferred values. */
+fun UsenetManager.sortCandidates(): List<UsenetCriterion> {
+    val order = sources.effectivePriority
+    return UsenetCriterion.entries.filter { (!it.categorical || sources.rules(it).preferred.isNotEmpty()) && it !in order }
+}
+
+@Throws(Exception::class)
+fun UsenetManager.addToSortPriority(criterion: UsenetCriterion) =
+    updateSources(sources.copy(sortPriority = sources.effectivePriority + criterion))
+
+@Throws(Exception::class)
+fun UsenetManager.removeFromSortPriority(criterion: UsenetCriterion) =
+    updateSources(sources.copy(sortPriority = sources.effectivePriority - criterion))
+
+@Throws(Exception::class)
+fun UsenetManager.moveSortPriority(criterion: UsenetCriterion, offset: Int) =
+    updateSources(sources.copy(sortPriority = moved(sources.effectivePriority, criterion, offset)))
+
+private fun <T> moved(values: List<T>, item: T, offset: Int): List<T> {
+    val index = values.indexOf(item)
+    val target = index + offset
+    if (index < 0 || target !in values.indices) return values
+    return values.toMutableList().apply { removeAt(index); add(target, item) }
 }

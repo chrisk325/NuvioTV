@@ -153,8 +153,9 @@ class UsenetManager internal constructor(
     /** Whether streams screens should search the built-in source for [type]. */
     fun searches(type: String): Boolean = sources.ready && type.lowercase() in BUILT_IN_USENET_TYPES
 
-    fun searchFlow(type: String, videoId: String, season: Int?, episode: Int?, contentId: String?, runtimeMinutes: Int?): Flow<BuiltInUsenetResult> =
-        search.search(sources, type, videoId, season, episode, contentId, runtimeMinutes)
+    fun searchFlow(type: String, videoId: String, season: Int?, episode: Int?, contentId: String?, runtimeMinutes: Int?,
+        catalogTitle: String? = null, catalogYear: Int? = null): Flow<BuiltInUsenetResult> =
+        search.search(sources, type, videoId, season, episode, contentId, runtimeMinutes, catalogTitle, catalogYear)
 
     /** Labels and orders the built-in group after a release's outcome changed. */
     fun arrange(groups: List<AddonStreams>): List<AddonStreams> =
@@ -321,9 +322,14 @@ class UsenetManager internal constructor(
                     put("id", i.id); put("name", i.name); put("apiUrl", i.apiUrl.substringBefore('?')); put("apiPath", i.apiPath)
                     put("hasKey", i.apiKey.isNotEmpty()); put("priority", i.priority); put("enabled", i.enabled)
                     i.fetchResultsLimit?.let { put("fetchResultsLimit", it) }
+                    put("searchMode", i.searchMode.name)
+                    put("rejectConflictingIds", i.rejectConflictingIds)
+                    put("strictTitleMatching", i.strictTitleMatching)
                 })
             }
         }
+        put("customAddonName", sources.customAddonName)
+        put("addonNameFormat", sources.addonNameFormat)
     }.toString()
 
     private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
@@ -370,7 +376,10 @@ class UsenetManager internal constructor(
         val edited = base.copy(name = o.text("name")?.trim() ?: base.name, apiUrl = apiUrl,
             apiPath = o.text("apiPath")?.trim() ?: base.apiPath, priority = o.number("priority") ?: base.priority,
             enabled = o.flag("enabled") ?: base.enabled,
-            fetchResultsLimit = if (o.containsKey("fetchResultsLimit")) limit else base.fetchResultsLimit)
+            fetchResultsLimit = if (o.containsKey("fetchResultsLimit")) limit else base.fetchResultsLimit,
+            searchMode = o.text("searchMode")?.let { mode -> UsenetSearchMode.entries.firstOrNull { it.name == mode } } ?: base.searchMode,
+            rejectConflictingIds = o.flag("rejectConflictingIds") ?: base.rejectConflictingIds,
+            strictTitleMatching = o.flag("strictTitleMatching") ?: base.strictTitleMatching)
         val key = o.text("apiKey").orEmpty()
         val sameServer = existing != null && existing.apiUrl == edited.apiUrl && existing.apiPath == edited.apiPath
         return edited.copy(apiKey = when {
@@ -378,6 +387,14 @@ class UsenetManager internal constructor(
             sameServer -> existing!!.apiKey
             else -> ""
         })
+    }
+
+    /** Saves the Usenet addon name and result label format sent by the phone page's Formatter section. */
+    @Throws(Exception::class)
+    fun phoneFormatter(body: String) {
+        val o = json.parseToJsonElement(body) as JsonObject
+        updateSources(sources.copy(customAddonName = o.text("customAddonName")?.trim() ?: sources.customAddonName,
+            addonNameFormat = o.text("addonNameFormat")?.let(::normalizeUsenetAddonNameFormat) ?: sources.addonNameFormat))
     }
 
     /** Tests an indexer sent by the phone page (blank key: the saved one, for the same server). */
