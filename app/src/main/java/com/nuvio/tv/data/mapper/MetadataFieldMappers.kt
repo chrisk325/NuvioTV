@@ -6,6 +6,8 @@ import com.nuvio.tv.data.remote.dto.MetaReleaseDateCountryDto
 import com.nuvio.tv.data.remote.dto.MetaReleaseDatesEnvelopeDto
 import com.nuvio.tv.data.remote.dto.MetaTrailerDto
 import com.nuvio.tv.data.remote.dto.TrailerStreamDto
+import com.nuvio.tv.data.trailer.extractYouTubeVideoIdFromUrl
+import com.nuvio.tv.data.trailer.isYouTubeUrl
 import com.nuvio.tv.domain.model.MetaBehaviorHints
 import com.nuvio.tv.domain.model.MetaCastMember
 import com.nuvio.tv.domain.model.MetaReleaseDate
@@ -60,22 +62,70 @@ internal fun mapTrailers(
     trailers: List<MetaTrailerDto>?,
     trailerStreams: List<TrailerStreamDto>?
 ): List<MetaTrailer> {
+    val streamNamesByYtId = trailerStreams.orEmpty()
+        .mapNotNull { stream ->
+            val ytId = stream.ytId?.trim()?.takeIf(String::isNotBlank)
+                ?: stream.url?.let(::youTubeIdFromTrailerUrl)
+                ?: return@mapNotNull null
+            val name = listOf(stream.title, stream.name, stream.description)
+                .firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotBlank) }
+                ?: return@mapNotNull null
+            ytId to name
+        }
+        .distinctBy { it.first }
+        .toMap()
     val fromTrailers = trailers.orEmpty().map {
+        // A YouTube link in `url` is a YouTube trailer, not a direct video.
+        val ytId = (it.source ?: it.ytId)?.takeIf(String::isNotBlank)
+            ?: it.url?.let(::youTubeIdFromTrailerUrl)
         MetaTrailer(
             source = it.source?.takeIf(String::isNotBlank),
             type = it.type?.takeIf(String::isNotBlank),
-            name = it.name?.takeIf(String::isNotBlank),
-            ytId = (it.source ?: it.ytId)?.takeIf(String::isNotBlank),
-            lang = it.lang?.takeIf(String::isNotBlank)
+            name = listOf(it.name, it.title, it.description)
+                .firstNotNullOfOrNull { value -> value?.trim()?.takeIf(String::isNotBlank) }
+                ?: ytId?.let { id -> streamNamesByYtId[id.trim()] },
+            ytId = ytId,
+            lang = it.lang?.takeIf(String::isNotBlank),
+            url = it.url?.trim()?.takeIf { url -> ytId == null && isDirectTrailerUrl(url) },
+            thumbnail = it.thumbnail?.trim()?.takeIf(String::isNotBlank)
         )
     }
-    val existingYtIds = fromTrailers.mapNotNull { it.ytId }.toSet()
+    val seenYtIds = fromTrailers.mapNotNull { it.ytId }.toMutableSet()
+    val seenUrls = fromTrailers.mapNotNull { it.url }.toMutableSet()
     val fromStreams = trailerStreams.orEmpty().mapNotNull { stream ->
-        val ytId = stream.ytId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-        if (ytId in existingYtIds) return@mapNotNull null
-        MetaTrailer(ytId = ytId)
+        val name = listOf(stream.title, stream.name, stream.description)
+            .firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotBlank) }
+        val thumbnail = stream.thumbnail?.trim()?.takeIf(String::isNotBlank)
+        val ytId = stream.ytId?.trim()?.takeIf(String::isNotBlank)
+            ?: stream.url?.let(::youTubeIdFromTrailerUrl)
+        if (ytId != null) {
+            if (!seenYtIds.add(ytId)) return@mapNotNull null
+            return@mapNotNull MetaTrailer(name = name, ytId = ytId, thumbnail = thumbnail)
+        }
+        val url = stream.url?.trim()?.takeIf(::isDirectTrailerUrl) ?: return@mapNotNull null
+        if (!seenUrls.add(url)) return@mapNotNull null
+        MetaTrailer(name = name, url = url, thumbnail = thumbnail)
     }
-    return fromTrailers + fromStreams
+    return (fromTrailers + fromStreams).sortedByDescending { it.url != null }
+}
+
+private fun isHttpTrailerUrl(url: String): Boolean =
+    url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+
+// A direct trailer is an http(s) url the player can open; YouTube pages are not.
+private fun isDirectTrailerUrl(url: String): Boolean =
+    isHttpTrailerUrl(url) && !isYouTubeUrl(url)
+
+private fun youTubeIdFromTrailerUrl(url: String): String? =
+    url.trim().takeIf(::isHttpTrailerUrl)?.let(::extractYouTubeVideoIdFromUrl)
+
+internal fun collectTrailerUrls(
+    trailers: List<MetaTrailerDto>?,
+    trailerStreams: List<TrailerStreamDto>?
+): List<String> {
+    return mapTrailers(trailers, trailerStreams)
+        .mapNotNull { it.url }
+        .distinct()
 }
 
 internal fun collectTrailerYtIds(

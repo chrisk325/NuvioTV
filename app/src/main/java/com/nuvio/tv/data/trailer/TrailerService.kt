@@ -1,6 +1,7 @@
 package com.nuvio.tv.data.trailer
 
 import android.util.Log
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.player.TrailerVideoPolicy
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
@@ -25,7 +26,6 @@ import kotlinx.coroutines.withContext
 private const val TAG = "TrailerService"
 private const val TMDB_TRAILER_FALLBACK_LANGUAGE = "en-US"
 private val YOUTUBE_SOURCE_CACHE_TTL: Duration = Duration.ofHours(3)
-private val YOUTUBE_VIDEO_ID_REGEX = Regex("^[a-zA-Z0-9_-]{11}$")
 private const val MAX_YOUTUBE_CANDIDATES = 3
 
 // Top level so the lambda doesn't capture the TrailerService instance from its constructor call.
@@ -88,6 +88,7 @@ class TrailerService(
         type: String? = null,
         ignoreUseTrailersGate: Boolean = false
     ): TrailerPlaybackSource? = withContext(Dispatchers.IO) {
+        if (!AppFeaturePolicy.youTubeTrailerPlaybackEnabled) return@withContext null
         // Read the TMDB settings once and reuse for both the "Disable Trailers"
         // gate and the trailer language lookup below. The gate respects the
         // user's "Disable Trailers in TMDB Enrichment" toggle: the TMDB path
@@ -262,6 +263,7 @@ class TrailerService(
         title: String? = null,
         year: String? = null
     ): TrailerPlaybackSource? = withContext(Dispatchers.IO) {
+        if (!AppFeaturePolicy.youTubeTrailerPlaybackEnabled) return@withContext null
         try {
             val maxHeight = maxTrailerVideoHeight()
             val youtubeKey = extractYouTubeVideoId(youtubeUrl)
@@ -496,49 +498,6 @@ class TrailerService(
         val match = expireRegex.find(url) ?: return null
         val epoch = match.groupValues[1].toLongOrNull() ?: return null
         return Instant.ofEpochSecond(epoch)
-    }
-
-    private fun extractYouTubeVideoId(input: String): String? {
-        val trimmed = input.trim()
-        if (trimmed.matches(YOUTUBE_VIDEO_ID_REGEX)) return trimmed
-
-        return runCatching {
-            val uri = URI(trimmed)
-            val host = uri.host?.lowercase()?.removePrefix("www.") ?: return@runCatching null
-            when {
-                host == "youtu.be" -> {
-                    val id = uri.path?.trim('/')?.substringBefore('/')?.trim().orEmpty()
-                    id.takeIf { it.matches(YOUTUBE_VIDEO_ID_REGEX) }
-                }
-
-                host == "youtube.com" || host.endsWith(".youtube.com") -> {
-                    val path = uri.path.orEmpty()
-                    val query = uri.rawQuery.orEmpty()
-
-                    if (path.startsWith("/watch")) {
-                        query.split("&")
-                            .asSequence()
-                            .mapNotNull { entry ->
-                                val index = entry.indexOf('=')
-                                if (index <= 0) return@mapNotNull null
-                                val key = entry.substring(0, index)
-                                val value = entry.substring(index + 1)
-                                if (key == "v") value else null
-                            }
-                            .firstOrNull { it.matches(YOUTUBE_VIDEO_ID_REGEX) }
-                    } else {
-                        val segments = path.trim('/').split("/")
-                        val candidate = when (segments.firstOrNull()?.lowercase()) {
-                            "embed", "shorts", "live" -> segments.getOrNull(1)
-                            else -> null
-                        }
-                        candidate?.takeIf { it.matches(YOUTUBE_VIDEO_ID_REGEX) }
-                    }
-                }
-
-                else -> null
-            }
-        }.getOrNull()
     }
 
     private data class CachedTrailerPlaybackSource(

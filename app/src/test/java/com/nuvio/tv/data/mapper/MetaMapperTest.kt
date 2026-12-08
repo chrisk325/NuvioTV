@@ -168,5 +168,101 @@ class MetaMapperTest {
         assertEquals(listOf(1, 2, null, null, null), result.videos.map { it.imdbEpisode })
     }
 
+    @Test
+    fun `trailer streams keep direct urls next to youtube ids`() {
+        val result = parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "trailers": [{ "source": "aaaaaaaaaaa", "type": "Trailer" }],
+                "trailerStreams": [
+                  { "ytId": "aaaaaaaaaaa", "title": "Duplicate" },
+                  { "url": "https://cdn.example/trailer.mp4", "title": "Plex 1080p", "thumbnail": "https://cdn.example/thumb.jpg" },
+                  { "url": "https://cdn.example/trailer.mp4", "name": "Duplicate" },
+                  { "url": "magnet:?xt=urn:btih:abc" },
+                  { "ytId": "bbbbbbbbbbb", "name": "Teaser" }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), result.trailerYtIds)
+        assertEquals(listOf("https://cdn.example/trailer.mp4"), result.trailerUrls)
+        assertEquals(
+            listOf("https://cdn.example/trailer.mp4", "aaaaaaaaaaa", "bbbbbbbbbbb"),
+            result.trailers.map { it.playbackKey }
+        )
+        assertEquals("Plex 1080p", result.trailers[0].name)
+        assertEquals("https://cdn.example/thumb.jpg", result.trailers[0].thumbnail)
+        assertEquals("Duplicate", result.trailers[1].name)
+        assertEquals("Teaser", result.trailers[2].name)
+    }
+
+    @Test
+    fun `stream objects with direct urls are read from trailers too`() {
+        val result = parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "trailers": [
+                  { "source": "aaaaaaaaaaa", "type": "Trailer" },
+                  { "ytId": "bbbbbbbbbbb", "name": "Teaser" },
+                  { "url": "https://cdn.example/trailer.mp4", "title": "Plex 1080p", "thumbnail": "https://cdn.example/thumb.jpg" }
+                ],
+                "trailerStreams": [
+                  { "url": "https://cdn.example/trailer.mp4", "title": "Duplicate" }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), result.trailerYtIds)
+        assertEquals(listOf("https://cdn.example/trailer.mp4"), result.trailerUrls)
+        assertEquals(
+            listOf("https://cdn.example/trailer.mp4", "aaaaaaaaaaa", "bbbbbbbbbbb"),
+            result.trailers.map { it.playbackKey }
+        )
+        assertEquals("Plex 1080p", result.trailers[0].name)
+        assertEquals("https://cdn.example/thumb.jpg", result.trailers[0].thumbnail)
+    }
+
+    @Test
+    fun `youtube links in url fields are treated as youtube trailers`() {
+        val result = parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "trailers": [
+                  { "url": "https://www.youtube.com/watch?v=aaaaaaaaaaa&t=10", "title": "Official" }
+                ],
+                "trailerStreams": [
+                  { "url": "https://youtu.be/aaaaaaaaaaa", "title": "Duplicate" },
+                  { "url": "https://youtube.com/shorts/bbbbbbbbbbb", "title": "Short" },
+                  { "url": "https://www.youtube.com/channel/somechannel", "title": "Not a video" },
+                  { "url": "https://cdn.example/trailer.mp4", "title": "Direct" }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), result.trailerYtIds)
+        assertEquals(listOf("https://cdn.example/trailer.mp4"), result.trailerUrls)
+        assertEquals("Official", result.trailers.first { it.ytId == "aaaaaaaaaaa" }.name)
+        assertEquals(null, result.trailers.first { it.ytId == "aaaaaaaaaaa" }.url)
+        assertEquals("Short", result.trailers.first { it.ytId == "bbbbbbbbbbb" }.name)
+    }
+
     private fun parse(json: String) = requireNotNull(adapter.fromJson(json)?.meta).toDomain()
 }

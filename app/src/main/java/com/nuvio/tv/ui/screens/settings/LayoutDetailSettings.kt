@@ -61,7 +61,10 @@ internal fun LayoutDetailPageSection(
     if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
         SettingsToggleRow(
             title = stringResource(R.string.audio_autoplay_trailers),
-            subtitle = stringResource(R.string.audio_autoplay_trailers_sub),
+            subtitle = stringResource(
+                if (AppFeaturePolicy.youTubeTrailerPlaybackEnabled) R.string.audio_autoplay_trailers_sub
+                else R.string.audio_autoplay_trailers_sub_direct_only
+            ),
             checked = uiState.detailPageTrailerAutoplayEnabled,
             onToggle = {
                 onEvent(LayoutSettingsEvent.SetDetailPageTrailerAutoplayEnabled(!uiState.detailPageTrailerAutoplayEnabled))
@@ -98,12 +101,14 @@ internal fun LayoutDetailPageSection(
                 }
             )
         }
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_trailer_4k),
-            subtitle = stringResource(R.string.layout_trailer_4k_sub),
-            checked = uiState.trailer4kEnabled,
-            onToggle = { onEvent(LayoutSettingsEvent.SetTrailer4kEnabled(!uiState.trailer4kEnabled)) }
-        )
+        if (AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_trailer_4k),
+                subtitle = stringResource(R.string.layout_trailer_4k_sub),
+                checked = uiState.trailer4kEnabled,
+                onToggle = { onEvent(LayoutSettingsEvent.SetTrailer4kEnabled(!uiState.trailer4kEnabled)) }
+            )
+        }
     }
     SettingsToggleRow(
         title = stringResource(R.string.layout_trailer_button),
