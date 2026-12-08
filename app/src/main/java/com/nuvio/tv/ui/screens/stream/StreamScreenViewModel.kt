@@ -1533,7 +1533,20 @@ class StreamScreenViewModel @Inject constructor(
                 )
             }
             return try {
-                val resolved = com.nuvio.tv.core.usenet.UsenetSidecar.get(context).resolve(stream, season, episode, playbackProfileId)
+                val sidecar = com.nuvio.tv.core.usenet.UsenetSidecar.get(context)
+                // An open waiting for its release's PAR2 repair shows how far the repair has got.
+                val repairMessages = viewModelScope.launch {
+                    sidecar.repairProgress.collect { progress ->
+                        if (progress != null) updateUiStateIfChanged {
+                            it.copy(showDirectAutoPlayOverlay = true, directAutoPlayMessage = progress.message(context))
+                        }
+                    }
+                }
+                val resolved = try {
+                    sidecar.resolve(stream, season, episode, playbackProfileId)
+                } finally {
+                    repairMessages.cancel()
+                }
                 pendingUsenetPlayback.replace(requireNotNull(resolved.url))
                 releaseResolveOverlay()
                 // The session link ends with its session: the release itself is kept for reuse.

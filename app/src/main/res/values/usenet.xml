@@ -92,6 +92,11 @@
     <string name="usenet_balanced">Balanced</string>
     <string name="usenet_throughput">High throughput</string>
     <string name="usenet_opening">Opening Usenet stream…</string>
+    <string name="usenet_repair_queued">Missing articles found. Waiting to rebuild them from PAR2…</string>
+    <string name="usenet_repair_checking">Rebuilding missing articles from PAR2: checking the release… %1$d%%</string>
+    <string name="usenet_repair_recovery">Rebuilding missing articles from PAR2: downloading recovery data… %1$d%%</string>
+    <string name="usenet_repair_reading">Rebuilding missing articles from PAR2: reading the release… %1$d%%</string>
+    <string name="usenet_repair_rebuilding">Rebuilding missing articles from PAR2… %1$d%%</string>
     <string name="usenet_failed">Usenet stream could not be opened</string>
     <string name="usenet_engine_missing">Usenet engine is missing for this device\'s CPU</string>
     <string name="usenet_engine_start_failed">Usenet engine could not start</string>

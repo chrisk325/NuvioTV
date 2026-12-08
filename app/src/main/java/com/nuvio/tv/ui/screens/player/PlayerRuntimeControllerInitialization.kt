@@ -1686,6 +1686,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                         val detailedError = error.toDisplayMessage(context)
                         if (returnToFeatureAfterExtraFailure(detailedError)) return
                         val usenetResponse = error.findInvalidResponseCodeException()
+                        // Articles the engine is rebuilding from PAR2: wait for them, then play on.
+                        if (waitForUsenetRepairIfRepairing(usenetResponse?.responseCode, usenetResponse?.headerFields.orEmpty())) return
                         val permanentUsenetFailure = com.nuvio.tv.core.player.isPermanentUsenetHttpFailure(
                             com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(currentStreamUrl),
                             usenetResponse?.responseCode,

@@ -750,6 +750,8 @@ class PlayerRuntimeController(
     internal var errorRetryCount: Int = 0
     internal var consecutiveAutoPlayCount: Int = 0
     internal var errorRetryJob: Job? = null
+    /** Playback waiting for a PAR2 repair of its Usenet release, while it waits. */
+    internal var usenetRepairWaitJob: Job? = null
     internal var stableProgressResetJob: Job? = null
     @Volatile internal var currentPlayerSettingsForReport: PlayerSettings = PlayerSettings()
     @Volatile internal var hasObservedPlayerSettings: Boolean = false
