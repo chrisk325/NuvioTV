@@ -17,11 +17,40 @@ which is why this AAR has `AssCpuBlendSurfaceView`, `replaceTrack` and `AssHandl
 `feature/cpu-blend-overlay`, which merges without conflicts. NDK r29 (29.0.14206865), minSdk 21,
 `c++_shared`, RelWithDebInfo, then stripped. So it has:
 
-- **Laskco's libass fork** ([mpvNova-libass](https://github.com/Laskco/mpvNova-libass) 0.17.5-laskco-6a7c6c9,
+- **Laskco's libass fork** ([mpvNova-libass](https://github.com/Laskco/mpvNova-libass) 0.17.5-laskco-6dc26f5,
   in place of edde746's 0.18.4), in its performance mode (`LIBASS_EXPERIMENTAL_EDGES=1`). Upstream
   measured heavy typesetting at about half the time per frame on an armeabi-v7a TV.
 - the `sans-serif` fontconfig fallback (Roboto, then Noto Sans, then Droid Sans; 34b11d6).
 - the `nativeCpuBlend*` natives that `AssCpuBlendSurfaceView` needs, which upstream's v0.0.14 AAR lacks.
+
+### libass 6dc26f5 (from 6a7c6c9)
+
+The fork's commits from b41b1cd up to 6dc26f5 (its head on 2026-12-08); those between 6a7c6c9 and
+b41b1cd only change its README. Built with `native/build.sh` (submodule at
+6dc26f5d55be50c23ad2fac714b3cff865a1e922, NDK r29), for arm64-v8a and armeabi-v7a; x86 and x86_64
+(emulators) keep the 6a7c6c9 build. nuvio-libass has no release for it.
+
+- **b41b1cd** fixes a crash in the shaper when `bidi_brackets` is toggled (the btypes array now
+  always grows).
+- **Render**: guards giant clipped blurs against moving clips, drops duplicate preflight work,
+  serial event scans and `getenv` polling, culls off-screen events in exact mode, fuses change
+  detection into concatenation and pools image nodes, snaps blurred glow layers and borders in
+  performance mode while keeping sharp text bit-exact with exact mode (no typesetting wiggle).
+- **Memory**: right-sized power-of-two cache hash tables that shrink when idle, bulk hashing of
+  plain cache keys, a 24 MB outline cache cap, stale entries trimmed after 96 frames above a warm
+  floor (1080p active ceiling 192 MB), worker scratch caps, zero-copy FreeType/HarfBuzz loading of
+  embedded fonts and lazy face opening, cached vector clip outlines and a fix to a `set_fonts` leak.
+- **ARM**: NEON blur (fused vertical boundary passes, symmetric-tap kernels, no Q-register spills
+  on ARMv7), rasterizer, blend and transform paths, and an ARMv7 aligned-allocation fix.
+- **Parsing and shaping**: faster tag scanning, HarfBuzz/FriBidi fast paths for ASCII and
+  left-to-right text, and a 64-event time index.
+- **Fixes**: an ASan use-after-free in track teardown and an FT_Face leak, and the non-threaded,
+  C99/MSVC and TCC builds.
+
+Checked on an x86_64 host build with ASan and UBSan: `checkasm` (91 tests: C against x86 asm for
+blur, rasterizer and blend) passes, and a test track with blur, clips, vector drawings, moves,
+transforms, karaoke, fades and mixed bidi renders without sanitizer reports in exact, performance
+and ultra modes with 1 and 4 threads. The NEON code was not run (no ARM device or emulator).
 
 ### libass 6a7c6c9 (from 0e8b5ee)
 
