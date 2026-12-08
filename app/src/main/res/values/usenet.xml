@@ -1,6 +1,13 @@
 <resources>
     <string name="usenet_title">Usenet</string>
     <string name="stream_test_local_stream">The last stream was served from this device and closed with its playback, so there is no server to test.</string>
+    <string name="usenet_par2_repair">Rebuild from PAR2</string>
+    <string name="usenet_par2_repair_description">When a release is missing articles, rebuild them in the background from its PAR2 recovery files and keep them, so it plays whole next time. Uses download bandwidth and disk space while it runs. Needs an engine with PAR2 repair.</string>
+    <string name="usenet_remuxdb">RemuxDB media info</string>
+    <string name="usenet_remuxdb_description">Look up releases on RemuxDB for their exact resolution, HDR, audio and languages, for built-in indexers and addon Usenet streams. Sends the title\'s IMDb id to the RemuxDB server.</string>
+    <string name="usenet_remuxdb_url">RemuxDB URL</string>
+    <string name="usenet_remuxdb_url_description">The RemuxDB server to ask. Leave as is for the public one.</string>
+    <string name="usenet_remuxdb_url_invalid">Enter an http or https address.</string>
     <string name="usenet_hole_filling">Fill Missing Articles</string>
     <string name="usenet_hole_filling_description">Try to continue through small gaps in a damaged video. Missing content may cause picture or audio glitches, and some videos may still fail. Off by default. Applies to the next stream.</string>
     <string name="usenet_max_missing_articles">Maximum Missing Articles</string>

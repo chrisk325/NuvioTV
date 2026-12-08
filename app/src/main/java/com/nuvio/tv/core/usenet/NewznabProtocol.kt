@@ -72,17 +72,32 @@ data class UsenetRelease(
     val indexerMetadata: UsenetIndexerMetadata = UsenetIndexerMetadata(),
     val imdbId: Long? = null,
     val tmdbId: Long? = null,
-    val tvdbId: Long? = null
+    val tvdbId: Long? = null,
+    /** Its file as RemuxDB probed it, when RemuxDB knows the release: it overrides what the name says. */
+    val remuxDb: RemuxDbProbe? = null
 ) {
     internal val audioTags by lazy { NewznabLanguages.releaseTags(this, subtitles = false) }
     internal val subtitleTags by lazy { NewznabLanguages.releaseTags(this, subtitles = true) }
     // Read from the title once: filtering and sorting read these thousands of times per search.
-    val resolution: Int = RESOLUTION.find(title)?.groupValues?.get(1)?.toInt()
+    val resolution: Int = remuxDb?.resolution?.takeIf { it > 0 } ?: RESOLUTION.find(title)?.groupValues?.get(1)?.toInt()
         ?: if (FOUR_K.containsMatchIn(title)) 2160 else 0
     internal val filterTags by lazy(LazyThreadSafetyMode.PUBLICATION) { UsenetReleaseLabels.filterTags(this) }
-    val rankingFacts: StreamRankingFacts by lazy(LazyThreadSafetyMode.PUBLICATION) { StreamRankingFacts.parse(title) }
+    val rankingFacts: StreamRankingFacts by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        StreamRankingFacts.parse(title).let { remuxDb?.applyTo(it) ?: it }
+    }
     /** Its result's text, read once: the list is rebuilt as each indexer answers. */
-    internal val labels: UsenetReleaseLabels by lazy(LazyThreadSafetyMode.PUBLICATION) { UsenetReleaseLabels.parse(title) }
+    internal val labels: UsenetReleaseLabels by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        UsenetReleaseLabels.parse(title).let { parsed ->
+            val probe = remuxDb ?: return@let parsed
+            parsed.copy(audio = probe.audioLabel ?: parsed.audio,
+                languages = probe.audioLanguages.map { it.uppercase(java.util.Locale.ROOT) }.ifEmpty { parsed.languages })
+        }
+    }
+
+    /** This release with what RemuxDB probed of its file; its languages fill in what the indexer did not say. */
+    fun withRemuxDb(probe: RemuxDbProbe): UsenetRelease = copy(remuxDb = probe,
+        audioLanguages = audioLanguages.ifEmpty { probe.audioLanguages },
+        subtitleLanguages = subtitleLanguages.ifEmpty { probe.subtitleLanguages })
     val lowQuality: Boolean = LOW_QUALITY.containsMatchIn(title)
     /** The seasons of a whole-season release (S01, Season 2, S01-S03); empty for an episode or a movie. */
     val packSeasons: List<Int> = NewznabProtocol.packSeasons(title)

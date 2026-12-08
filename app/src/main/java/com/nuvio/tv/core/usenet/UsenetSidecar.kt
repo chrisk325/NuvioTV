@@ -202,10 +202,7 @@ class UsenetSidecar private constructor(private val context: Context) {
                 start()
                 if (!appForeground) { stopLocked(); return@withLock }
                 if (!UsenetSettings.read(context).prewarmOnLaunch) {
-                    idleStop = cleanup.launch {
-                        delay(120_000)
-                        mutex.withLock { if (sessionId == null) stopLocked() }
-                    }
+                    idleStop = cleanup.launch { stopWhenIdle(120_000) }
                 }
             } catch (_: Exception) { stopLocked() }
         }
@@ -292,6 +289,8 @@ class UsenetSidecar private constructor(private val context: Context) {
                     put("holeFilling", configuration.holeFilling)
                     put("maxMissingArticles", configuration.maxMissingArticles)
                     put("maxConsecutiveMissing", configuration.maxConsecutiveMissing)
+                    // An engine without repairs ignores it; one with them rebuilds what playback finds missing.
+                    if (configuration.par2Repair) put("par2Repair", true)
                     nzbProxy?.let { put("nzbProxy", it) }
                 })
             }
@@ -447,12 +446,48 @@ class UsenetSidecar private constructor(private val context: Context) {
         if (UsenetSettings.read(context).prewarmOnLaunch) { idleStop = null; return }
         // Keep the initialized Go runtime and trust roots across episode changes,
         // while dropping all provider sockets, credentials and article buffers.
-        idleStop = cleanup.launch { delay(30_000); mutex.withLock { if (sessionId == null) stopLocked() } }
+        idleStop = cleanup.launch { stopWhenIdle(30_000) }
     }
 
     fun onAppBackgrounded() {
         cancelPrefetch()
-        cleanup.launch { mutex.withLock { if (sessionId == null) stopLocked() } }
+        cleanup.launch {
+            mutex.withLock {
+                if (sessionId != null) return@withLock
+                // A PAR2 repair keeps the engine until it is done; the next play reads what it rebuilt.
+                if (repairingLocked()) { idleStop?.cancel(); idleStop = cleanup.launch { stopWhenIdle(REPAIR_POLL_MS) } }
+                else stopLocked()
+            }
+        }
+    }
+
+    /**
+     * Stops the engine once no session owns it, [delayMs] from now, unless it is rebuilding a
+     * release from PAR2: then it is asked again every [REPAIR_POLL_MS] until the repair is done.
+     */
+    private suspend fun stopWhenIdle(delayMs: Long) {
+        delay(delayMs)
+        while (true) {
+            mutex.withLock {
+                if (sessionId != null) return
+                if (!repairingLocked()) { stopLocked(); return }
+            }
+            delay(REPAIR_POLL_MS)
+        }
+    }
+
+    /** Whether the engine is rebuilding, or about to rebuild, a release from its PAR2 files. */
+    private suspend fun repairingLocked(): Boolean {
+        val base = endpoint ?: return false
+        if (PAR2_REPAIR_FEATURE !in engineFeatures || process?.let(::isRunning) != true) return false
+        val request = Request.Builder().url("$base/repairs").header("Authorization", "Bearer $token").build()
+        val text = withTimeoutOrNull(2_000L) {
+            withContext(Dispatchers.IO) {
+                runCatching { http.newCall(request).execute().use { if (it.isSuccessful) it.body?.string() else null } }.getOrNull()
+            }
+        } ?: return false
+        val repairs = runCatching { JSONObject(text).optJSONObject("repairs") }.getOrNull() ?: return false
+        return repairs.keys().asSequence().any { repairs.optJSONObject(it)?.optBoolean("finished", true) == false }
     }
 
     private fun clearPreparedLocked() {
@@ -600,6 +635,8 @@ class UsenetSidecar private constructor(private val context: Context) {
 
     companion object {
         const val NZB_PROXY_FEATURE = "nzbProxy"
+        const val PAR2_REPAIR_FEATURE = "par2Repair"
+        private const val REPAIR_POLL_MS = 30_000L
         private fun isRunning(child: Process): Boolean = try { child.exitValue(); false } catch (_: IllegalThreadStateException) { true }
         @Volatile private var instance: UsenetSidecar? = null
         @Volatile private var appForeground = true

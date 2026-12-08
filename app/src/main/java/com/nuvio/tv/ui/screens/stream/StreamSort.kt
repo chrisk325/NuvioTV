@@ -39,7 +39,7 @@ private class QualityKey(val resolution: Int, val hdr: Int, val size: Long?)
 private fun qualityKey(stream: Stream): QualityKey {
     val text = listOfNotNull(stream.name, stream.title, stream.description, stream.behaviorHints?.filename)
         .joinToString(" ")
-    val facts = StreamRankingFacts.parse(text)
+    val facts = StreamRankingFacts.parse(text).let { stream.remuxDb?.applyTo(it) ?: it }
     val resolution = facts.resolution.takeIf { it > 0 } ?: stream.qualityValue.coerceAtLeast(0)
     val hdr = when {
         "DV" in facts.visual -> 2

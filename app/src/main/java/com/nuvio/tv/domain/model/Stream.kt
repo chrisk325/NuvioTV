@@ -46,7 +46,9 @@ data class Stream(
     /** True when [url] was produced by Nuvio's own debrid resolver, not returned by the add-on. */
     val debridResolved: Boolean = false,
     val builtInUsenetRank: Int? = null,
-    val addonGroupNameOverride: String? = null
+    val addonGroupNameOverride: String? = null,
+    /** An addon's Usenet release as RemuxDB probed its file, when RemuxDB knows it. */
+    val remuxDb: com.nuvio.tv.core.usenet.RemuxDbProbe? = null
 ) {
     val addonGroupName: String get() = addonGroupNameOverride ?: addonName
 
