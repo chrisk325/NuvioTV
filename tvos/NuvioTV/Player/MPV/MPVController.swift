@@ -226,8 +226,8 @@ final class MPVController {
         if !options.subtitlesEnabled { set(option: "sid", "no") }
         set(option: "sub-auto", "no")
         set(option: "sub-codepage", "auto")
-        // Text subtitles (SRT, WebVTT…) in the Apple TV's system font, San Francisco. libass only
-        // sees fonts it is given as files, so the system font's file is handed to it.
+        // Text subtitles (SRT, WebVTT…) in the Apple TV's system font, San Francisco (SF Pro),
+        // written out under a family name libass matches (see SystemSubtitleFont).
         if let font = SystemSubtitleFont.prepared {
             set(option: "sub-fonts-dir", font.directory)
             set(option: "sub-font", font.family)
@@ -668,27 +668,147 @@ enum DialogueEnhancer {
 
 /// The Apple TV's system font (San Francisco) as a font file libass can load: its file is copied
 /// once into Caches and its family name read from that file (the name libass matches).
+/// The Apple TV's own system font (San Francisco / SF Pro) for text subtitles (SRT, WebVTT…).
+///
+/// libass only uses fonts it is given as files, and matches them by the names inside the file. The
+/// system font's internal names are hidden ones (".SF UI…") that don't match what CoreText reports,
+/// so libass quietly fell back to its default font. Here the system font's tables are written to a
+/// font file of our own with a plain family name, "Nuvio System", that libass matches for certain.
+/// The font comes from the device itself at run time; nothing is bundled with the app.
 enum SystemSubtitleFont {
+    static let family = "Nuvio System"
+
     static let prepared: (directory: String, family: String)? = {
-        let systemFont = UIFont.systemFont(ofSize: 40) as CTFont
-        guard let source = CTFontCopyAttribute(systemFont, kCTFontURLAttribute) as? URL else { return nil }
         let fm = FileManager.default
         let directory = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("subtitle-fonts", isDirectory: true)
-        let target = directory.appendingPathComponent(source.lastPathComponent)
+            .appendingPathComponent("subtitle-fonts-v2", isDirectory: true)
+        // Rebuilt after a system update (the system font can change with it).
+        let version = ProcessInfo.processInfo.operatingSystemVersionString.filter { $0.isLetter || $0.isNumber }
+        let regular = directory.appendingPathComponent("NuvioSystem-Regular-\(version).ttf")
+        let bold = directory.appendingPathComponent("NuvioSystem-Bold-\(version).ttf")
+        if fm.fileExists(atPath: regular.path) { return (directory.path, family) }
+        try? fm.removeItem(at: directory)
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-            if !fm.fileExists(atPath: target.path) {
-                try fm.copyItem(at: source, to: target)
+            guard let regularData = renamed(UIFont.systemFont(ofSize: 40, weight: .regular) as CTFont, style: "Regular") else {
+                return nil
+            }
+            try regularData.write(to: regular)
+            // Bold for "sub-bold" and ASS bold styles. A variable font's tables are the same at every
+            // weight (its file holds the regular one by default), so then libass emboldens the regular.
+            let boldFont = UIFont.systemFont(ofSize: 40, weight: .bold) as CTFont
+            if !isVariable(boldFont), let boldData = renamed(boldFont, style: "Bold") {
+                try? boldData.write(to: bold)
             }
         } catch {
             return nil
         }
-        guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(target as CFURL) as? [CTFontDescriptor],
-              let family = descriptors.lazy.compactMap({
-                  CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String
-              }).first
-        else { return nil }
         return (directory.path, family)
     }()
+
+    /// The font's sfnt tables with a new 'name' table (family "Nuvio System", style [style]).
+    private static func renamed(_ font: CTFont, style: String) -> Data? {
+        // The array holds the tags themselves in its slots, not number objects.
+        guard let list = CTFontCopyAvailableTables(font, []) else { return nil }
+        var tables: [(tag: UInt32, data: Data)] = []
+        for index in 0..<CFArrayGetCount(list) {
+            let raw = CTFontTableTag(UInt(bitPattern: CFArrayGetValueAtIndex(list, index)))
+            let tag = UInt32(raw)
+            if tag == fourCC("name") || tag == fourCC("DSIG") { continue }
+            guard let table = CTFontCopyTable(font, raw, []) as Data? else { continue }
+            tables.append((tag, table))
+        }
+        guard tables.contains(where: { $0.tag == fourCC("head") }),
+              tables.contains(where: { $0.tag == fourCC("glyf") || $0.tag == fourCC("CFF ") }) else { return nil }
+        let postScript = "NuvioSystem-\(style)"
+        tables.append((fourCC("name"), nameTable([
+            1: family, 2: style, 4: "\(family) \(style)", 6: postScript, 16: family, 17: style,
+        ])))
+        tables.sort { $0.tag < $1.tag }
+        return sfnt(tables, trueType: tables.contains { $0.tag == fourCC("glyf") })
+    }
+
+    private static func isVariable(_ font: CTFont) -> Bool {
+        CTFontCopyTable(font, CTFontTableTag(fourCC("fvar")), []) != nil
+    }
+
+    private static func fourCC(_ text: String) -> UInt32 {
+        text.utf8.reduce(0) { ($0 << 8) | UInt32($1) }
+    }
+
+    /// A format-0 'name' table: each name for Windows (Unicode, en-US) and Mac (Roman, English).
+    private static func nameTable(_ names: [UInt16: String]) -> Data {
+        var records: [(platform: UInt16, encoding: UInt16, language: UInt16, id: UInt16, bytes: Data)] = []
+        for (id, text) in names.sorted(by: { $0.key < $1.key }) {
+            let ascii = Data(text.unicodeScalars.map { $0.isASCII ? UInt8($0.value) : UInt8(ascii: "?") })
+            records.append((1, 0, 0, id, ascii))
+            var utf16 = Data()
+            for unit in text.utf16 { utf16.append(UInt8(unit >> 8)); utf16.append(UInt8(unit & 0xff)) }
+            records.append((3, 1, 0x409, id, utf16))
+        }
+        records.sort { ($0.platform, $0.encoding, $0.language, $0.id) < ($1.platform, $1.encoding, $1.language, $1.id) }
+        var out = Data()
+        func u16(_ v: UInt16) { out.append(UInt8(v >> 8)); out.append(UInt8(v & 0xff)) }
+        u16(0)
+        u16(UInt16(records.count))
+        u16(UInt16(6 + 12 * records.count))
+        var strings = Data()
+        for record in records {
+            u16(record.platform); u16(record.encoding); u16(record.language); u16(record.id)
+            u16(UInt16(record.bytes.count)); u16(UInt16(strings.count))
+            strings.append(record.bytes)
+        }
+        out.append(strings)
+        return out
+    }
+
+    /// An sfnt file (table directory, 4-byte aligned tables, checksums, head.checkSumAdjustment).
+    private static func sfnt(_ tables: [(tag: UInt32, data: Data)], trueType: Bool) -> Data {
+        func checksum(_ data: Data) -> UInt32 {
+            var sum: UInt32 = 0
+            var padded = data
+            while padded.count % 4 != 0 { padded.append(0) }
+            padded.withUnsafeBytes { raw in
+                let bytes = raw.bindMemory(to: UInt8.self)
+                var i = 0
+                while i < bytes.count {
+                    let word = UInt32(bytes[i]) << 24 | UInt32(bytes[i + 1]) << 16 | UInt32(bytes[i + 2]) << 8 | UInt32(bytes[i + 3])
+                    sum = sum &+ word
+                    i += 4
+                }
+            }
+            return sum
+        }
+        var out = Data()
+        func u16(_ v: UInt16) { out.append(UInt8(v >> 8)); out.append(UInt8(v & 0xff)) }
+        func u32(_ v: UInt32) { u16(UInt16(v >> 16)); u16(UInt16(v & 0xffff)) }
+        let count = UInt16(tables.count)
+        var power: UInt16 = 1, log: UInt16 = 0
+        while power * 2 <= count { power *= 2; log += 1 }
+        u32(trueType ? 0x0001_0000 : 0x4F54_544F)
+        u16(count); u16(power * 16); u16(log); u16(count * 16 - power * 16)
+        var offset = UInt32(12 + 16 * tables.count)
+        var bodies = Data()
+        var headOffset: Int?
+        for table in tables {
+            var body = table.data
+            if table.tag == fourCC("head"), body.count >= 12 {
+                // checkSumAdjustment is computed over the whole file with it set to zero.
+                body.replaceSubrange(8..<12, with: [0, 0, 0, 0])
+                headOffset = Int(offset) + 8
+            }
+            u32(table.tag); u32(checksum(body)); u32(offset); u32(UInt32(body.count))
+            bodies.append(body)
+            while bodies.count % 4 != 0 { bodies.append(0) }
+            offset = UInt32(12 + 16 * tables.count + bodies.count)
+        }
+        out.append(bodies)
+        if let headOffset {
+            let adjustment = 0xB1B0_AFBA &- checksum(out)
+            out.replaceSubrange(headOffset..<(headOffset + 4),
+                                with: [UInt8(adjustment >> 24), UInt8((adjustment >> 16) & 0xff),
+                                       UInt8((adjustment >> 8) & 0xff), UInt8(adjustment & 0xff)])
+        }
+        return out
+    }
 }
