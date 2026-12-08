@@ -133,6 +133,15 @@ class StreamScreenViewModel @Inject constructor(
     private var streamBadgePresentationJob: Job? = null
     private var streamFilterExpandJob: Job? = null
     private var streamFilterFullList: List<Stream> = emptyList()
+    private val sortPreferences = StreamSortPreferences(context)
+    /** The remembered addon filter, applied once that addon has streams, until a filter is chosen. */
+    private var pendingRememberedFilter: String? =
+        if (sortPreferences.rememberForEveryTitle) sortPreferences.addonFilter else null
+
+    /** The streams shown for [filter], grouped by provider and in the chosen [sort]. */
+    private fun presentedStreams(all: List<Stream>, filter: String?, sort: StreamSortMode): List<Stream> =
+        groupStreamsByProvider(if (filter == null) all else all.filter { it.addonGroupName == filter })
+            .sortedForDisplay(sort)
     private var streamBadgePresentationRequestId = 0L
     private var badgedAddonNames: Set<String> = emptySet()
     private var playbackMetaVideos: List<Video>? = null
@@ -204,7 +213,9 @@ class StreamScreenViewModel @Inject constructor(
             episodeName = episodeName,
             runtime = runtime,
             genres = genres,
-            year = year
+            year = year,
+            sortMode = if (sortPreferences.rememberForEveryTitle) sortPreferences.sortMode else StreamSortMode.ADDON_ORDER,
+            rememberSort = sortPreferences.rememberForEveryTitle
         )
     )
     val uiState: StateFlow<StreamScreenUiState> = _uiState.asStateFlow()
@@ -275,11 +286,7 @@ class StreamScreenViewModel @Inject constructor(
                         }
                         val updatedAllStreams = updatedAddonStreams.flattenInSearchOrder()
                         val currentFilter = state.selectedAddonFilter
-                        val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
-                            updatedAllStreams
-                        } else {
-                            updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                        })
+                        val fullFiltered = presentedStreams(updatedAllStreams, currentFilter, state.sortMode)
                         streamFilterFullList = fullFiltered
                         val pageEnd = state.filteredStreams.size
                             .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -351,6 +358,8 @@ class StreamScreenViewModel @Inject constructor(
     fun onEvent(event: StreamScreenEvent) {
         when (event) {
             is StreamScreenEvent.OnAddonFilterSelected -> filterByAddon(event.addonName)
+            is StreamScreenEvent.OnSortModeSelected -> setSortMode(event.mode)
+            is StreamScreenEvent.OnRememberSortChanged -> setRememberSort(event.remember)
             is StreamScreenEvent.OnStreamSelected -> {
                 usenetSelectionStarted = true
                 cancelStreamsLoad()
@@ -724,12 +733,10 @@ class StreamScreenViewModel @Inject constructor(
                     resolvedAutoPlayTarget = true
                 }
 
-                val currentFilter = _uiState.value.selectedAddonFilter?.takeIf { it in availableAddons }
-                val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
-                    allStreams
-                } else {
-                    allStreams.filter { it.addonGroupName == currentFilter }
-                })
+                val currentFilter = (_uiState.value.selectedAddonFilter ?: pendingRememberedFilter)
+                    ?.takeIf { it in availableAddons }
+                if (currentFilter != null && currentFilter == pendingRememberedFilter) pendingRememberedFilter = null
+                val fullFiltered = presentedStreams(allStreams, currentFilter, _uiState.value.sortMode)
                 streamFilterFullList = fullFiltered
                 val currentPageSize = _uiState.value.filteredStreams.size
                 val isFirstLoad = currentPageSize == 0
@@ -842,11 +849,7 @@ class StreamScreenViewModel @Inject constructor(
                                     addonStreams.streams
                                 }
                                 val currentFilter = state.selectedAddonFilter
-                                val fullFiltered = groupStreamsByProvider(if (currentFilter == null) {
-                                    updatedAllStreams
-                                } else {
-                                    updatedAllStreams.filter { it.addonGroupName == currentFilter }
-                                })
+                                val fullFiltered = presentedStreams(updatedAllStreams, currentFilter, state.sortMode)
                                 streamFilterFullList = fullFiltered
                                 val pageEnd = state.filteredStreams.size
                                     .coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
@@ -1347,7 +1350,7 @@ class StreamScreenViewModel @Inject constructor(
                 unplayable::played, availableFirst, unplayable::sibling)
             if (groups == state.addonStreams) return@updateUiStateIfChanged state
             val allStreams = groups.flattenInSearchOrder()
-            val fullFiltered = state.selectedAddonFilter?.let { filter -> allStreams.filter { it.addonGroupName == filter } } ?: allStreams
+            val fullFiltered = presentedStreams(allStreams, state.selectedAddonFilter, state.sortMode)
             streamFilterFullList = fullFiltered
             val pageEnd = state.filteredStreams.size.coerceAtLeast(STREAM_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
                 .coerceAtMost(fullFiltered.size)
@@ -1358,15 +1361,12 @@ class StreamScreenViewModel @Inject constructor(
 
     private fun filterByAddon(addonName: String?) {
         streamFilterExpandJob?.cancel()
+        pendingRememberedFilter = null
         updateUiStateIfChanged { state ->
             if (state.selectedAddonFilter == addonName) {
                 return@updateUiStateIfChanged state
             }
-            val fullFiltered = groupStreamsByProvider(if (addonName == null) {
-                state.allStreams
-            } else {
-                state.allStreams.filter { it.addonGroupName == addonName }
-            })
+            val fullFiltered = presentedStreams(state.allStreams, addonName, state.sortMode)
             streamFilterFullList = fullFiltered
             val paginatedStreams = if (fullFiltered.size > STREAM_FILTER_PAGE_SIZE) {
                 fullFiltered.subList(0, STREAM_FILTER_PAGE_SIZE)
@@ -1378,6 +1378,35 @@ class StreamScreenViewModel @Inject constructor(
                 filteredStreams = paginatedStreams
             )
         }
+        saveSortPreferences()
+    }
+
+    private fun setSortMode(mode: StreamSortMode) {
+        streamFilterExpandJob?.cancel()
+        updateUiStateIfChanged { state ->
+            if (state.sortMode == mode) return@updateUiStateIfChanged state
+            val fullFiltered = presentedStreams(state.allStreams, state.selectedAddonFilter, mode)
+            streamFilterFullList = fullFiltered
+            state.copy(
+                sortMode = mode,
+                filteredStreams = if (fullFiltered.size > STREAM_FILTER_PAGE_SIZE) {
+                    fullFiltered.subList(0, STREAM_FILTER_PAGE_SIZE)
+                } else {
+                    fullFiltered
+                }
+            )
+        }
+        saveSortPreferences()
+    }
+
+    private fun setRememberSort(remember: Boolean) {
+        updateUiStateIfChanged { it.copy(rememberSort = remember) }
+        saveSortPreferences()
+    }
+
+    private fun saveSortPreferences() {
+        val state = _uiState.value
+        sortPreferences.save(state.rememberSort, state.sortMode, state.selectedAddonFilter)
     }
 
     fun expandFilteredStreamsIfNeeded() {

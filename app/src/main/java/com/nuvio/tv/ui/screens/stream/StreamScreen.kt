@@ -470,6 +470,10 @@ fun StreamScreen(
                     availableAddons = uiState.availableAddons,
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,
+                    sortMode = uiState.sortMode,
+                    rememberSort = uiState.rememberSort,
+                    onSortModeSelected = { viewModel.onEvent(StreamScreenEvent.OnSortModeSelected(it)) },
+                    onRememberSortChanged = { viewModel.onEvent(StreamScreenEvent.OnRememberSortChanged(it)) },
                     showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                     showAddonLogo = streamBadgeSettings.showAddonLogo,
                     badgePlacement = streamBadgeSettings.badgePlacement,
@@ -770,6 +774,10 @@ private fun RightStreamSection(
     availableAddons: List<String>,
     sourceChips: List<SourceChipItem>,
     selectedAddonFilter: String?,
+    sortMode: StreamSortMode,
+    rememberSort: Boolean,
+    onSortModeSelected: (StreamSortMode) -> Unit,
+    onRememberSortChanged: (Boolean) -> Unit,
     showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
@@ -797,6 +805,7 @@ private fun RightStreamSection(
     var firstResultFocusAssigned by remember { mutableStateOf(shouldRestoreFocusedStream) }
     val scope = rememberCoroutineScope()
     var focusJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var showSortDialog by remember { mutableStateOf(false) }
     val orderedAddonNames = remember(availableAddons, sourceChips) {
         buildList {
             addAll(availableAddons)
@@ -913,10 +922,24 @@ private fun RightStreamSection(
                     )
                     .padding(NuvioTheme.spacing.lg)
             ) {
+                // Sort, at the top of the list, with the resume point beside it when there is one.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = NuvioTheme.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                ) {
+                    StreamSortButton(
+                        sortMode = sortMode,
+                        onClick = {
+                            userMovedFromFirstResult = true
+                            showSortDialog = true
+                        }
+                    )
                 resumeText?.let { text ->
                     Box(
                         modifier = Modifier
-                            .padding(bottom = NuvioTheme.spacing.sm)
                             .height(36.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(NuvioTheme.colors.BackgroundCard)
@@ -930,6 +953,7 @@ private fun RightStreamSection(
                             color = NuvioTheme.colors.TextPrimary
                         )
                     }
+                }
                 }
 
                 // Addon filter chips
@@ -991,6 +1015,7 @@ private fun RightStreamSection(
                                 firstStreamFocusRequestId = firstStreamFocusRequestId,
                                 availableAddons = availableAddons,
                                 selectedAddonFilter = selectedAddonFilter,
+                                sortMode = sortMode,
                                 showFileSizeBadges = showFileSizeBadges,
                                 showAddonLogo = showAddonLogo,
                                 badgePlacement = badgePlacement,
@@ -1010,6 +1035,19 @@ private fun RightStreamSection(
                 }
             }
         }
+    }
+
+    if (showSortDialog) {
+        StreamSortDialog(
+            sortMode = sortMode,
+            rememberSort = rememberSort,
+            onSortModeSelected = {
+                onSortModeSelected(it)
+                showSortDialog = false
+            },
+            onRememberSortChanged = onRememberSortChanged,
+            onDismiss = { showSortDialog = false }
+        )
     }
 }
 
@@ -1114,6 +1152,7 @@ private fun StreamsList(
     firstStreamFocusRequestId: Int = 0,
     availableAddons: List<String> = emptyList(),
     selectedAddonFilter: String? = null,
+    sortMode: StreamSortMode = StreamSortMode.ADDON_ORDER,
     showFileSizeBadges: Boolean = true,
     showAddonLogo: Boolean = true,
     badgePlacement: StreamBadgePlacement = StreamBadgePlacement.BOTTOM,
@@ -1173,8 +1212,8 @@ private fun StreamsList(
         }
     }
 
-    // Reset scroll position to the top when the addon filter changes (#2538).
-    LaunchedEffect(selectedAddonFilter) {
+    // Reset scroll position to the top when the addon filter or the sort changes (#2538).
+    LaunchedEffect(selectedAddonFilter, sortMode) {
         streamListState.scrollToItem(0)
     }
 
