@@ -757,7 +757,14 @@ class NuvioCore(
                         emit(update.copy(groups = groups))
                     }
                 }
-                if (debrid.hasAnyProvider) emit(update.copy(groups = debrid.annotateCache(groups)))
+                if (debrid.hasAnyProvider) {
+                    groups = debrid.annotateCache(groups)
+                    emit(update.copy(groups = groups))
+                }
+                // Addon NZB streams RemuxDB has probed get its summary (within two seconds).
+                val probed = try { usenet.remuxDb.enrichAddonStreams(usenet.settings, groups, videoId, null, null) }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) { groups }
+                if (probed !== groups) emit(update.copy(groups = probed))
             })
 
     /**

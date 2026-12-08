@@ -693,6 +693,16 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
 
     func mpvDidReachEnd() {
         guard !finished else { return }
+        // A Usenet release that stops well before its end may be waiting on a PAR2 repair of what it lacks.
+        if let request, request.usenetSource != nil, duration > 0, position < duration - 30 {
+            awaitRepairThenReload(request) { [weak self] in self?.reachedEnd() }
+            return
+        }
+        reachedEnd()
+    }
+
+    private func reachedEnd() {
+        guard !finished else { return }
         finished = true
         saveProgress(force: true, completed: true)
         if settings?.autoPlayNextEpisode ?? true, nextVideo != nil {
@@ -702,7 +712,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
 
     func mpvDidFail(_ message: String) {
         if let request, request.usenetSource != nil {
-            usenetFailed(request, message: message)
+            awaitRepairThenReload(request) { [weak self] in self?.usenetFailed(request, message: message) }
             return
         }
         finishStarting()
@@ -712,6 +722,50 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
     /// Whether a Usenet release is being replaced after it failed (automatic fallback).
     @Published private(set) var isFallingBack = false
     @Published private(set) var fallbackMessage: String?
+
+    /// A Usenet release the engine is rebuilding from PAR2 stopped on what it lacks: playback waits for
+    /// the repair, showing its progress, then opens the release again where it was. [otherwise] runs
+    /// when no repair is under way.
+    private func awaitRepairThenReload(_ failed: PlaybackRequest, otherwise: @escaping () -> Void) {
+        guard let core, let source = failed.usenetSource, !isFallingBack else { otherwise(); return }
+        isFallingBack = true
+        Task { @MainActor in
+            let key = try? await core.usenet.engine.unfinishedRepair(url: failed.url)
+            guard let key, isActive else {
+                isFallingBack = false
+                otherwise()
+                return
+            }
+            let resumeAt = max(position, 0)
+            controller.pause()
+            fallbackMessage = "Missing articles found. Waiting to rebuild them from PAR2…"
+            core.usenet.engine.release(url: failed.url)
+            _ = await UsenetOpener.awaitRepair(key, core: core) { [weak self] text in self?.fallbackMessage = text }
+            guard isActive else { isFallingBack = false; fallbackMessage = nil; return }
+            fallbackMessage = "Preparing Usenet release…"
+            let target = StreamTarget(meta: failed.meta, video: failed.video)
+            do {
+                let opened = try await UsenetOpener.open(source, shown: failed.usenetShown, target: target, core: core) { [weak self] text in
+                    self?.fallbackMessage = text
+                }
+                guard isActive, var replacement = UsenetOpener.request(opened, shown: failed.usenetShown, target: target, core: core) else {
+                    core.usenet.engine.release(url: opened.playback.url)
+                    isFallingBack = false
+                    fallbackMessage = nil
+                    return
+                }
+                replacement.startPositionMs = Int64(resumeAt * 1000)
+                isFallingBack = false
+                fallbackMessage = nil
+                play(replacement)
+            } catch {
+                isFallingBack = false
+                fallbackMessage = nil
+                finishStarting()
+                errorMessage = UsenetOpener.message(error)
+            }
+        }
+    }
 
     /// A Usenet session failed while opening or playing: the engine says why (missing or damaged
     /// articles, provider login or quota). The release is remembered as unplayable, and with

@@ -58,7 +58,8 @@ class UsenetManager internal constructor(
     val unplayable = UnplayableReleases(deviceStore)
     val client = NewznabClient(http, states, stats, { settingsStore.read().searchAgent },
         { IndexerRoute.of(settingsStore.read()) }, { proxyTransport })
-    val search = BuiltInUsenetService(client, tmdb, unplayable, stats)
+    val remuxDb = RemuxDb(http, deviceStore)
+    val search = BuiltInUsenetService(client, tmdb, unplayable, stats, remuxDb) { settingsStore.read() }
     val engine = UsenetEngine(http, { settingsStore.read() }, stats, unplayable, profileIndex)
 
     // --- Settings ------------------------------------------------------------------------------
@@ -193,11 +194,13 @@ class UsenetManager internal constructor(
         while (true) {
             val allowance = minOf(BUDGET_MS - spent, if (!fallback) BUDGET_MS else if (attempt == 0) FIRST_MS else NEXT_MS)
             val started = currentTimeMillis()
+            val waitedBefore = engine.repairWaitedMs
             try {
                 return UsenetOpened(engine.open(current, season, episode, allowance), current, attempt)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
-                spent += currentTimeMillis() - started
+                // Time spent waiting for a PAR2 repair is not preparation time.
+                spent += (currentTimeMillis() - started - (engine.repairWaitedMs - waitedBefore)).coerceAtLeast(0)
                 val failure = e as? UsenetPreparationException
                 if (failure?.scope == UsenetPreparationException.Scope.ENGINE) throw e
                 if (failure?.scope == UsenetPreparationException.Scope.PROVIDER) failedProviders += current.servers.orEmpty().sorted()

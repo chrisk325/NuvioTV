@@ -14,6 +14,15 @@ internal const val USER_AGENT = "User-Agent"
 /** An HTTP header value: printable ASCII on one line. */
 internal fun isValidUserAgent(value: String) = value.length <= 256 && value.all { it in ' '..'~' }
 
+/** A RemuxDB server: blank for the default, else an http(s) URL with no query or fragment. */
+fun isValidRemuxDbUrl(value: String): Boolean {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return true
+    if (trimmed.length > 512 || trimmed.any { it.isWhitespace() } || '?' in trimmed || '#' in trimmed) return false
+    val match = Regex("""^(?i:https?)://([^/:@]+)(:\d{1,5})?(/.*)?$""").matchEntire(trimmed) ?: return false
+    return match.groupValues[1].isNotBlank()
+}
+
 /** Device-local engine tuning (Android's Usenet streaming settings); never holds credentials or NZB URLs. */
 @Serializable
 data class UsenetConfiguration(
@@ -35,6 +44,15 @@ data class UsenetConfiguration(
     val searchUserAgent: String = "",
     /** Blank: the app-wide User-Agent. Sent by NZB downloads unless an add-on supplies its own. */
     val downloadUserAgent: String = "",
+    /**
+     * Rebuild articles every provider lost from the release's PAR2 files, in the engine, once
+     * playback finds some missing. Each repair downloads at least the release's full size.
+     */
+    val par2Repair: Boolean = false,
+    /** Look Usenet results' files up on RemuxDB, for their real video, HDR, audio and languages. */
+    val remuxDb: Boolean = true,
+    /** The RemuxDB server; blank for [REMUXDB_DEFAULT_URL]. */
+    val remuxDbUrl: String = "",
     /**
      * Blank for none; otherwise an [IndexerProxy] URL for indexer searches and NZB downloads. It may
      * carry a login, so it is kept in the Keychain, not with the other settings.
@@ -69,6 +87,7 @@ data class UsenetConfiguration(
         require(fallbackMaxAttempts in 1..50)
         require(maxMissingArticles in 1..50)
         require(maxConsecutiveMissing in 1..10 && maxConsecutiveMissing <= maxMissingArticles)
+        require(isValidRemuxDbUrl(remuxDbUrl)) { "Invalid RemuxDB URL" }
     }
 
     fun sanitized(): UsenetConfiguration {
@@ -79,7 +98,8 @@ data class UsenetConfiguration(
             maxMissingArticles = missing, maxConsecutiveMissing = maxConsecutiveMissing.coerceIn(1, minOf(10, missing)),
             fallbackMaxAttempts = fallbackMaxAttempts.coerceIn(1, 50),
             searchUserAgent = searchUserAgent.takeIf(::isValidUserAgent).orEmpty(),
-            downloadUserAgent = downloadUserAgent.takeIf(::isValidUserAgent).orEmpty()
+            downloadUserAgent = downloadUserAgent.takeIf(::isValidUserAgent).orEmpty(),
+            remuxDbUrl = remuxDbUrl.trim().trimEnd('/').takeIf(::isValidRemuxDbUrl).orEmpty()
         )
     }
 

@@ -151,6 +151,14 @@ struct UsenetSettingsView: View {
                 toggle("Show available releases first", options, \.availableFirst) { $0.availableFirst = $1 }
                 toggle("Show results as each indexer answers", options, \.progressiveResults) { $0.progressiveResults = $1 }
                 toggle("List before add-on streams", options, \.listFirst) { $0.listFirst = $1 }
+                toggle("RemuxDB media info", options, \.remuxDb) { $0.remuxDb = $1 }
+                if options.remuxDb {
+                    NavigationLink {
+                        UsenetRemuxDbUrlView { revision += 1 }
+                    } label: {
+                        LabeledContent("RemuxDB URL", value: options.remuxDbUrl.isEmpty ? RemuxDbKt.REMUXDB_DEFAULT_URL : options.remuxDbUrl)
+                    }
+                }
             }
 
             Section {
@@ -168,6 +176,7 @@ struct UsenetSettingsView: View {
                     NumberRow(title: "In a row", unit: "", step: 1, range: 1...10,
                               value: int(options, \.maxConsecutiveMissing) { $0.maxConsecutiveMissing = $1 })
                 }
+                toggle("Rebuild from PAR2", options, \.par2Repair) { $0.par2Repair = $1 }
                 toggle("Cache NZBs (14 days)", options, \.cacheNzb) { $0.cacheNzb = $1 }
                 Button("Clear NZB cache (\(ByteCountFormatter.string(fromByteCount: UsenetEngineBridge.nzbCacheSize(), countStyle: .file)))") {
                     UsenetEngineBridge.clearNzbCache()
@@ -177,7 +186,7 @@ struct UsenetSettingsView: View {
             } header: {
                 Text("Playback")
             } footer: {
-                Text("Automatic fallback tries the next Usenet release in the list when one fails to open or play. Fill missing articles plays a release with a few missing articles as a short glitch instead of failing.")
+                Text("Automatic fallback tries the next Usenet release in the list when one fails to open or play. Fill missing articles plays a release with a few missing articles as a short glitch instead of failing. Rebuild from PAR2 rebuilds missing articles in the background from the release's PAR2 recovery files and keeps them, so it plays whole next time; playback waits for the repair. It uses download bandwidth and disk space while it runs.")
             }
 
             Section {
@@ -833,6 +842,53 @@ struct UsenetUserAgentView: View {
             dismiss()
         } catch {
             self.error = "Use printable characters only, at most 256."
+        }
+    }
+}
+
+/// The RemuxDB server results' media info is looked up on (blank: the public one).
+struct UsenetRemuxDbUrlView: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let onChange: () -> Void
+    @State private var value = ""
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            Section {
+                TextField("RemuxDB URL", text: $value)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                Button("Save") { save(value) }
+                Button("Reset to default") { save("") }
+            } header: {
+                Text("RemuxDB URL")
+            } footer: {
+                Text("RemuxDB tells releases' exact resolution, HDR, audio and languages, for built-in indexers and add-on Usenet streams. Lookups send the title's IMDb id to this server. Leave it as is for the public one.")
+            }
+            if let error { Section { Text(error).foregroundStyle(.red) } }
+        }
+        .frame(maxWidth: 1300)
+        .onAppear {
+            let url = app.core.usenet.settings.remuxDbUrl
+            value = url.isEmpty ? RemuxDbKt.REMUXDB_DEFAULT_URL : url
+        }
+    }
+
+    private func save(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard UsenetSettingsKt.isValidRemuxDbUrl(value: trimmed) else {
+            error = "Enter an http or https address."
+            return
+        }
+        let options = app.core.usenet.options()
+        options.remuxDbUrl = trimmed
+        do {
+            try app.core.usenet.saveOptions(options: options)
+            onChange()
+            dismiss()
+        } catch {
+            self.error = "Enter an http or https address."
         }
     }
 }

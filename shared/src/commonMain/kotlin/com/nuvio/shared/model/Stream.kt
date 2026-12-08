@@ -36,7 +36,9 @@ data class Stream(
     /** Built-in Usenet: the result's place in the search order, across its indexer groups. */
     val builtInUsenetRank: Int? = null,
     /** Built-in Usenet: one group name for every Usenet result (Settings › Usenet › Usenet addon name). */
-    val addonGroupNameOverride: String? = null
+    val addonGroupNameOverride: String? = null,
+    /** A Usenet release as RemuxDB probed its file, when RemuxDB knows it. */
+    val remuxDb: com.nuvio.shared.usenet.RemuxDbProbe? = null
 ) {
     /** The group the stream is listed under. */
     val addonGroupName: String get() = addonGroupNameOverride ?: addonName

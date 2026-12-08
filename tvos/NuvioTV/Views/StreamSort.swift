@@ -91,6 +91,10 @@ enum StreamSorter {
         if lower.range(of: #"(?<![a-z0-9])(dv|dovi|dolby[ ._-]?vision)(?![a-z0-9])"#, options: .regularExpression) != nil { hdr = 2 }
         else if lower.range(of: #"(?<![a-z0-9])(hdr(10\+?|10plus)?|hlg)(?![a-z0-9])"#, options: .regularExpression) != nil { hdr = 1 }
         else { hdr = 0 }
+        // What RemuxDB probed of a Usenet release's file beats what its name says.
+        if let probe = stream.remuxDb, probe.resolution > 0 {
+            return QualityKey(resolution: Int(probe.resolution), hdr: Int(probe.hdrRank), size: size(of: stream))
+        }
         return QualityKey(resolution: max(0, Int(stream.qualityRank)), hdr: hdr, size: size(of: stream))
     }
 

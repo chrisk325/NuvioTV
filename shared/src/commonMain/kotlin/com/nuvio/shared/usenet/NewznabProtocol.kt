@@ -57,12 +57,25 @@ data class UsenetRelease(
     /** Catalog ids the indexer reports for the release, for "Reject conflicting IDs". */
     val imdbId: Long? = null,
     val tmdbId: Long? = null,
-    val tvdbId: Long? = null
+    val tvdbId: Long? = null,
+    /** Its file as RemuxDB probed it, when RemuxDB knows the release: it overrides what the name says. */
+    val remuxDb: RemuxDbProbe? = null
 ) {
-    val resolution: Int = RESOLUTION.find(title)?.groupValues?.get(1)?.toInt()
+    val resolution: Int = remuxDb?.resolution?.takeIf { it > 0 } ?: RESOLUTION.find(title)?.groupValues?.get(1)?.toInt()
         ?: if (FOUR_K.containsMatchIn(title)) 2160 else 0
-    internal val facts: UsenetReleaseFacts by lazy { UsenetReleaseFacts.parse(title) }
-    internal val labels: UsenetReleaseLabels by lazy { UsenetReleaseLabels.parse(title) }
+    internal val facts: UsenetReleaseFacts by lazy { UsenetReleaseFacts.parse(title).let { remuxDb?.applyTo(it) ?: it } }
+    internal val labels: UsenetReleaseLabels by lazy {
+        UsenetReleaseLabels.parse(title).let { parsed ->
+            val probe = remuxDb ?: return@let parsed
+            parsed.copy(audio = probe.audioLabel ?: parsed.audio,
+                languages = probe.audioLanguages.map { it.uppercase() }.ifEmpty { parsed.languages })
+        }
+    }
+
+    /** This release with what RemuxDB probed of its file; its languages fill in what the indexer did not say. */
+    fun withRemuxDb(probe: RemuxDbProbe): UsenetRelease = copy(remuxDb = probe,
+        audioLanguages = audioLanguages.ifEmpty { probe.audioLanguages },
+        subtitleLanguages = subtitleLanguages.ifEmpty { probe.subtitleLanguages })
     internal val audioTags: Set<String> by lazy { NewznabLanguages.releaseTags(this, subtitles = false) }
     internal val subtitleTags: Set<String> by lazy { NewznabLanguages.releaseTags(this, subtitles = true) }
     internal val filterTags: Map<UsenetCriterion, Set<String>> by lazy { UsenetReleaseLabels.filterTags(this) }

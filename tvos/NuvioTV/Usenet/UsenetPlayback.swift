@@ -20,6 +20,19 @@ enum UsenetOpener {
         onAttempt: @escaping @MainActor (String) -> Void
     ) async throws -> UsenetOpened {
         let (season, episode) = numbers(target)
+        // An open waiting for its release's PAR2 repair shows how far the repair has got.
+        let engine = core.usenet.engine
+        let repairMessages = Task { @MainActor in
+            var last: String?
+            while !Task.isCancelled {
+                if let progress = engine.repairProgress, progress.message != last {
+                    last = progress.message
+                    onAttempt(progress.message)
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+        defer { repairMessages.cancel() }
         return try await core.usenet.openWithFallback(
             selected: stream,
             shown: shown,
@@ -50,6 +63,22 @@ enum UsenetOpener {
     static func message(_ error: Error) -> String {
         let text = (error as NSError).localizedDescription
         return UsenetFailureText.redacted(text)
+    }
+}
+
+extension UsenetOpener {
+    /// Waits for the PAR2 repair [key], showing its progress through [onProgress]; true when it rebuilt
+    /// what was missing.
+    static func awaitRepair(_ key: String, core: NuvioCore, onProgress: @escaping @MainActor (String) -> Void) async -> Bool {
+        let engine = core.usenet.engine
+        let messages = Task { @MainActor in
+            while !Task.isCancelled {
+                if let progress = engine.repairProgress { onProgress(progress.message) }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+        defer { messages.cancel() }
+        return (try? await engine.awaitRepair(key: key).boolValue) ?? false
     }
 }
 

@@ -50,7 +50,9 @@ class BuiltInUsenetService internal constructor(
     private val client: NewznabClient,
     private val tmdb: TmdbService,
     private val unplayable: UnplayableReleases,
-    private val stats: UsenetSourceStats
+    private val stats: UsenetSourceStats,
+    private val remux: RemuxDb,
+    private val deviceSettings: () -> UsenetConfiguration
 ) {
     private class SeriesLookup(val id: String?, val details: kotlinx.serialization.json.JsonObject?)
 
@@ -58,6 +60,7 @@ class BuiltInUsenetService internal constructor(
         class Answer(val indexer: UsenetIndexer, val result: Result<List<UsenetRelease>>) : Event()
         object WaitOver : Event()
         object SeasonCounted : Event()
+        object RemuxKnown : Event()
         object Done : Event()
     }
 
@@ -108,9 +111,32 @@ class BuiltInUsenetService internal constructor(
         }
         var seriesFacts: UsenetSearchRequest? = null
         val releases = mutableListOf<UsenetRelease>()
+        val events = Channel<Event>(Channel.UNLIMITED)
+        // What RemuxDB probed of this title's releases, asked for alongside the indexers. The list
+        // never waits for it; it is arranged again when it comes, its releases told by their files.
+        var remuxVersions: List<RemuxDbVersion>? = null
+        val remuxSettings = deviceSettings()
+        val remuxLookup = if (!remuxSettings.remuxDb) null else request.imdbId?.let { imdb ->
+            launch {
+                remuxVersions = try {
+                    remux.versions(remuxSettings.remuxDbUrl, imdb, resolvedSeason.takeIf { series }, resolvedEpisode.takeIf { series })
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                events.send(Event.RemuxKnown)
+            }
+        }
+        val remuxMatched = HashMap<String, UsenetRelease>()
+        fun remuxKnown() = remuxVersions?.isNotEmpty() == true
+        // The releases, each with its file's probe when RemuxDB has one.
+        fun current(): List<UsenetRelease> {
+            val versions = remuxVersions?.takeIf { it.isNotEmpty() } ?: return releases
+            return releases.map { release ->
+                remuxMatched.getOrPut(release.indexerId + "|" + release.nzbUrl) {
+                    RemuxDb.match(versions, release.nzbUrl)?.let { release.withRemuxDb(it.probe) } ?: release
+                }
+            }
+        }
         val servers = config.servers()
         var seasonEpisodes: Map<Int, Int>? = null
-        val events = Channel<Event>(Channel.UNLIMITED)
         var seasonLookup: Job? = null
         fun startSeasonLookup() {
             if (seasonLookup != null || seriesLookup == null) return
@@ -139,7 +165,7 @@ class BuiltInUsenetService internal constructor(
         }
         fun arranged(outcomes: Map<String, Outcome>): List<UsenetRelease> {
             val ranks = outcomes.mapValues { (_, o) -> outcomeRank(o.failed || o.sibling?.blank == true, o.played, config.availableFirst) }
-            val matches = ofSeries(releases)
+            val matches = ofSeries(current())
             // Search mode Both finds a release by ID and by title: one copy per indexer.
             val listed = if (config.hideDuplicates || config.indexers.none { it.searchMode == UsenetSearchMode.BOTH }) matches
                 else matches.groupBy { it.indexerId }.flatMap { (id, copies) ->
@@ -192,6 +218,7 @@ class BuiltInUsenetService internal constructor(
                 when (val event = events.receive()) {
                     is Event.WaitOver -> if (waiting) { waiting = false; show() }
                     is Event.SeasonCounted -> if (!waiting && seasonEpisodes != null) show()
+                    is Event.RemuxKnown -> if (!waiting && remuxKnown() && releases.isNotEmpty()) show()
                     is Event.Done -> finished = true
                     is Event.Answer -> {
                         val failure = event.result.exceptionOrNull()
@@ -216,11 +243,16 @@ class BuiltInUsenetService internal constructor(
                 if (lookup.isActive) { lookup.join(); if (seasonEpisodes != null) show() }
             }
             seriesFacts?.let { if (ofSeries(releases).size != releases.size) show() }
+            // And RemuxDB's probes, within their two seconds.
+            remuxLookup?.let { lookup ->
+                if (lookup.isActive) { lookup.join(); if (remuxKnown() && releases.isNotEmpty()) show() }
+            }
             if (tierIndex == tiers.lastIndex || arranged(outcomes()).isNotEmpty()) break
         }
         metadata.cancel()
         titleMetadata.cancel()
         seriesLookup?.cancel()
+        remuxLookup?.cancel()
         events.close()
     }
 
@@ -412,7 +444,7 @@ class BuiltInUsenetService internal constructor(
             url = null, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
             behaviorHints = hints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 }),
             addonName = formatUsenetAddonName(config.addonNameFormat, indexerName, indexerMetadata), addonLogo = null,
-            nzbUrl = nzbUrl, servers = config.servers(), publishedAt = publishedAt.takeIf { it > 0 },
+            remuxDb = remuxDb, nzbUrl = nzbUrl, servers = config.servers(), publishedAt = publishedAt.takeIf { it > 0 },
             usenetSeason = searched?.first, usenetEpisode = searched?.second,
             badges = listOfNotNull(
                 UNAVAILABLE_LABEL.takeIf { failed },

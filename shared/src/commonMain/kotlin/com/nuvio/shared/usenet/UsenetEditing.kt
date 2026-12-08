@@ -48,6 +48,10 @@ class UsenetOptions internal constructor(s: UsenetSourceConfiguration, c: Usenet
     var fallbackMaxAttempts = c.fallbackMaxAttempts
     var searchUserAgent = c.searchUserAgent
     var downloadUserAgent = c.downloadUserAgent
+    var par2Repair = c.par2Repair
+    var remuxDb = c.remuxDb
+    /** Blank: the public RemuxDB server. */
+    var remuxDbUrl = c.remuxDbUrl
 
     internal fun source(base: UsenetSourceConfiguration) = base.copy(enabled = enabled,
         sort = runCatching { UsenetSort.valueOf(sort) }.getOrDefault(UsenetSort.QUALITY), minResolution = minResolution,
@@ -61,7 +65,8 @@ class UsenetOptions internal constructor(s: UsenetSourceConfiguration, c: Usenet
     internal fun engine() = UsenetConfiguration(profile, readAhead, maxConnections, prewarmOnLaunch, fastMkvStartup,
         fastNzbFetch, prefetchResults, cacheNzb, allowPrivateNetwork, holeFilling, maxMissingArticles,
         maxConsecutiveMissing.coerceAtMost(maxMissingArticles), fallbackEnabled, fallbackMaxAttempts,
-        searchUserAgent, downloadUserAgent)
+        searchUserAgent, downloadUserAgent, par2Repair, remuxDb,
+        remuxDbUrl.trim().trimEnd('/').let { if (it == REMUXDB_DEFAULT_URL) "" else it })
 }
 
 class UsenetProviderDraft internal constructor(p: UsenetProvider, val isNew: Boolean) {
