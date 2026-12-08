@@ -234,5 +234,35 @@ class MetaMapperTest {
         assertEquals("https://cdn.example/thumb.jpg", result.trailers[0].thumbnail)
     }
 
+    @Test
+    fun `youtube links in url fields are treated as youtube trailers`() {
+        val result = parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "trailers": [
+                  { "url": "https://www.youtube.com/watch?v=aaaaaaaaaaa&t=10", "title": "Official" }
+                ],
+                "trailerStreams": [
+                  { "url": "https://youtu.be/aaaaaaaaaaa", "title": "Duplicate" },
+                  { "url": "https://youtube.com/shorts/bbbbbbbbbbb", "title": "Short" },
+                  { "url": "https://www.youtube.com/channel/somechannel", "title": "Not a video" },
+                  { "url": "https://cdn.example/trailer.mp4", "title": "Direct" }
+                ]
+              }
+            }
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), result.trailerYtIds)
+        assertEquals(listOf("https://cdn.example/trailer.mp4"), result.trailerUrls)
+        assertEquals("Official", result.trailers.first { it.ytId == "aaaaaaaaaaa" }.name)
+        assertEquals(null, result.trailers.first { it.ytId == "aaaaaaaaaaa" }.url)
+        assertEquals("Short", result.trailers.first { it.ytId == "bbbbbbbbbbb" }.name)
+    }
+
     private fun parse(json: String) = requireNotNull(adapter.fromJson(json)?.meta).toDomain()
 }
