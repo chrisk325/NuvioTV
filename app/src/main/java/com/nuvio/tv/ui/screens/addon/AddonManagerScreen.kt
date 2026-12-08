@@ -622,6 +622,7 @@ fun AddonManagerScreen(
                         BuiltInUsenetCard(
                             modifier = Modifier.bringIntoViewRequester(bringIntoViewRequester),
                             enabled = uiState.builtInUsenet?.enabled == true,
+                            customName = uiState.builtInUsenet?.customName.orEmpty(),
                             canMoveUp = row > 0,
                             canMoveDown = row < rowCount - 1,
                             onMoveUp = {
@@ -1746,6 +1747,7 @@ private fun addonIndex(row: Int, usenetIndex: Int?) = if (usenetIndex != null &&
 private fun BuiltInUsenetCard(
     modifier: Modifier = Modifier,
     enabled: Boolean,
+    customName: String,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -1755,7 +1757,7 @@ private fun BuiltInUsenetCard(
     showReorder: Boolean,
     toggleFocusRequester: FocusRequester?
 ) {
-    val title = stringResource(R.string.usenet_builtin_addon_title)
+    val title = customName.ifBlank { stringResource(R.string.usenet_builtin_addon_title) }
     val internalToggleFocusRequester = remember { FocusRequester() }
     val effectiveToggleFocusRequester = toggleFocusRequester ?: internalToggleFocusRequester
     Card(
