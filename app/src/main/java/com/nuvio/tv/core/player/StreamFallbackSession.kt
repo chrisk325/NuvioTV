@@ -4,7 +4,6 @@ import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.core.usenet.UsenetPreparationException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 /** A finite Usenet-only snapshot of the displayed order. Never wraps or retries a failed source. */
@@ -109,7 +108,8 @@ internal class StreamFallbackSession(
         val label = "attempt=$attempts source=\"${stream.name}\" release=\"${stream.title?.lineSequence()?.firstOrNull()}\""
         logPreparation("start $label allowanceMs=$allowance spentMs=$preparationSpentMs")
         try {
-            val prepared = withTimeoutOrNull(allowance) { Prepared(resolve()) }
+            // A release waiting for its PAR2 repair is not out of time while the repair runs.
+            val prepared = com.nuvio.tv.core.usenet.withUsenetPreparationTimeout(allowance) { Prepared(resolve()) }
                 ?: throw UsenetPreparationException(messages.timedOut)
             logPreparation("ready $label ms=${elapsed()}")
             return prepared.value

@@ -14,6 +14,8 @@ import com.nuvio.tv.R
 import com.nuvio.tv.core.usenet.IndexerProxy
 import com.nuvio.tv.core.usenet.UsenetConfiguration
 import com.nuvio.tv.core.usenet.UsenetIndexer
+import com.nuvio.tv.core.usenet.RemuxDb
+import com.nuvio.tv.core.usenet.isValidRemuxDbUrl
 import com.nuvio.tv.core.usenet.isValidUserAgent
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -73,6 +75,20 @@ internal fun UsenetSettingsCard(
             subtitle = stringResource(R.string.usenet_hole_filling_description),
             checked = configuration.holeFilling,
             onToggle = { update(configuration.copy(holeFilling = !configuration.holeFilling)) })
+        SettingsToggleRow(title = stringResource(R.string.usenet_par2_repair),
+            subtitle = stringResource(R.string.usenet_par2_repair_description),
+            checked = configuration.par2Repair,
+            onToggle = { update(configuration.copy(par2Repair = !configuration.par2Repair)) })
+        SettingsToggleRow(title = stringResource(R.string.usenet_remuxdb),
+            subtitle = stringResource(R.string.usenet_remuxdb_description),
+            checked = configuration.remuxDb,
+            onToggle = { update(configuration.copy(remuxDb = !configuration.remuxDb)) })
+        if (configuration.remuxDb) {
+            SettingsActionRow(title = stringResource(R.string.usenet_remuxdb_url),
+                subtitle = stringResource(R.string.usenet_remuxdb_url_description),
+                value = configuration.remuxDbUrl.ifBlank { RemuxDb.DEFAULT_URL },
+                onClick = { picker = "remuxDbUrl" })
+        }
         if (configuration.holeFilling) {
             SettingsActionRow(title = stringResource(R.string.usenet_max_missing_articles),
                 subtitle = stringResource(R.string.usenet_max_missing_articles_description),
@@ -144,6 +160,9 @@ internal fun UsenetSettingsCard(
             description = stringResource(R.string.usenet_download_user_agent_description),
             agent = configuration.downloadAgent,
             update = { update(configuration.copy(downloadUserAgent = it)) }, onDismiss = { picker = null })
+        "remuxDbUrl" -> RemuxDbUrlEditor(
+            url = configuration.remuxDbUrl.ifBlank { RemuxDb.DEFAULT_URL },
+            update = { update(configuration.copy(remuxDbUrl = it)) }, onDismiss = { picker = null })
         "indexerProxy" -> IndexerProxyEditor(
             current = configuration.proxy,
             testIndexer = proxyTestIndexer,
@@ -216,6 +235,28 @@ private fun IndexerProxyEditor(
             SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
                 val proxy = entered()
                 if (proxy == null) invalid = true else { save(proxy.url()); onDismiss() }
+            })
+        }
+    }
+}
+
+@Composable
+private fun RemuxDbUrlEditor(url: String, update: (String) -> Unit, onDismiss: () -> Unit) {
+    var value by remember { mutableStateOf(url) }
+    var error by remember { mutableStateOf(false) }
+    // Blank, or the default unchanged, keeps the default.
+    fun save(url: String) {
+        val trimmed = url.trim().trimEnd('/')
+        update(if (trimmed == RemuxDb.DEFAULT_URL) "" else trimmed); onDismiss()
+    }
+    NuvioDialog(title = stringResource(R.string.usenet_remuxdb_url), subtitle = stringResource(R.string.usenet_remuxdb_url_description), onDismiss = onDismiss) {
+        SourceField(stringResource(R.string.usenet_remuxdb_url), value, { value = it; error = false })
+        if (error) Text(stringResource(R.string.usenet_remuxdb_url_invalid), color = NuvioTheme.colors.TextSecondary)
+        SettingsDialogActionRow {
+            SettingsDialogActionButton(text = stringResource(R.string.usenet_user_agent_reset), onClick = { save("") })
+            SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
+            SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
+                if (isValidRemuxDbUrl(value.trim().trimEnd('/'))) save(value) else error = true
             })
         }
     }

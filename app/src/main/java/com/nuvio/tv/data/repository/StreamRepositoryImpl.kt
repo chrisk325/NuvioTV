@@ -13,6 +13,7 @@ import com.nuvio.tv.core.plugin.resolvePluginSeasonEpisode
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
+import com.nuvio.tv.core.usenet.RemuxDb
 import com.nuvio.tv.core.usenet.UnplayableReleases
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
 import com.nuvio.tv.core.usenet.UsenetSourceSettings
@@ -160,7 +161,8 @@ class StreamRepositoryImpl @Inject constructor(
             }.map { result ->
                 // Cached results predate releases tried since: label and arrange them on every delivery.
                 if (result !is NetworkResult.Success) result
-                else NetworkResult.Success(BuiltInUsenetService.arrangeOutcomes(result.data, unplayable::contains, unplayable::played,
+                else NetworkResult.Success(BuiltInUsenetService.arrangeOutcomes(
+                    RemuxDb.enrichAddonStreams(context, result.data, videoId, season, episode), unplayable::contains, unplayable::played,
                     sourceConfiguration.usenetSources.availableFirst, unplayable::sibling))
             }
         )

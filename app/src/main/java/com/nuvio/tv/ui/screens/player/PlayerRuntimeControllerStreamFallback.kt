@@ -11,7 +11,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 
 internal fun PlayerRuntimeController.beginStreamFallbackSession(stream: Stream, streams: List<Stream>) {
@@ -41,7 +40,20 @@ internal fun PlayerRuntimeController.cancelStreamFallback(showError: Boolean = f
 
 internal suspend fun PlayerRuntimeController.resolveFallbackCandidate(stream: Stream, season: Int?, episode: Int?): Stream {
     require(stream.isUsenet()) { "Fallback only supports Usenet sources" }
-    return UsenetSidecar.get(context).resolve(stream, season, episode, profileId)
+    val sidecar = UsenetSidecar.get(context)
+    // An open waiting for its release's PAR2 repair shows how far the repair has got.
+    val repairMessages = scope.launch {
+        sidecar.repairProgress.collect { progress ->
+            if (progress != null) {
+                setLoadingStatus("usenet_repair", progress.message(context), progress = progress.fraction, showOverlay = true)
+            }
+        }
+    }
+    return try {
+        sidecar.resolve(stream, season, episode, profileId)
+    } finally {
+        repairMessages.cancel()
+    }
 }
 
 internal suspend fun PlayerRuntimeController.resolveSelectedStreamWithFallback(
@@ -50,7 +62,7 @@ internal suspend fun PlayerRuntimeController.resolveSelectedStreamWithFallback(
     require(stream.isUsenet()) { "Fallback only supports Usenet sources" }
     val resolved = try {
         streamFallbackSession?.prepareCandidate(stream) { resolveFallbackCandidate(stream, season, episode) }
-            ?: withTimeoutOrNull(120_000L) { resolveFallbackCandidate(stream, season, episode) }
+            ?: com.nuvio.tv.core.usenet.withUsenetPreparationTimeout(120_000L) { resolveFallbackCandidate(stream, season, episode) }
             ?: error(context.getString(R.string.usenet_preparation_timed_out))
     } catch (cancelled: CancellationException) {
         throw cancelled

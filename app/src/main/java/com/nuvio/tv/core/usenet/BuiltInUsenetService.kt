@@ -480,6 +480,30 @@ class BuiltInUsenetService @Inject constructor(
                 withTimeoutOrNull(ID_CHECK_WAIT_MS) { metadata.await() }?.let { seriesFacts.set(it) }
             }
             val releases = mutableListOf<UsenetRelease>()
+            // What RemuxDB probed of this title's releases, asked for alongside the indexers. The list
+            // never waits for it; it is arranged again when it comes, its releases told by their files.
+            val remuxVersions = java.util.concurrent.atomic.AtomicReference<List<RemuxDbVersion>?>(null)
+            val remuxSettings = context?.let { UsenetSettings.read(it) }
+            val remuxLookup = if (context == null || remuxSettings?.remuxDb != true) null
+                else request.imdbId?.let { imdb ->
+                    val (remuxSeason, remuxEpisode) = if (series) resolvedSeason to resolvedEpisode else null to null
+                    launch {
+                        remuxVersions.set(try { RemuxDb.versions(context, remuxSettings.remuxDbUrl, imdb, remuxSeason, remuxEpisode) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { emptyList() })
+                    }
+                }
+            val remuxMatched = HashMap<String, UsenetRelease>()
+            fun remuxKnown() = remuxVersions.get()?.isNotEmpty() == true
+            // The releases, each with its file's probe when RemuxDB has one.
+            fun current(): List<UsenetRelease> {
+                val versions = remuxVersions.get()?.takeIf { it.isNotEmpty() } ?: return releases
+                return releases.map { release ->
+                    remuxMatched.getOrPut(release.indexerId + "|" + release.nzbUrl) {
+                        RemuxDb.match(versions, release.nzbUrl)?.let { release.withRemuxDb(it.probe) } ?: release
+                    }
+                }
+            }
             val servers = config.providers.filter { it.enabled }.map { it.serverUrl() }
             // Each season's episode count lets season packs, of one season or several, be filtered and
             // sorted by their size per episode. The show's seasons are read once the first pack shows up,
@@ -516,7 +540,7 @@ class BuiltInUsenetService @Inject constructor(
                     outcomeRank(it.failed || it.sibling?.blank == true, it.played, config.availableFirst)
                 }
                 // Across indexers: one indexer's release named with a newer series' year tells another's bare names apart.
-                val matches = ofSeries(releases)
+                val matches = ofSeries(current())
                 val listed = if (config.hideDuplicates || config.indexers.none { it.searchMode == UsenetSearchMode.BOTH }) matches
                     else matches.groupBy { it.indexerId }.flatMap { (id, copies) ->
                         if (config.indexers.any { it.id == id && it.searchMode == UsenetSearchMode.BOTH })
@@ -576,6 +600,7 @@ class BuiltInUsenetService @Inject constructor(
                 var waiting = wait != null
                 var lookupShown = false
                 var factsShown = false
+                var remuxShown = false
                 // Whether the series' metadata, now known, takes releases off the list.
                 fun factsChangeList() = ofSeries(releases).size != releases.size
                 while (true) {
@@ -586,6 +611,8 @@ class BuiltInUsenetService @Inject constructor(
                         if (!lookupShown && seasonLookup?.isActive == true) seasonLookup.onJoin { SEASON_COUNTED }
                         // And once the series' metadata came, if it takes releases off the shown list.
                         if (!factsShown && factsLookup?.isActive == true) factsLookup.onJoin { SERIES_KNOWN }
+                        // And once RemuxDB answered, if it knows any release's file.
+                        if (!remuxShown && remuxLookup?.isActive == true) remuxLookup.onJoin { REMUX_KNOWN }
                     }
                     if (event === WAIT_OVER) {
                         log("wait over")
@@ -596,6 +623,11 @@ class BuiltInUsenetService @Inject constructor(
                     if (event === SEASON_COUNTED) {
                         lookupShown = true
                         if (!waiting && seasonEpisodes.get() != null) show()
+                        continue
+                    }
+                    if (event === REMUX_KNOWN) {
+                        remuxShown = true
+                        if (!waiting && remuxKnown() && releases.isNotEmpty()) show()
                         continue
                     }
                     if (event === SERIES_KNOWN) {
@@ -634,6 +666,11 @@ class BuiltInUsenetService @Inject constructor(
                     factsLookup.join()
                     if (factsChangeList()) show()
                 }
+                // And RemuxDB's probes, within their two seconds.
+                if (!remuxShown && remuxLookup?.isActive == true) {
+                    remuxLookup.join()
+                    if (remuxKnown() && releases.isNotEmpty()) show()
+                }
                 // A lower priority is searched only when this one listed nothing; after the last, nothing is.
                 if (tier === tiers.last() || arranged(outcomes()).isNotEmpty()) break
             }
@@ -642,6 +679,7 @@ class BuiltInUsenetService @Inject constructor(
             seriesLookup?.cancel()
             factsLookup?.cancel()
             seasonLookup?.cancel()
+            remuxLookup?.cancel()
         }
     }
 
@@ -993,6 +1031,7 @@ class BuiltInUsenetService @Inject constructor(
         private val WAIT_OVER = Any()
         private val SEASON_COUNTED = Any()
         private val SERIES_KNOWN = Any()
+        private val REMUX_KNOWN = Any()
         /** How long a search may use for a season's episode count; the list never waits for it. */
         private const val SEASON_LOOKUP_TIMEOUT_MS = 3_000L
         /** How long a search of an anime catalog's id waits for its meta when the details page no longer holds it. */

@@ -173,7 +173,12 @@ private fun PlayerRuntimeController.onMpvEndFile(data: MPVNode) {
         "MPV_END_FILE: reason=${event.reason.ifBlank { "n/a" }} " +
             "file_error=${event.fileError ?: "n/a"} entry=${event.playlistEntryId ?: -1}"
     )
-    if (!event.isPlaybackError) return
+    if (!event.isPlaybackError) {
+        // mpv can end a Usenet file early when a read fails mid-way: when that is articles being
+        // rebuilt from PAR2, playback waits for them instead of ending.
+        if (event.reason.equals("eof", ignoreCase = true) && endedBeforeItsEnd()) checkUsenetRepairBeforeFailing {}
+        return
+    }
     if (isStaleMpvEndFile(mpvActivePlaylistEntryId, event.playlistEntryId)) return
 
     mpvLastFileError = event.fileError
@@ -181,6 +186,12 @@ private fun PlayerRuntimeController.onMpvEndFile(data: MPVNode) {
         source = "end_file",
         mpvErrorCode = mpvErrorCodeForFileError(event.fileError)
     )
+}
+
+private fun PlayerRuntimeController.endedBeforeItsEnd(): Boolean {
+    val duration = currentPlaybackDurationMs()
+    val position = currentPlaybackPositionMs() ?: return false
+    return duration > 0L && position in 1 until duration - 30_000L
 }
 
 private fun PlayerRuntimeController.onMpvCoreShutdown() {
@@ -210,13 +221,18 @@ internal fun PlayerRuntimeController.handleMpvPlaybackError(
     source: String,
     mpvErrorCode: Int = MPV_ERROR_GENERIC,
     detailedErrorOverride: String? = null,
-    allowEngineFailover: Boolean = true
+    allowEngineFailover: Boolean = true,
+    usenetRepairChecked: Boolean = false
 ) {
     if (!isUsingMpvEngine()) return
     if (isReleasingPlayer) return
     if (startupEngineFailoverTriggered) return
     if (mpvErrorRecoveryArmed) return
     if (_uiState.value.error != null) return
+    // Articles the engine is rebuilding from PAR2: wait for them, then play on.
+    if (!usenetRepairChecked && checkUsenetRepairBeforeFailing {
+            handleMpvPlaybackError(source, mpvErrorCode, detailedErrorOverride, allowEngineFailover, usenetRepairChecked = true)
+        }) return
     if (!mpvErrorHandlingInProgress.compareAndSet(false, true)) return
     mpvErrorRecoveryArmed = true
     mpvStableProgressResetJob?.cancel()

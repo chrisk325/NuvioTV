@@ -24,6 +24,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -56,7 +59,7 @@ class UsenetSidecar private constructor(private val context: Context) {
     private val liveStatsHttp = http.newBuilder().callTimeout(800, TimeUnit.MILLISECONDS).build()
     private var process: Process? = null
     private var processProfile: String? = null
-    private var endpoint: String? = null
+    @Volatile private var endpoint: String? = null
     @Volatile private var token: String? = null
     /** What the running engine named in its readiness record beyond protocol 1. */
     private var engineFeatures: Set<String> = emptySet()
@@ -64,6 +67,11 @@ class UsenetSidecar private constructor(private val context: Context) {
     @Volatile private var playbackUrl: String? = null
     @Volatile private var liveSession: Pair<String, List<String>>? = null
     private var idleStop: Job? = null
+    /** The PAR2 repair key of each session the engine named one for, by playback URL. */
+    private val sessionRepairs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val _repairProgress = MutableStateFlow<UsenetRepairProgress?>(null)
+    /** The PAR2 repair playback is waiting for, while it waits; null otherwise. */
+    val repairProgress: StateFlow<UsenetRepairProgress?> = _repairProgress.asStateFlow()
     private val retiredSessions = mutableSetOf<String>() // guarded by mutex
     /** A live session's servers, in the order its open sent them, and what it plays. */
     private class SessionStats(val servers: List<String>, val kind: ContentKind)
@@ -202,16 +210,30 @@ class UsenetSidecar private constructor(private val context: Context) {
                 start()
                 if (!appForeground) { stopLocked(); return@withLock }
                 if (!UsenetSettings.read(context).prewarmOnLaunch) {
-                    idleStop = cleanup.launch {
-                        delay(120_000)
-                        mutex.withLock { if (sessionId == null) stopLocked() }
-                    }
+                    idleStop = cleanup.launch { stopWhenIdle(120_000) }
                 }
             } catch (_: Exception) { stopLocked() }
         }
     }
 
+    /**
+     * Opens [stream] for playback. A release whose missing articles the engine is rebuilding from
+     * PAR2 is waited for, while [repairProgress] reports the repair, and opened again once it is done.
+     */
     suspend fun resolve(stream: Stream, season: Int?, episode: Int?, profileId: Int? = null): Stream {
+        repeat(MAX_REPAIR_WAITS) {
+            try {
+                return resolveOnce(stream, season, episode, profileId)
+            } catch (e: UsenetPreparationException) {
+                val key = e.repair?.takeIf { e.failure == REPAIRING } ?: throw e
+                Log.i("UsenetPrepare", "waiting for the PAR2 repair of release=\"${stream.title?.lineSequence()?.firstOrNull()}\"")
+                awaitRepair(key)
+            }
+        }
+        return resolveOnce(stream, season, episode, profileId)
+    }
+
+    private suspend fun resolveOnce(stream: Stream, season: Int?, episode: Int?, profileId: Int?): Stream {
         var resolved: Stream? = null
         try {
             return withContext(Dispatchers.IO) {
@@ -292,6 +314,13 @@ class UsenetSidecar private constructor(private val context: Context) {
                     put("holeFilling", configuration.holeFilling)
                     put("maxMissingArticles", configuration.maxMissingArticles)
                     put("maxConsecutiveMissing", configuration.maxConsecutiveMissing)
+                    // An engine without repairs ignores it; one with them rebuilds what playback finds missing.
+                    if (configuration.par2Repair) {
+                        put("par2Repair", true)
+                        // Reads that reach articles the repair will rebuild answer "repairing", and
+                        // playback waits for it instead of failing or filling the gap with zeros.
+                        put("par2RepairWait", true)
+                    }
                     nzbProxy?.let { put("nzbProxy", it) }
                 })
             }
@@ -331,6 +360,7 @@ class UsenetSidecar private constructor(private val context: Context) {
             coroutineContext.ensureActive()
             sessionId = newId
             playbackUrl = url
+            result.optString("repair").takeIf { it.isNotBlank() }?.let { sessionRepairs[url] = it }
             liveSession = url to stream.servers.orEmpty()
             UsenetStartupDiagnostics.bind(url, trace, result.optJSONObject("startup"))
             // Only an NZB the engine says it fetched counts as a download from the indexer.
@@ -340,13 +370,14 @@ class UsenetSidecar private constructor(private val context: Context) {
             resolved
         } catch (e: Exception) {
             // Prefetches open here too, so a release found unplayable before it was chosen counts.
-            (e as? UsenetPreparationException)?.failure?.let {
+            val repairing = (e as? UsenetPreparationException)?.failure == REPAIRING
+            (e as? UsenetPreparationException)?.failure?.takeUnless { repairing }?.let {
                 UnplayableReleases.get(context).record(stream, it)
                 if (it in UnplayableReleases.KINDS) UsenetSourceStats.get(context).unavailable(stream.nzbUrl)
             }
             // An open the engine refused never becomes a session to close: what its providers did,
             // such as the articles they lacked, came with the refusal.
-            (e as? UsenetPreparationException)?.providers?.let { report ->
+            (e as? UsenetPreparationException)?.providers?.takeUnless { repairing }?.let { report ->
                 runCatching {
                     UsenetSourceStats.get(context).providerSession(stream.servers.orEmpty(),
                         if (episode != null) ContentKind.SHOW else ContentKind.MOVIE, report,
@@ -360,6 +391,9 @@ class UsenetSidecar private constructor(private val context: Context) {
             }
             if (previousId != null && sessionId == previousId && process?.let(::isRunning) == true) {
                 openedId?.let(::retireSessionLocked)
+            } else if (repairing && process?.let(::isRunning) == true) {
+                // The engine is rebuilding the release: keep it for the open that follows the repair.
+                if (sessionId == null) { idleStop?.cancel(); idleStop = cleanup.launch { stopWhenIdle(REPAIR_POLL_MS) } }
             } else {
                 stopLocked()
             }
@@ -447,12 +481,94 @@ class UsenetSidecar private constructor(private val context: Context) {
         if (UsenetSettings.read(context).prewarmOnLaunch) { idleStop = null; return }
         // Keep the initialized Go runtime and trust roots across episode changes,
         // while dropping all provider sockets, credentials and article buffers.
-        idleStop = cleanup.launch { delay(30_000); mutex.withLock { if (sessionId == null) stopLocked() } }
+        idleStop = cleanup.launch { stopWhenIdle(30_000) }
     }
 
     fun onAppBackgrounded() {
         cancelPrefetch()
-        cleanup.launch { mutex.withLock { if (sessionId == null) stopLocked() } }
+        cleanup.launch {
+            mutex.withLock {
+                if (sessionId != null) return@withLock
+                // A PAR2 repair keeps the engine until it is done; the next play reads what it rebuilt.
+                if (repairingLocked()) { idleStop?.cancel(); idleStop = cleanup.launch { stopWhenIdle(REPAIR_POLL_MS) } }
+                else stopLocked()
+            }
+        }
+    }
+
+    /**
+     * Stops the engine once no session owns it, [delayMs] from now, unless it is rebuilding a
+     * release from PAR2: then it is asked again every [REPAIR_POLL_MS] until the repair is done.
+     */
+    private suspend fun stopWhenIdle(delayMs: Long) {
+        delay(delayMs)
+        while (true) {
+            mutex.withLock {
+                if (sessionId != null) return
+                if (!repairingLocked()) { stopLocked(); return }
+            }
+            delay(REPAIR_POLL_MS)
+        }
+    }
+
+    /** Whether the engine is rebuilding, or about to rebuild, a release from its PAR2 files. */
+    private suspend fun repairingLocked(): Boolean {
+        val base = endpoint ?: return false
+        if (PAR2_REPAIR_FEATURE !in engineFeatures || process?.let(::isRunning) != true) return false
+        val request = Request.Builder().url("$base/repairs").header("Authorization", "Bearer $token").build()
+        val text = withTimeoutOrNull(2_000L) {
+            withContext(Dispatchers.IO) {
+                runCatching { http.newCall(request).execute().use { if (it.isSuccessful) it.body?.string() else null } }.getOrNull()
+            }
+        } ?: return false
+        val repairs = runCatching { JSONObject(text).optJSONObject("repairs") }.getOrNull() ?: return false
+        return repairs.keys().asSequence().any { repairs.optJSONObject(it)?.optBoolean("finished", true) == false }
+    }
+
+    /** The key of the PAR2 repair the session at [url] would wait for, while that repair is not done. */
+    suspend fun unfinishedRepair(url: String): String? {
+        val key = sessionRepairs[url] ?: return null
+        return repairState(key)?.takeIf { !it.finished }?.let { key }
+    }
+
+    /**
+     * Waits for the PAR2 repair [key] to finish, reporting it in [repairProgress]. Returns whether it
+     * rebuilt what was missing; false also when the engine has no such repair or stopped.
+     */
+    suspend fun awaitRepair(key: String): Boolean {
+        try {
+            // Waiting from now on, before the engine first answers.
+            _repairProgress.value = UsenetRepairProgress("", 0, 0, queued = true, finished = false, ok = false)
+            var unanswered = 0
+            while (unanswered < 3) {
+                coroutineContext.ensureActive()
+                // A stopped engine has no endpoint, and so no repair to report.
+                if (endpoint == null) return false
+                val state = repairState(key)
+                if (state == null) unanswered++ else {
+                    unanswered = 0
+                    _repairProgress.value = state
+                    if (state.finished) return state.ok
+                }
+                delay(REPAIR_PROGRESS_POLL_MS)
+            }
+            return false
+        } finally {
+            _repairProgress.value = null
+        }
+    }
+
+    private suspend fun repairState(key: String): UsenetRepairProgress? {
+        val base = endpoint ?: return null
+        val bearer = token ?: return null
+        val request = Request.Builder().url("$base/repairs/${Uri.encode(key)}").header("Authorization", "Bearer $bearer").build()
+        return withTimeoutOrNull(5_000L) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    http.newCall(request).execute().use { if (it.isSuccessful) it.body?.string() else null }
+                }.getOrNull()
+            }
+        }?.let(UsenetRepairProgress::parse)
     }
 
     private fun clearPreparedLocked() {
@@ -560,7 +676,7 @@ class UsenetSidecar private constructor(private val context: Context) {
                                 else -> UsenetPreparationException.Scope.SOURCE
                             }
                             continuation.resumeWithException(UsenetPreparationException(text.take(240).ifBlank { context.getString(R.string.usenet_engine_http_error, it.code) }, scope, failure,
-                                providers = it.header("X-Usenet-Providers")))
+                                providers = it.header("X-Usenet-Providers"), repair = it.header("X-Usenet-Repair")))
                         }
                     } } catch (e: IOException) {
                         if (continuation.isActive) continuation.resumeWithException(IOException(context.getString(R.string.usenet_engine_interrupted)))
@@ -585,6 +701,7 @@ class UsenetSidecar private constructor(private val context: Context) {
         idleStop?.cancel(); idleStop = null
         val child = process
         process = null; processProfile = null; endpoint = null; token = null; engineFeatures = emptySet(); sessionId = null; playbackUrl = null
+        sessionRepairs.clear()
         if (child != null) {
             runCatching { child.outputStream.close() }
             // Process.isAlive / timed waitFor / destroyForcibly require API 26;
@@ -600,6 +717,13 @@ class UsenetSidecar private constructor(private val context: Context) {
 
     companion object {
         const val NZB_PROXY_FEATURE = "nzbProxy"
+        const val PAR2_REPAIR_FEATURE = "par2Repair"
+        private const val REPAIR_POLL_MS = 30_000L
+        private const val REPAIR_PROGRESS_POLL_MS = 2_000L
+        /** How many repairs one open waits for before it gives up waiting. */
+        private const val MAX_REPAIR_WAITS = 2
+        /** The engine's X-Usenet-Failure for a read that waits for a PAR2 repair. */
+        const val REPAIRING = "repairing"
         private fun isRunning(child: Process): Boolean = try { child.exitValue(); false } catch (_: IllegalThreadStateException) { true }
         @Volatile private var instance: UsenetSidecar? = null
         @Volatile private var appForeground = true

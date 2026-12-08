@@ -9,7 +9,9 @@ internal class UsenetPreparationException(
     /** The engine's X-Usenet-Failure kind, such as "missing-article", when it sent one. */
     val failure: String? = null,
     /** The engine's X-Usenet-Providers report: what each provider did for an open that failed. */
-    val providers: String? = null
+    val providers: String? = null,
+    /** The engine's X-Usenet-Repair: the PAR2 repair a "repairing" failure waits for. */
+    val repair: String? = null
 ) : IOException(message) {
     enum class Scope { SOURCE, PROVIDER, ENGINE }
 }

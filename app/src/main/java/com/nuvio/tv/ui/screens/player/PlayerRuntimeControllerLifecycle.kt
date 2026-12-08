@@ -101,6 +101,8 @@ internal fun PlayerRuntimeController.releasePlayer(
     stillWatchingPromptJob = null
     errorRetryJob?.cancel()
     errorRetryJob = null
+    usenetRepairWaitJob?.cancel()
+    usenetRepairWaitJob = null
     stableProgressResetJob?.cancel()
     stableProgressResetJob = null
     mpvStableProgressResetJob?.cancel()
