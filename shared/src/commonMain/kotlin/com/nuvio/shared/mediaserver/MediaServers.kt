@@ -2,6 +2,7 @@ package com.nuvio.shared.mediaserver
 
 import com.nuvio.shared.data.AddonJson
 import com.nuvio.shared.data.asObject
+import com.nuvio.shared.data.bool
 import com.nuvio.shared.data.int
 import com.nuvio.shared.data.long
 import com.nuvio.shared.data.nonBlank
@@ -840,6 +841,8 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
         event: String, positionMs: Long, isPaused: Boolean = false
     ) {
         val targets = playbackTargets(contentId, imdbId, isShow, videoId, season, episode)
+        // A stop can mark the item played; servers that emulate Jellyfin may drop its favourite then.
+        val favorites = if (event == "stop") favoritesOf(targets) else emptyList()
         for ((server, itemId) in targets) {
             val body = buildJsonObject {
                 put("ItemId", itemId)
@@ -864,6 +867,38 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
             }
             if (event == "start") startedSessions += "${server.id}|$itemId"
         }
+        restoreFavorites(favorites)
+    }
+
+    /**
+     * The favourites among [targets] and their shows (an episode's series): read before an item is
+     * reported stopped or marked played, so [restoreFavorites] can keep them. Real Jellyfin keeps a
+     * favourite through both; AIOMetadata's Jellyfin emulation (a per-user list) drops it, so a
+     * finished movie left the user's library.
+     */
+    private suspend fun favoritesOf(targets: List<Pair<MediaServer, String>>): List<Pair<MediaServer, String>> =
+        targets.flatMap { (server, itemId) ->
+            val item = runCatching { get(server, "/Users/${server.userId}/Items/$itemId") }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return@flatMap emptyList()
+            val own = if (item.obj("UserData")?.bool("IsFavorite") == true) listOf(server to itemId) else emptyList()
+            val series = item.nonBlank("SeriesId")?.let { seriesId ->
+                val show = runCatching { get(server, "/Users/${server.userId}/Items/$seriesId") }
+                    .onFailure { if (it is CancellationException) throw it }.getOrNull()
+                if (show?.obj("UserData")?.bool("IsFavorite") == true) server to seriesId else null
+            }
+            own + listOfNotNull(series)
+        }.distinct()
+
+    /** Sets [favorites] as favourites again where the server dropped them (see [favoritesOf]). */
+    private suspend fun restoreFavorites(favorites: List<Pair<MediaServer, String>>) {
+        for ((server, itemId) in favorites) {
+            val still = runCatching { get(server, "/Users/${server.userId}/Items/$itemId") }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()
+                ?.obj("UserData")?.bool("IsFavorite")
+            if (still == true) continue
+            runCatching { http.post("${server.address}/Users/${server.userId}/FavoriteItems/$itemId") { auth(server) } }
+                .onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private val startedSessions = mutableSetOf<String>()
@@ -872,12 +907,15 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
     suspend fun setPlayed(
         contentId: String, imdbId: String?, isShow: Boolean, videoId: String, season: Int?, episode: Int?, played: Boolean
     ) {
-        for ((server, itemId) in playbackTargets(contentId, imdbId, isShow, videoId, season, episode)) {
+        val targets = playbackTargets(contentId, imdbId, isShow, videoId, season, episode)
+        val favorites = favoritesOf(targets)
+        for ((server, itemId) in targets) {
             runCatching {
                 val url = "${server.address}/Users/${server.userId}/PlayedItems/$itemId"
                 if (played) http.post(url) { auth(server) } else http.delete(url) { auth(server) }
             }.onFailure { if (it is CancellationException) throw it }
         }
+        restoreFavorites(favorites)
     }
 
     /**
@@ -900,10 +938,12 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
                 progress?.contentId == contentId || item.nonBlank("Id")?.let { nativeId(server, it) } == contentId ||
                     item.nonBlank("SeriesId")?.let { nativeId(server, it) } == contentId
             }
-            for (item in matching) {
-                val itemId = item.nonBlank("Id") ?: continue
+            val ids = matching.mapNotNull { it.nonBlank("Id") }
+            val favorites = favoritesOf(ids.map { server to it })
+            for (itemId in ids) {
                 if (clearResumePoint(server, itemId)) cleared++
             }
+            restoreFavorites(favorites)
         }
         return cleared
     }
@@ -939,12 +979,14 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
             runCatching { findItemId(server, imdb, tmdb, true) }
                 .onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { server to it }
         }
+        val favorites = favoritesOf(targets)
         for ((server, seriesId) in targets) {
             runCatching {
                 val url = "${server.address}/Users/${server.userId}/PlayedItems/$seriesId"
                 if (played) http.post(url) { auth(server) } else http.delete(url) { auth(server) }
             }.onFailure { if (it is CancellationException) throw it }
         }
+        restoreFavorites(favorites)
     }
 
     /** Series item id → its run time in ms (0 when the server has none), per server. */
