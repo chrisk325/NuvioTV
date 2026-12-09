@@ -34,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.coroutineScope
@@ -53,6 +54,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Headers
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -301,6 +303,68 @@ class NewznabClient internal constructor(
         }
     }
 
+    /**
+     * The info hash of a Torznab release that only gave a .torrent link. Jackett and Prowlarr often
+     * answer that link with a redirect to a magnet, which names the hash; otherwise the .torrent file
+     * is read and hashed. Null when neither works. Goes through the indexer proxy like searches.
+     */
+    suspend fun torrentInfoHash(link: String): String? {
+        var url = link.toHttpUrlOrNull() ?: return null
+        val client = try { client().newBuilder().followRedirects(false).followSslRedirects(false).build() }
+            catch (_: IndexerProxyException) { return null }
+        repeat(MAX_TORRENT_REDIRECTS) {
+            val answer = try { torrentRequest(client, url) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { return null }
+            val location = answer.location
+            when {
+                answer.code in 300..399 && location != null -> {
+                    if (location.startsWith("magnet:", ignoreCase = true)) return TorznabProtocol.magnetInfoHash(location)
+                    url = url.resolve(location) ?: return null
+                }
+                answer.code in 200..299 -> {
+                    val body = answer.body ?: return null
+                    // Some indexers answer with the magnet as text.
+                    val text = body.take(2048).toByteArray().toString(Charsets.UTF_8).trim()
+                    if (text.startsWith("magnet:", ignoreCase = true)) return TorznabProtocol.magnetInfoHash(text)
+                    return TorznabProtocol.torrentInfoHash(body)
+                }
+                else -> return null
+            }
+        }
+        return null
+    }
+
+    private class TorrentAnswer(val code: Int, val location: String?, val body: ByteArray?)
+
+    private suspend fun torrentRequest(client: OkHttpClient, url: HttpUrl): TorrentAnswer =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(Request.Builder().url(url).header(USER_AGENT, agent())
+                .header("Cache-Control", "no-store").build())
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(IOException("Could not reach indexer"))
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val result = response.use {
+                            val body = if (it.code in 200..299) {
+                                val source = it.body?.source() ?: error("Empty torrent response")
+                                source.request(MAX_TORRENT_BYTES + 1)
+                                check(source.buffer.size <= MAX_TORRENT_BYTES) { "Torrent file is too large" }
+                                source.readByteArray()
+                            } else null
+                            TorrentAnswer(it.code, it.header("Location"), body)
+                        }
+                        if (continuation.isActive) continuation.resume(result)
+                    } catch (e: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                }
+            })
+        }
+
     /** Most requests succeed: only a changed outcome is written. */
     private fun note(indexer: UsenetIndexer, problem: IndexerProblem?) {
         if (states.get(indexer)?.problem != problem) states.update(indexer) { it.copy(problem = problem) }
@@ -364,6 +428,8 @@ class NewznabClient internal constructor(
 
     private companion object {
         const val MAX_XML_BYTES = 4L * 1024 * 1024
+        const val MAX_TORRENT_BYTES = 8L * 1024 * 1024
+        const val MAX_TORRENT_REDIRECTS = 5
         const val CAPS_TTL_MS = 7L * 24 * 3600 * 1000
         const val THROTTLE_MS = 60_000L
         const val MAX_THROTTLE_MS = 15 * 60_000L
@@ -376,6 +442,10 @@ class NewznabClient internal constructor(
         val GRABS_LEFT_HEADERS = listOf("X-DNZBLimit-Daily-Remaining", "x-grab-remaining")
     }
 }
+
+/** A Torznab search's releases, best first; [failures] are messages for the indexers that failed. */
+class TorrentSearch(val releases: List<UsenetRelease>, val series: Boolean,
+    val seasonEpisodes: Map<Int, Int>?, val failures: List<String>)
 
 /** Each non-null [groups] value is a complete snapshot of the search results so far. */
 data class BuiltInUsenetResult(val groups: List<AddonStreams>? = null, val failure: String? = null)
@@ -404,12 +474,16 @@ class BuiltInUsenetService @Inject constructor(
     private fun text(id: Int, english: String, vararg args: Any): String =
         context?.getString(id, *args) ?: english.format(Locale.ROOT, *args)
 
-    /** [contentId] is the title's own id, its meta's, when known. */
-    fun search(config: UsenetSourceConfiguration, type: String, videoId: String,
-        season: Int?, episode: Int?, contentId: String? = null): Flow<BuiltInUsenetResult> = flow {
-        if (!config.ready || type.lowercase() !in BUILT_IN_USENET_TYPES) return@flow
+    /** What a search is for: the request indexers are asked, and the ids its metadata is looked up by. */
+    private class SearchTarget(val request: UsenetSearchRequest, val series: Boolean, val lookupId: String,
+        val baseImdb: String?, val baseTmdb: String?, val equivalent: ImdbEquivalent?,
+        /** The episode as searched, which picks its file in a pack, when it differs from the player's. */
+        val searched: Pair<Int, Int>?, val idSeason: Int?, val idEpisode: Int?)
+
+    /** Null when [videoId] names no episode of a series to search for. */
+    private suspend fun searchTarget(type: String, videoId: String, season: Int?, episode: Int?,
+        contentId: String?): SearchTarget? {
         val series = type.lowercase() != "movie"
-        val kind = if (series) ContentKind.SHOW else ContentKind.MOVIE
         val (idSeason, idEpisode) = episodeNumbers(videoId)
         val baseImdb = videoId.substringBefore(':').takeIf { it.matches(Regex("tt\\d+")) }
         val baseTmdb = videoId.removePrefix("tmdb:").substringBefore(':')
@@ -420,13 +494,75 @@ class BuiltInUsenetService @Inject constructor(
         } else null
         val resolvedSeason = equivalent?.season ?: season ?: idSeason
         val resolvedEpisode = equivalent?.episode ?: episode ?: idEpisode
-        // The episode as searched, which picks its file in a pack, when it differs from the player's.
         val searched = if (equivalent?.season != null && equivalent.episode != null) equivalent.season to equivalent.episode else null
         // TMDB finds the show by its IMDb id when the video id is a catalog's own.
         val lookupId = equivalent?.imdbId ?: videoId
         val request = UsenetSearchRequest(baseImdb ?: equivalent?.imdbId, baseTmdb, season = resolvedSeason,
             episode = resolvedEpisode, series = series)
-        if (series && (resolvedSeason == null || resolvedSeason < 0 || resolvedEpisode == null || resolvedEpisode < 1)) return@flow
+        if (series && (resolvedSeason == null || resolvedSeason < 0 || resolvedEpisode == null || resolvedEpisode < 1)) return null
+        return SearchTarget(request, series, lookupId, baseImdb, baseTmdb, equivalent, searched, idSeason, idEpisode)
+    }
+
+    /** The lookups a search shares across its indexers. */
+    private class SearchLookups(val seriesLookup: Deferred<SeriesLookup?>?,
+        val metadata: Deferred<UsenetSearchRequest?>, val titleMetadata: Deferred<UsenetSearchRequest?>)
+
+    /** Started in [scope]; [indexers] decide whether ids are looked up for an ID search. */
+    private fun lookups(scope: kotlinx.coroutines.CoroutineScope, target: SearchTarget, type: String, videoId: String,
+        contentId: String?, indexers: List<UsenetIndexer>): SearchLookups = with(scope) {
+        val request = target.request
+        val series = target.series
+        // A failed child would cancel this scope; keep lookup failures per indexer.
+        // A series' TMDB id and details, asked for once: its metadata and its seasons' episode counts
+        // read them. Null when its TMDB id could not be looked up.
+        val seriesLookup = if (!series) null else async {
+            val id = try { request.tmdbId ?: tmdb.ensureTmdbId(target.lookupId, type) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { return@async null }
+            val details = try { id?.toIntOrNull()?.let { tmdbApi.getTvDetails(it, BuildConfig.TMDB_API_KEY).body() } }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
+            SeriesLookup(id, details)
+        }
+        // Results are checked against the title's names and year, asked for alongside the indexers.
+        val metadata = async {
+            try { metadata(request, target.lookupId, type, seriesLookup,
+                lookupIds = indexers.any { it.enabled && it.searchMode != UsenetSearchMode.FORCED_QUERY }) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+        // Only a title search needs the catalog fallback. Share it across indexers, including retries.
+        val titleMetadata = async(start = CoroutineStart.LAZY) {
+            val details = metadata.await()
+            if (!details?.title.isNullOrBlank()) return@async details
+            // A catalog can number anime by absolute episode or by cour. Use its mapped show's title.
+            val ids = if (series && animeMetaId(videoId, series) != null) listOfNotNull(target.equivalent?.imdbId)
+                else listOfNotNull(contentId, request.imdbId, target.baseTmdb?.let { "tmdb:$it" }, target.baseTmdb,
+                    videoId.takeUnless { series }).distinct()
+            val meta = ids.firstNotNullOfOrNull { cachedMeta(type, it) }
+                ?: ids.firstOrNull()?.let { fetchedMeta(type, it) } ?: return@async null
+            val title = meta.name.takeIf { it.isNotBlank() } ?: return@async null
+            (details ?: request).copy(title = title, year = details?.year
+                ?: meta.releaseInfo?.take(4)?.toIntOrNull() ?: meta.released?.take(4)?.toIntOrNull())
+        }
+        SearchLookups(seriesLookup, metadata, titleMetadata)
+    }
+
+    /** [contentId] is the title's own id, its meta's, when known. */
+    fun search(config: UsenetSourceConfiguration, type: String, videoId: String,
+        season: Int?, episode: Int?, contentId: String? = null): Flow<BuiltInUsenetResult> = flow {
+        if (!config.ready || type.lowercase() !in BUILT_IN_USENET_TYPES) return@flow
+        val target = searchTarget(type, videoId, season, episode, contentId) ?: return@flow
+        val series = target.series
+        val kind = if (series) ContentKind.SHOW else ContentKind.MOVIE
+        val request = target.request
+        val baseImdb = target.baseImdb
+        val baseTmdb = target.baseTmdb
+        val idSeason = target.idSeason
+        val idEpisode = target.idEpisode
+        val resolvedSeason = request.season
+        val resolvedEpisode = request.episode
+        val searched = target.searched
         // Read once, when a result first has a size to give a bitrate for.
         val runtime by lazy {
             heldRuntime(type, listOfNotNull(contentId, baseImdb, baseTmdb?.let { "tmdb:$it" }), videoId,
@@ -439,39 +575,10 @@ class BuiltInUsenetService @Inject constructor(
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { false }
         coroutineScope {
-            // A failed child would cancel this scope; keep lookup failures per indexer.
-            // A series' TMDB id and details, asked for once: its metadata and its seasons' episode counts
-            // read them. Null when its TMDB id could not be looked up.
-            val seriesLookup = if (!series) null else async {
-                val id = try { request.tmdbId ?: tmdb.ensureTmdbId(lookupId, type) }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { return@async null }
-                val details = try { id?.toIntOrNull()?.let { tmdbApi.getTvDetails(it, BuildConfig.TMDB_API_KEY).body() } }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { null }
-                SeriesLookup(id, details)
-            }
-            // Results are checked against the title's names and year, asked for alongside the indexers.
-            val metadata = async {
-                try { metadata(request, lookupId, type, seriesLookup,
-                    lookupIds = config.indexers.any { it.enabled && it.searchMode != UsenetSearchMode.FORCED_QUERY }) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { null }
-            }
-            // Only a title search needs the catalog fallback. Share it across indexers, including retries.
-            val titleMetadata = async(start = CoroutineStart.LAZY) {
-                val details = metadata.await()
-                if (!details?.title.isNullOrBlank()) return@async details
-                // A catalog can number anime by absolute episode or by cour. Use its mapped show's title.
-                val ids = if (series && animeMetaId(videoId, series) != null) listOfNotNull(equivalent?.imdbId)
-                    else listOfNotNull(contentId, request.imdbId, baseTmdb?.let { "tmdb:$it" }, baseTmdb,
-                        videoId.takeUnless { series }).distinct()
-                val meta = ids.firstNotNullOfOrNull { cachedMeta(type, it) }
-                    ?: ids.firstOrNull()?.let { fetchedMeta(type, it) } ?: return@async null
-                val title = meta.name.takeIf { it.isNotBlank() } ?: return@async null
-                (details ?: request).copy(title = title, year = details?.year
-                    ?: meta.releaseInfo?.take(4)?.toIntOrNull() ?: meta.released?.take(4)?.toIntOrNull())
-            }
+            val lookups = lookups(this, target, type, videoId, contentId, config.indexers)
+            val seriesLookup = lookups.seriesLookup
+            val metadata = lookups.metadata
+            val titleMetadata = lookups.titleMetadata
             // A series' metadata, once it came within a few seconds: it tells the series' releases from
             // another series' of its name. Like the episode counts, the list never waits for it, and is
             // arranged again when it comes.
@@ -681,6 +788,102 @@ class BuiltInUsenetService @Inject constructor(
             seasonLookup?.cancel()
             remuxLookup?.cancel()
         }
+    }
+
+    /**
+     * Searches [config]'s Torznab indexers, all at once, the way Usenet indexers are searched: by ID,
+     * then by title, with the same title, year and episode checks. Releases are arranged by the
+     * Usenet filters and ranking, unlimited: which of them the debrid service has cached decides
+     * which are listed. Null when Torznab is off or [videoId] names nothing to search for.
+     */
+    suspend fun torrentReleases(config: UsenetSourceConfiguration, type: String, videoId: String,
+        season: Int?, episode: Int?, contentId: String? = null): TorrentSearch? {
+        val torznab = config.torznab
+        if (!torznab.ready || type.lowercase() !in BUILT_IN_USENET_TYPES) return null
+        val target = searchTarget(type, videoId, season, episode, contentId) ?: return null
+        val series = target.series
+        val arrangeConfig = config.copy(indexers = torznab.indexers, maxResults = UsenetSourceConfiguration.UNLIMITED_RESULTS,
+            hideDuplicates = false, indexerFallback = false, enabled = true)
+        return coroutineScope {
+            val lookups = lookups(this, target, type, videoId, contentId, torznab.indexers)
+            val answers = torznab.indexers.filter { it.enabled }.map { indexer ->
+                async {
+                    indexer to try {
+                        val caps = client.capabilities(indexer)
+                        Result.success(searchIndexer(indexer, target.request, caps, arrangeConfig.indexerResults(indexer),
+                            lookups.metadata, lookups.titleMetadata) { releases -> seriesChecked(indexer, releases,
+                                lookups.titleMetadata.takeIf { it.isCompleted }?.await()
+                                    ?: lookups.metadata.takeIf { it.isCompleted }?.await()) })
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { Result.failure(e) }
+                }
+            }.awaitAll()
+            // Never display raw exception messages: network/parser errors can contain keys.
+            val failures = answers.mapNotNull { (indexer, result) ->
+                val error = result.exceptionOrNull() ?: return@mapNotNull null
+                val cooldown = error as? IndexerCooldownException
+                if (cooldown != null) text(R.string.usenet_indexer_search_paused, "%1\$s: indexer limit reached, paused until %2\$s.",
+                    indexer.name, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(cooldown.until)))
+                else text(R.string.usenet_indexer_search_failed,
+                    "%1\$s: indexer search failed. Check the API URL, key and limits.", indexer.name)
+            }
+            val found = answers.flatMap { (indexer, result) ->
+                result.getOrNull().orEmpty().map { it.copy(indexerId = indexer.id, indexerName = indexer.name) }
+            }
+            val facts = if (series && found.isNotEmpty()) withTimeoutOrNull(ID_CHECK_WAIT_MS) { lookups.metadata.await() } else null
+            val matched = facts?.let { NewznabProtocol.withoutNamesakeReleases(it, NewznabProtocol.seriesResultsOf(it, found)) } ?: found
+            val seasonEpisodes = if (!series || matched.none { it.packSeasons.isNotEmpty() }) null
+                else withTimeoutOrNull(SEASON_LOOKUP_TIMEOUT_MS) {
+                    lookups.seriesLookup?.await()?.details?.seasons?.mapNotNull {
+                        val number = it.seasonNumber ?: return@mapNotNull null
+                        it.episodeCount?.takeIf { count -> count > 0 }?.let { count -> number to count }
+                    }?.toMap()?.takeIf { it.isNotEmpty() }
+                }
+            lookups.titleMetadata.cancel()
+            lookups.metadata.cancel()
+            lookups.seriesLookup?.cancel()
+            TorrentSearch(NewznabProtocol.arrange(matched, arrangeConfig, seasonEpisodes = seasonEpisodes, series = series),
+                series, seasonEpisodes, failures)
+        }
+    }
+
+    /** A Torznab [release] as a torrent stream, which the debrid service in Integrations plays. */
+    fun torrentStream(release: UsenetRelease, config: UsenetSourceConfiguration, search: TorrentSearch): Stream? {
+        val hash = release.infoHash ?: return null
+        fun gb(bytes: Long) = "%.2f GB".format(Locale.ROOT, bytes / (1024.0 * 1024 * 1024))
+        val pack = search.series && release.packSeasons.isNotEmpty()
+        val episodeShare = release.episodeSize(search.seasonEpisodes).takeIf { pack && it != release.size }
+        val sizeLabel = if (release.size <= 0) null else when {
+            !pack -> gb(release.size)
+            episodeShare != null -> text(R.string.usenet_size_pack_share,
+                "%1\$s whole pack (~%2\$s per episode)", gb(release.size), gb(episodeShare))
+            else -> text(R.string.usenet_size_pack, "%1\$s (whole pack)", gb(release.size))
+        }
+        val facts = release.rankingFacts
+        val pixels = facts.resolution.takeIf { it > 0 } ?: release.resolution
+        val resolutionLabel = when {
+            pixels >= 2160 -> "4K"
+            pixels > 0 -> "${pixels}p"
+            else -> null
+        }
+        val labels = release.labels
+        val video = listOfNotNull(resolutionLabel, labels.service, UsenetReleaseLabels.quality(facts.quality))
+            .joinToString(" ").ifEmpty { null }
+        val name = listOfNotNull(video, UsenetReleaseLabels.visual(facts.visual), UsenetReleaseLabels.codec(facts.codec))
+            .joinToString(" • ").ifEmpty { "Torrent" }
+        val details = listOfNotNull(labels.audio, UsenetReleaseLabels.languages(labels.languages), sizeLabel,
+            release.seeders?.let { "\uD83D\uDC64 $it" }, release.indexerName.takeIf { it.isNotBlank() },
+            labels.group.takeIf { !config.showReleaseNames }).joinToString(" • ")
+        val description = listOfNotNull(release.title.takeIf { config.showReleaseNames }, details.ifEmpty { null }).joinToString("\n")
+        return Stream(name = name, title = release.title, description = description,
+            url = null, ytId = null, infoHash = hash, fileIdx = null, externalUrl = null,
+            behaviorHints = StreamBehaviorHints(notWebReady = null, bingeGroup = bingeGroup(release.title, search.series),
+                countryWhitelist = null, proxyHeaders = null, videoSize = (episodeShare ?: release.size).takeIf { it > 0 }),
+            addonName = TorznabConfiguration.GROUP_NAME, addonLogo = null,
+            sources = TorznabProtocol.magnetTrackers(release.magnetUri).map { "tracker:$it" }.ifEmpty { null },
+            quality = release.resolution.takeIf { it > 0 }?.let { "${it}p" }, qualityValue = release.resolution,
+            publishedAt = release.publishedAt.takeIf { it > 0 },
+            badges = listOfNotNull(SEASON_PACK_BADGE.takeIf { pack }))
     }
 
     /** One search of [indexer] in its statistics; its releases count for it once downloaded or played. */

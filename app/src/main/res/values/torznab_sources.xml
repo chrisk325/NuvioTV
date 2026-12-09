@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="torznab_title">Torznab (torrents)</string>
+    <string name="torznab_enabled">Torznab sources</string>
+    <string name="torznab_enabled_description">Search torrent indexers such as Jackett or Prowlarr. Torrents play through TorBox or Premiumize from Integrations.</string>
+    <string name="torznab_debrid_needed">Connect TorBox or Premiumize in Integrations to play torrents. Torznab is not searched until then.</string>
+    <string name="torznab_indexers_needed">Add and switch on a Torznab indexer.</string>
+    <string name="torznab_add_indexer">Add Torznab indexer</string>
+    <string name="torznab_edit_indexer">Edit Torznab indexer</string>
+    <string name="torznab_indexer_hint">The Torznab feed URL from Jackett or Prowlarr, such as http://192.168.1.10:9117/api/v2.0/indexers/all/results/torznab, and its API key.</string>
+    <string name="torznab_only_cached">Only cached torrents</string>
+    <string name="torznab_only_cached_description">Hide torrents your debrid service has not cached: they cannot play right away.</string>
+    <string name="torznab_result_limit_description">How many torrents are listed, best first.</string>
+</resources>

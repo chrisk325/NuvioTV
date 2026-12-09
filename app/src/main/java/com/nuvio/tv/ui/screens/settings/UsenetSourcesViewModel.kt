@@ -6,7 +6,10 @@ import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
+import com.nuvio.tv.core.debrid.DebridProviderCapability
+import com.nuvio.tv.core.debrid.supports
 import com.nuvio.tv.core.profile.ProfileManager
+import com.nuvio.tv.data.local.DebridSettingsDataStore
 import com.nuvio.tv.core.qr.QrCodeGenerator
 import com.nuvio.tv.core.server.DeviceIpAddress
 import com.nuvio.tv.core.server.UsenetPhoneSetup
@@ -46,6 +49,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -100,7 +104,8 @@ class UsenetSourcesViewModel @Inject constructor(
     private val providerTester: NntpProviderTester,
     private val providerTuner: NntpProviderTuner,
     private val usenetSettings: UsenetSettings,
-    private val sourceStats: UsenetSourceStats
+    private val sourceStats: UsenetSourceStats,
+    private val debridSettings: DebridSettingsDataStore
 ) : ViewModel() {
     private val state = MutableStateFlow(UsenetSourcesUiState())
     val uiState = state.asStateFlow()
@@ -114,8 +119,14 @@ class UsenetSourcesViewModel @Inject constructor(
     /** By indexer id; searches update these while settings are open. */
     val indexerStatuses: StateFlow<Map<String, IndexerStatus>> =
         combine(uiState, client.statusChanges) { ui, _ ->
-            ui.configuration.indexers.associate { it.id to client.status(it) }
+            (ui.configuration.indexers + ui.configuration.torznab.indexers).associate { it.id to client.status(it) }
         }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** Whether Integrations has a debrid service that plays torrents, which Torznab results need. */
+    val torrentDebridReady: StateFlow<Boolean> = debridSettings.settings.map { settings ->
+        settings.canResolvePlayableLinks && settings.activeResolverCredential?.provider
+            ?.supports(DebridProviderCapability.LocalTorrentResolve) == true
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** Statistics of the configured sources; searches and playback update them while settings are open. */
     val stats: StateFlow<UsenetStatsUi> = flow {

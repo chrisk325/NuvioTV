@@ -1496,6 +1496,7 @@
     <string name="debrid_not_set">Not set</string>
     <string name="debrid_connected">Connected</string>
     <string name="debrid_connect_provider">Connect %1$s</string>
+    <string name="debrid_use_api_key">Use API key instead</string>
     <string name="debrid_disconnect_provider">Disconnect %1$s</string>
     <string name="debrid_disconnect">Disconnect</string>
     <string name="debrid_device_auth_connected">%1$s is connected on this device.</string>
