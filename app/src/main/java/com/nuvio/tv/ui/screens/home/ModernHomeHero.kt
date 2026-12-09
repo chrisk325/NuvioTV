@@ -4,6 +4,7 @@ import com.nuvio.tv.ui.theme.NuvioMotion
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -26,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -141,12 +142,14 @@ internal fun ModernHeroMediaLayer(
     val localContext = LocalContext.current
 
     // Backdrop URL is managed upstream (heroSceneStateLambda freezes it
-    // during rapid nav / scroll). Only update when enrichment is not active
+    // during rapid nav / scroll). Only update when enrichment is not active.
     val rawBackdrop by remember { derivedStateOf { heroBackdrop() } }
     val enriching by remember { derivedStateOf { enrichmentActive() } }
-    var displayedBackdrop by remember { mutableStateOf(HeroBackdropState.lastDisplayedUrl ?: heroBackdrop()) }
-    if (rawBackdrop != null && rawBackdrop != displayedBackdrop && !enriching) {
-        displayedBackdrop = rawBackdrop!!
+    val displayedBackdropRef = remember { arrayOf(HeroBackdropState.lastDisplayedUrl ?: heroBackdrop()) }
+    val displayedBackdrop = if (rawBackdrop != null && !enriching) {
+        rawBackdrop!!.also { displayedBackdropRef[0] = it }
+    } else {
+        displayedBackdropRef[0]
     }
     val imageModel = remember(
         localContext,
@@ -154,11 +157,44 @@ internal fun ModernHeroMediaLayer(
         requestWidthPx,
         requestHeightPx
     ) {
-        displayedBackdrop?.let {
+        displayedBackdrop?.let { rawUrl ->
             ImageRequest.Builder(localContext)
-                .data(it)
+                .data(rawUrl)
                 .size(width = requestWidthPx, height = requestHeightPx)
                 .build()
+        }
+    }
+    // Persistent 2-slot A/B ping-pong layers keep AsyncImagePainter alive across focus moves
+    // and crossfade strictly inside graphicsLayer draw phase (0 painter teardowns, 0 black flashes).
+    var slotAModel by remember { mutableStateOf<ImageRequest?>(imageModel) }
+    var slotBModel by remember { mutableStateOf<ImageRequest?>(null) }
+    var activeSlot by remember { mutableIntStateOf(0) }
+    val backdropBlend = remember { Animatable(0f) }
+    LaunchedEffect(imageModel) {
+        if (imageModel == null) return@LaunchedEffect
+        val activeModel = if (activeSlot == 0) slotAModel else slotBModel
+        if (activeModel == imageModel) return@LaunchedEffect
+        // If a 3rd backdrop arrives mid-fade, target whichever slot is currently less visible.
+        val currentBlend = backdropBlend.value
+        val targetSlot = if (currentBlend > 0f && currentBlend < 1f) {
+            if (currentBlend < 0.5f) 1 else 0
+        } else {
+            if (activeSlot == 0) 1 else 0
+        }
+        if (targetSlot == 0) {
+            slotAModel = imageModel
+        } else {
+            slotBModel = imageModel
+        }
+        activeSlot = targetSlot
+        val targetBlend = if (targetSlot == 0) 0f else 1f
+        if (transitionProgressState.value > 0f) {
+            backdropBlend.snapTo(targetBlend)
+        } else {
+            backdropBlend.animateTo(
+                targetValue = targetBlend,
+                animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.overlay)
+            )
         }
     }
     // Keep HeroBackdropState in sync for navigation transitions.
@@ -173,21 +209,33 @@ internal fun ModernHeroMediaLayer(
             if (heroMediaRect != rect) heroMediaRect = rect
         }
     ) {
-        androidx.compose.animation.Crossfade(
-            targetState = imageModel,
-            animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.overlay),
-            label = "heroBackdropCrossfade"
-        ) { model ->
+        val backgroundImageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader()
+        if (slotAModel != null) {
             AsyncImage(
-                model = model,
+                model = slotAModel,
                 // Background artwork cache (when it is enabled).
-                imageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader(),
+                imageLoader = backgroundImageLoader,
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                        alpha = 1f - transitionProgressState.value
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        alpha = (1f - backdropBlend.value) * (1f - transitionProgressState.value)
+                    },
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopEnd
+            )
+        }
+        if (slotBModel != null) {
+            AsyncImage(
+                model = slotBModel,
+                imageLoader = backgroundImageLoader,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        alpha = backdropBlend.value * (1f - transitionProgressState.value)
                     },
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopEnd
@@ -198,8 +246,8 @@ internal fun ModernHeroMediaLayer(
             val fullScreenVal = isFullScreen()
             val mediaRect = heroMediaRect
             val trailerUrlVal = if (shouldPlay && (fullScreenVal || mediaRect != null)) heroTrailerUrl() else null
-            val audioUrlVal = heroTrailerAudioUrl()
-            val mutedVal = muted()
+            val audioUrlVal = if (trailerUrlVal != null) heroTrailerAudioUrl() else null
+            val mutedVal = if (trailerUrlVal != null) muted() else false
             val latestOnTrailerEnded by rememberUpdatedState(onTrailerEnded)
             val latestOnFirstFrameRendered by rememberUpdatedState(onFirstFrameRendered)
             val request = remember(trailerUrlVal, audioUrlVal, mutedVal, fullScreenVal, mediaRect) {
@@ -461,7 +509,7 @@ private fun HeroTitleContent(
                 alignment = Alignment.CenterStart
             )
         } else if (preview.title.isNotBlank()) {
-            Text(
+            NuvioFastText(
                 text = preview.title,
                 style = scaledTitleStyle,
                 color = NuvioTheme.colors.TextPrimary,
@@ -545,7 +593,7 @@ private fun HeroTitleContent(
                 reserveImdbInPrimaryWithHighlight
 
             if (hasLeadingMeta) {
-                Text(
+                NuvioFastText(
                     text = leadingMetaText,
                     style = labelMedium,
                     color = NuvioTheme.colors.TextSecondary,
@@ -568,7 +616,7 @@ private fun HeroTitleContent(
                     horizontalArrangement = Arrangement.spacedBy(metaSpacing)
                 ) {
                     if (!runtimeText.isNullOrBlank()) {
-                        Text(
+                        NuvioFastText(
                             text = runtimeText,
                             style = labelMedium,
                             color = NuvioTheme.colors.TextSecondary,
@@ -579,7 +627,7 @@ private fun HeroTitleContent(
                         HeroMetaDivider(metaScale)
                     }
                     if (!yearText.isNullOrBlank()) {
-                        Text(
+                        NuvioFastText(
                             text = yearText,
                             style = labelMedium,
                             color = NuvioTheme.colors.TextSecondary,
@@ -610,7 +658,7 @@ private fun HeroTitleContent(
             ) {
                 val semiBoldLabelMedium = remember(labelMedium) { labelMedium.copy(fontWeight = FontWeight.SemiBold) }
         secondaryHighlightText?.let { text ->
-                    Text(
+                    NuvioFastText(
                         text = text,
                         style = semiBoldLabelMedium,
                         color = NuvioTheme.colors.TextPrimary,
@@ -670,7 +718,7 @@ private fun HeroTitleContent(
                     )
                 }
                 secondaryDetails.forEachIndexed { index, value ->
-                    Text(
+                    NuvioFastText(
                         text = value,
                         style = labelMedium,
                         color = NuvioTheme.colors.TextTertiary,
@@ -699,9 +747,12 @@ private fun HeroTitleContent(
         }
 
         preview.description?.takeIf { it.isNotBlank() }?.let { description ->
+            val descriptionStyle = remember(description, scaledDescriptionStyle) {
+                scaledDescriptionStyle.copy(textDirection = description.contentTextDirection())
+            }
             AutoScrollingText(
                 text = description,
-                style = scaledDescriptionStyle.copy(textDirection = description.contentTextDirection()),
+                style = descriptionStyle,
                 color = NuvioTheme.colors.TextPrimary,
                 maxLines = descriptionMaxLines,
                 autoScrollEnabled = descriptionAutoScrollEnabled,
@@ -733,7 +784,7 @@ private fun HeroImdbMeta(
             textStyle = textStyle,
             textColor = textColor
         )
-        Text(
+        NuvioFastText(
             text = imdbText,
             style = textStyle,
             color = textColor,

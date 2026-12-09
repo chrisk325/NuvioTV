@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,7 +81,9 @@ internal fun ClassicFocusGradientBackdrop(
             Triple(artworkProvider(), visibleProvider(), updatesPausedProvider())
         }.collectLatest { (artwork, visible, updatesPaused) ->
             if (!visible || updatesPaused) return@collectLatest
+            val currentActiveColor = if (activeSlot == 0) slotColors.first else slotColors.second
             if (artwork == null) {
+                if (currentActiveColor == Color.Transparent) return@collectLatest
                 // Fade to transparent: put transparent on the incoming slot
                 val nextSlot = 1 - activeSlot
                 slotColors = if (nextSlot == 0) {
@@ -104,6 +107,8 @@ internal fun ClassicFocusGradientBackdrop(
                 if (resolved.cacheable) colorCache[artwork] = resolved.color
                 resolved.color
             }
+
+            if (color == currentActiveColor) return@collectLatest
 
             // Place new color on the inactive slot, then animate towards it.
             val nextSlot = 1 - activeSlot
