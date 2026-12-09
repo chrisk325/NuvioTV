@@ -406,7 +406,15 @@ fun DebridSettingsContent(
                 viewModel = viewModel,
                 onConnected = { token -> viewModel.saveProviderCredential(provider.id, token) },
                 onDisconnect = { viewModel.saveProviderCredential(provider.id, "") },
-                onDismiss = { activeDeviceAuthDialog = null }
+                onDismiss = { activeDeviceAuthDialog = null },
+                onUseApiKey = if (provider.id == DebridProviders.TORBOX_ID) {
+                    {
+                        activeDeviceAuthDialog = null
+                        activeApiKeyDialog = provider.id
+                    }
+                } else {
+                    null
+                }
             )
         }
     }
@@ -1229,7 +1237,8 @@ private fun DebridDeviceAuthDialog(
     viewModel: DebridSettingsViewModel,
     onConnected: (String) -> Unit,
     onDisconnect: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onUseApiKey: (() -> Unit)? = null
 ) {
     val isConnected = currentValue.isNotBlank()
     var restartNonce by remember(provider.id) { mutableStateOf(0) }
@@ -1414,6 +1423,12 @@ private fun DebridDeviceAuthDialog(
                 SettingsDialogActionButton(
                     text = stringResource(R.string.action_retry),
                     onClick = { restartNonce += 1 }
+                )
+            }
+            if (!isConnected && onUseApiKey != null) {
+                SettingsDialogActionButton(
+                    text = stringResource(R.string.debrid_use_api_key),
+                    onClick = onUseApiKey
                 )
             }
         }
