@@ -679,7 +679,9 @@ dependencies {
     add("fullImplementation", libs.jsoup)
     // WireGuard's own userspace tunnel behind a VpnService for this app only. Full builds only:
     // Google Play allows VpnService only in apps that are VPNs.
-    add("fullImplementation", "com.wireguard.android:tunnel:1.0.20260102")
+    // com.wireguard.android:tunnel:1.0.20260102 from Maven Central (Apache-2.0), kept in libs like
+    // the other AARs so release builds do not depend on fetching it.
+    add("fullImplementation", files("libs/wireguard-tunnel-1.0.20260102.aar"))
     add("fullImplementation", "com.fasterxml.jackson.core:jackson-databind:2.17.0")
     add("fullImplementation", "com.fasterxml.jackson.module:jackson-module-kotlin:2.17.0")
     add("fullImplementation", libs.nicehttp)
