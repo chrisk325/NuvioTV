@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.settings
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -131,6 +132,12 @@ internal fun UsenetSettingsContent(
                     initialFocusRequester = if (sources.loaded) null else initialFocusRequester,
                     modifier = Modifier.onFocusChanged { playbackHasFocus = it.hasFocus }
                 )
+            }
+            item(key = "usenet_vpn") {
+                // The same VPN as under Torrents: it carries the Usenet engine's connections too.
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    WireGuardVpnSettingsRows()
+                }
             }
             item(key = "usenet_diagnostics") {
                 // Only the header: the reports stay separate lazy items so the remote can reach each one.

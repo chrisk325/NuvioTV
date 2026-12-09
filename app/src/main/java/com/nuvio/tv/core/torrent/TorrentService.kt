@@ -8,6 +8,8 @@ import com.nuvio.engine.NuvioEngine
 import com.nuvio.engine.NuvioEventType
 import com.nuvio.engine.NuvioStream
 import com.nuvio.tv.R
+import com.nuvio.tv.core.vpn.EngineRoute
+import com.nuvio.tv.core.vpn.WireGuardVpn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
@@ -25,6 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,12 +44,16 @@ class TorrentService @Inject constructor(
         private const val TAG = "TorrentService"
         private const val SAMPLE_INTERVAL_MS = 1_000L
         private const val STATS_INTERVAL_MS = 250L
+        private const val VPN_NOT_CONNECTED_MESSAGE =
+            "The VPN is on but not connected, so the torrent was not started. Check it in Settings."
     }
 
     private data class EngineConfigurationKey(
         val uploadEnabled: Boolean,
         val torrentProfile: TorrentProfile,
-        val cacheSize: TorrentCacheSize
+        val cacheSize: TorrentCacheSize,
+        /** The engine's sockets were opened on this route; another one needs a new engine. */
+        val route: EngineRoute
     )
 
     private data class DetachedStream(
@@ -65,6 +72,16 @@ class TorrentService @Inject constructor(
         scope.launch {
             if (engine == null) {
                 refreshCacheStateFromDisk()
+            }
+        }
+        scope.launch {
+            // The VPN went up, down or was replaced: peers connected on the old route must not
+            // carry on outside the tunnel, so the engine stops and the next play starts a new one.
+            WireGuardVpn.route.drop(1).collect { route ->
+                if (engine != null && engineConfigurationKey?.route != route) {
+                    Log.i(TAG, "VPN route changed to ${route::class.simpleName}; stopping the torrent engine")
+                    shutdown()
+                }
             }
         }
     }
@@ -315,10 +332,13 @@ class TorrentService @Inject constructor(
 
     private suspend fun ensureEngine(): NuvioEngine {
         val settings = torrentSettings.settings.first()
+        val route = WireGuardVpn.awaitEngineRoute()
+        check(route != EngineRoute.Blocked) { VPN_NOT_CONNECTED_MESSAGE }
         val configurationKey = EngineConfigurationKey(
             uploadEnabled = settings.enableUpload,
             torrentProfile = settings.torrentProfile,
-            cacheSize = settings.cacheSize
+            cacheSize = settings.cacheSize,
+            route = route
         )
         engine?.takeIf { engineConfigurationKey == configurationKey }?.let { return it }
 

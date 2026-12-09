@@ -3653,4 +3653,46 @@
     </plurals>
     <string name="player_slow_link_hint_full">Your connection (%1$d Mbps) is slower than this file (%2$d Mbps). Pause for about %3$d min to watch the rest without stopping.</string>
     <string name="player_slow_link_hint_partial">Your connection (%1$d Mbps) is slower than this file (%2$d Mbps). Pausing for about %3$d min gives about %4$d min without stopping.</string>
+    <string name="settings_vpn_enable">WireGuard VPN</string>
+    <string name="settings_vpn_status_no_file">Add a WireGuard file first. The tunnel only carries this app’s traffic.</string>
+    <string name="settings_vpn_status_off">Off. Torrents, Usenet and the rest of the app connect directly.</string>
+    <string name="settings_vpn_status_permission">Android needs your permission to start the VPN.</string>
+    <string name="settings_vpn_status_connecting">Connecting…</string>
+    <string name="settings_vpn_status_connected">Connected. Torrents, Usenet and the rest of the app’s traffic leave through the tunnel.</string>
+    <string name="settings_vpn_status_failed">Not connected: %1$s. Torrents and Usenet won’t start until it is.</string>
+    <string name="settings_vpn_failure_lost">Android or another VPN app stopped it</string>
+    <string name="settings_vpn_stats">Last handshake %1$s ago · %2$s down · %3$s up</string>
+    <string name="settings_vpn_stats_no_handshake">No handshake yet · %1$s down · %2$s up</string>
+    <string name="settings_vpn_allow">Allow the VPN</string>
+    <string name="settings_vpn_allow_description">Android asks once before an app may run a VPN.</string>
+    <string name="settings_vpn_retry">Connect again</string>
+    <string name="settings_vpn_file">WireGuard file</string>
+    <string name="settings_vpn_file_saved">Connects to %1$s</string>
+    <string name="settings_vpn_file_missing_tv">Send the .conf file your VPN service gives out from your phone. It stays on this TV.</string>
+    <string name="settings_vpn_file_add">Add</string>
+    <string name="settings_vpn_file_replace">Replace</string>
+    <string name="settings_vpn_bypass_lan">Keep the local network outside</string>
+    <string name="settings_vpn_bypass_lan_description">Servers on your home network, such as Plex or Jellyfin, stay reachable. Applies when the file sends all traffic through the tunnel.</string>
+    <string name="settings_vpn_remove">Remove WireGuard file</string>
+    <string name="settings_vpn_remove_description">Turns the VPN off and deletes the file from this TV.</string>
+    <string name="settings_vpn_qr_instruction">Scan with your phone to send a WireGuard .conf file</string>
+    <string name="settings_vpn_qr_received">WireGuard file saved</string>
+    <string name="settings_vpn_problem_empty">Paste a WireGuard file.</string>
+    <string name="settings_vpn_problem_too_long">That is too long to be a WireGuard file.</string>
+    <string name="settings_vpn_problem_no_interface">There is no [Interface] section.</string>
+    <string name="settings_vpn_problem_no_private_key">The [Interface] section has no PrivateKey.</string>
+    <string name="settings_vpn_problem_no_address">The [Interface] section has no Address.</string>
+    <string name="settings_vpn_problem_no_peer">There is no [Peer] section.</string>
+    <string name="settings_vpn_problem_no_public_key">A [Peer] section has no PublicKey.</string>
+    <string name="settings_vpn_problem_no_endpoint">A [Peer] section has no Endpoint.</string>
+    <string name="settings_vpn_problem_no_allowed_ips">A [Peer] section has no AllowedIPs.</string>
+    <string name="settings_vpn_problem_refused">The file was refused: %1$s</string>
+    <string name="web_wireguard_title">WireGuard VPN</string>
+    <string name="web_wireguard_subtitle">Paste the .conf file your VPN service gives out, or choose it, and send it to the TV. It stays on the TV and is never synced. Only the app uses the tunnel, and it replaces any other VPN running on the TV.</string>
+    <string name="web_wireguard_choose">Choose file</string>
+    <string name="web_wireguard_send">Send to TV</string>
+    <string name="web_wireguard_placeholder">[Interface]\nPrivateKey = …\nAddress = …\n\n[Peer]\n…</string>
+    <string name="web_wireguard_sending">Sending…</string>
+    <string name="web_wireguard_saved">Saved on the TV. Turn the VPN on there.</string>
+    <string name="web_wireguard_connection_error">The TV could not be reached. Is the QR code still showing?</string>
 </resources>

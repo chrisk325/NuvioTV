@@ -63,6 +63,8 @@ internal fun PlaybackP2pSection(
         onClick = onClearTorrentCache,
         enabled = p2p.cacheClearEnabled
     )
+    // Torrents are what the VPN is most often for, so it is set here as in the AIOStreams apps.
+    WireGuardVpnSettingsRows()
 }
 
 @Composable

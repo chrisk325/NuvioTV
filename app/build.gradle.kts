@@ -677,6 +677,9 @@ dependencies {
 
     add("fullImplementation", files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
     add("fullImplementation", libs.jsoup)
+    // WireGuard's own userspace tunnel behind a VpnService for this app only. Full builds only:
+    // Google Play allows VpnService only in apps that are VPNs.
+    add("fullImplementation", "com.wireguard.android:tunnel:1.0.20260102")
     add("fullImplementation", "com.fasterxml.jackson.core:jackson-databind:2.17.0")
     add("fullImplementation", "com.fasterxml.jackson.module:jackson-module-kotlin:2.17.0")
     add("fullImplementation", libs.nicehttp)
