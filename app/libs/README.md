@@ -11,6 +11,10 @@ hardware decoders reject; 8-bit 4:2:0 H.264 is never claimed and stays on MediaC
 The current AAR was built from FFmpeg 7.0.3 with NDK 29.0.14206865 (`ANDROID_ABI=24`) via
 `ffmpeg-decoder-downmix` (see its README).
 
+armeabi-v7a is configured with `--disable-armv5te`: FFmpeg's ARMv5TE `ff_mlp_filter_channel_arm`
+crashed with SIGSEGV decoding TrueHD on 32-bit ARM devices; the C fallback is used instead
+(ARMv6, VFP and NEON stay enabled). Only the armeabi-v7a `libffmpegJNI.so` changed in that rebuild.
+
 Complete [build instructions](https://github.com/androidx/media/blob/release/libraries/decoder_ffmpeg/README.md).
 
 To assemble ``.aar``:
