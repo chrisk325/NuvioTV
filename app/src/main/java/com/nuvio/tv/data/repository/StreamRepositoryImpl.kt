@@ -13,6 +13,8 @@ import com.nuvio.tv.core.plugin.resolvePluginSeasonEpisode
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.core.usenet.BuiltInUsenetService
+import com.nuvio.tv.core.usenet.TorznabConfiguration
+import com.nuvio.tv.core.usenet.TorznabSourceService
 import com.nuvio.tv.core.usenet.RemuxDb
 import com.nuvio.tv.core.usenet.UnplayableReleases
 import com.nuvio.tv.core.usenet.UsenetSourceConfiguration
@@ -72,6 +74,7 @@ class StreamRepositoryImpl @Inject constructor(
     private val localDebridAvailabilityService: LocalDebridAvailabilityService,
     private val usenetSourceSettings: UsenetSourceSettings,
     private val builtInUsenetService: BuiltInUsenetService,
+    private val torznabSourceService: TorznabSourceService,
     private val serverStreams: ServerStreams
 ) : StreamRepository {
     private val streamSearchSessions = StreamSearchSessionCache()
@@ -95,6 +98,8 @@ class StreamRepositoryImpl @Inject constructor(
     private sealed interface StreamSourceUpdate {
         data class Addon(val group: AddonStreams) : StreamSourceUpdate
         data class Usenet(val groups: List<AddonStreams>) : StreamSourceUpdate
+        /** Already checked against the debrid cache by the Torznab search. */
+        data class Torznab(val group: AddonStreams) : StreamSourceUpdate
     }
 
     private data class StreamSourceConfigurationSnapshot(
@@ -279,7 +284,8 @@ class StreamRepositoryImpl @Inject constructor(
 
             val usenetAddonName = usenetSources.customAddonName.ifBlank { BuiltInUsenetService.GROUP_NAME }
             val attemptedAddonNames = streamAddons.map { it.displayName } + serverSources.map { it.name } +
-                if (usenetSources.ready) listOf(usenetAddonName) else emptyList()
+                (if (usenetSources.ready) listOf(usenetAddonName) else emptyList()) +
+                if (usenetSources.torznab.ready) listOf(TorznabConfiguration.GROUP_NAME) else emptyList()
             val attemptedFailures = java.util.Collections.synchronizedList(
                 mutableListOf<StreamAttemptFailure>()
             )
@@ -293,7 +299,7 @@ class StreamRepositoryImpl @Inject constructor(
                 val resultChannel = Channel<StreamSourceUpdate>(Channel.UNLIMITED)
                 
                 // Track number of pending jobs
-                val totalJobs = streamAddons.size + 2 + serverSources.size
+                val totalJobs = streamAddons.size + 3 + serverSources.size
                 val completedJobs = java.util.concurrent.atomic.AtomicInteger(0)
 
                 launch {
@@ -311,6 +317,29 @@ class StreamRepositoryImpl @Inject constructor(
                         if (e is CancellationException) throw e
                         Log.e(TAG, "Built-in Usenet search failed: ${e.javaClass.simpleName}")
                         attemptedFailures += StreamAttemptFailure(usenetAddonName,
+                            StreamFailureKind.REQUEST_FAILED,
+                            context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_request_failed))
+                    } finally {
+                        if (completedJobs.incrementAndGet() >= totalJobs) resultChannel.close()
+                    }
+                }
+
+                launch {
+                    try {
+                        if (!usenetSources.torznab.ready) return@launch
+                        val found = torznabSourceService.search(usenetSources, type, videoId, season, episode, contentId)
+                            ?: return@launch
+                        found.failures.forEach {
+                            attemptedFailures += StreamAttemptFailure(TorznabConfiguration.GROUP_NAME,
+                                StreamFailureKind.REQUEST_FAILED, it)
+                        }
+                        if (found.streams.isNotEmpty()) resultChannel.send(StreamSourceUpdate.Torznab(
+                            AddonStreams(TorznabConfiguration.GROUP_NAME, null, found.streams)))
+                    } catch (e: Exception) {
+                        // Like addon jobs: a failure here must not cancel the sibling searches.
+                        if (e is CancellationException) throw e
+                        Log.e(TAG, "Torznab search failed: ${e.javaClass.simpleName}")
+                        attemptedFailures += StreamAttemptFailure(TorznabConfiguration.GROUP_NAME,
                             StreamFailureKind.REQUEST_FAILED,
                             context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_request_failed))
                     } finally {
@@ -465,6 +494,7 @@ class StreamRepositoryImpl @Inject constructor(
                         // Each update replaces the entire snapshot: sorting, deduplication or the
                         // result limit can remove releases from a previously emitted group.
                         is StreamSourceUpdate.Usenet -> usenetResults = result.groups
+                        is StreamSourceUpdate.Torznab -> mergePresentedResult(accumulatedResults, result.group, debridSettings)
                     }
                     val groups = accumulatedResults.associateByTo(linkedMapOf()) { it.addonName }
                     usenetResults.forEach { group ->

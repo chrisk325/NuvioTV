@@ -59,6 +59,7 @@ internal fun UsenetSettingsContent(
     val stats by sourcesViewModel.stats.collectAsStateWithLifecycle()
     val phoneSetup by sourcesViewModel.phoneSetup.collectAsStateWithLifecycle()
     val providerTune by sourcesViewModel.providerTune.collectAsStateWithLifecycle()
+    val torrentDebridReady by sourcesViewModel.torrentDebridReady.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     // Opens what still has to be set up; everything else starts closed.
     var expandedNames by rememberSaveable(sources.profileId, sources.loaded) {
@@ -107,6 +108,15 @@ internal fun UsenetSettingsContent(
                             onStart = sourcesViewModel::startTune, onStop = sourcesViewModel::stopTune,
                             onApply = sourcesViewModel::applyTune, onDismiss = sourcesViewModel::closeTune)
                     }
+                }
+            }
+            item(key = "torznab_sources") {
+                key(sources.profileId) {
+                    if (sources.loaded) TorznabSourcesCard(sources.configuration,
+                        update = { sourcesViewModel.update(it, sources.profileId) },
+                        testIndexer = sourcesViewModel::test,
+                        debridReady = torrentDebridReady,
+                        indexerStatuses = indexerStatuses)
                 }
             }
             item(key = "usenet_settings") {

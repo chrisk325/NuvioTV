@@ -436,6 +436,7 @@ class StreamRepositoryPluginIsolationTest {
                 builtInUsenetService = mockk<BuiltInUsenetService> {
                     every { search(any(), any(), any(), any(), any()) } returns usenetResults
                 },
+                torznabSourceService = mockk(relaxed = true),
                 serverStreams = mockk {
                     every { isNativeRequest(any()) } returns false
                     every { revision } returns 0

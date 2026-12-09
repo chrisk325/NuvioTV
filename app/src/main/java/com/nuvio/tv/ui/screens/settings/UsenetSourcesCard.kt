@@ -455,11 +455,11 @@ internal fun UsenetSourcesCard(
 
 /** How many sources a section holds and how many of them are switched on. */
 @Composable
-private fun sourcesSummary(count: Int, enabled: Int, @PluralsRes plural: Int): String =
+internal fun sourcesSummary(count: Int, enabled: Int, @PluralsRes plural: Int): String =
     if (count == 0) stringResource(R.string.usenet_section_none)
     else stringResource(R.string.usenet_section_enabled_count, pluralStringResource(plural, count, count), enabled)
 
-private fun <T> List<T>.moved(position: Int, delta: Int): List<T> = toMutableList().apply {
+internal fun <T> List<T>.moved(position: Int, delta: Int): List<T> = toMutableList().apply {
     val item = removeAt(position); add(position + delta, item)
 }
 
@@ -468,7 +468,7 @@ private fun <T> List<T>.moved(position: Int, delta: Int): List<T> = toMutableLis
  * Without either, what the indexer last reported left for today.
  */
 @Composable
-private fun indexerStatusLabel(status: IndexerStatus?, now: Long): String? {
+internal fun indexerStatusLabel(status: IndexerStatus?, now: Long): String? {
     if (status == null) return null
     if (status.pausedUntil > now) {
         return stringResource(R.string.usenet_indexer_paused,
@@ -557,8 +557,10 @@ private fun ProviderEditor(item: UsenetProvider, isNew: Boolean, test: suspend (
 }
 
 @Composable
-private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (UsenetIndexer) -> Boolean,
-    onDismiss: () -> Unit, onSetUpFromPhone: (() -> Unit)?, onSave: (UsenetIndexer) -> Unit) {
+internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (UsenetIndexer) -> Boolean,
+    onDismiss: () -> Unit, onSetUpFromPhone: (() -> Unit)?, onSave: (UsenetIndexer) -> Unit,
+    addTitle: Int = R.string.usenet_add_indexer, editTitle: Int = R.string.usenet_edit_indexer,
+    hint: Int = R.string.usenet_indexer_hint) {
     var name by remember { mutableStateOf(item.name) }
     var url by remember { mutableStateOf(item.apiUrl) }
     var path by remember { mutableStateOf(item.apiPath) }
@@ -601,7 +603,7 @@ private fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (Us
             onOptionSelected = { searchMode = it; choosingMode = false }, onDismiss = { choosingMode = false })
         return
     }
-    NuvioDialog(title = stringResource(if (isNew) R.string.usenet_add_indexer else R.string.usenet_edit_indexer), subtitle = stringResource(R.string.usenet_indexer_hint), onDismiss = onDismiss) {
+    NuvioDialog(title = stringResource(if (isNew) addTitle else editTitle), subtitle = stringResource(hint), onDismiss = onDismiss) {
         // Scrolls, so the buttons below stay on screen.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (isNew && onSetUpFromPhone != null) PhoneSetupRow(onSetUpFromPhone)
