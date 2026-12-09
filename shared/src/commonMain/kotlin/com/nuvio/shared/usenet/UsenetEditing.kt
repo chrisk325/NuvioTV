@@ -98,11 +98,14 @@ class UsenetIndexerDraft internal constructor(i: UsenetIndexer, val isNew: Boole
     var searchMode: String = i.searchMode.name
     var strictTitleMatching = i.strictTitleMatching
     var rejectConflictingIds = i.rejectConflictingIds
+    private val protocol = i.protocol
+    /** A Torznab (torrent) indexer rather than a Newznab one. */
+    val isTorznab: Boolean get() = protocol == IndexerProtocol.TORZNAB
 
     fun build() = UsenetIndexer(id, name.trim(), apiUrl.trim(), apiKey.trim(), enabled, priority, apiPath.trim(),
         fetchResultsLimit.takeIf { it >= 0 },
         UsenetSearchMode.entries.firstOrNull { it.name == searchMode } ?: UsenetSearchMode.AUTO,
-        strictTitleMatching, rejectConflictingIds)
+        strictTitleMatching, rejectConflictingIds, protocol)
 }
 
 fun UsenetManager.options(): UsenetOptions = UsenetOptions(sources, settings)
@@ -119,7 +122,12 @@ fun UsenetManager.providerDraft(id: String?): UsenetProviderDraft =
     sources.providers.firstOrNull { it.id == id }?.let { UsenetProviderDraft(it, false) } ?: UsenetProviderDraft(newProvider(), true)
 
 fun UsenetManager.indexerDraft(id: String?): UsenetIndexerDraft =
-    sources.indexers.firstOrNull { it.id == id }?.let { UsenetIndexerDraft(it, false) } ?: UsenetIndexerDraft(newIndexer(), true)
+    (sources.indexers + sources.torznab.indexers).firstOrNull { it.id == id }?.let { UsenetIndexerDraft(it, false) }
+        ?: UsenetIndexerDraft(newIndexer(), true)
+
+fun UsenetManager.torznabIndexerDraft(id: String?): UsenetIndexerDraft =
+    sources.torznab.indexers.firstOrNull { it.id == id }?.let { UsenetIndexerDraft(it, false) }
+        ?: UsenetIndexerDraft(newTorznabIndexer(), true)
 
 /** Sets a provider's port, TLS and connection allowance (Tune connections › Apply). */
 @Throws(Exception::class)

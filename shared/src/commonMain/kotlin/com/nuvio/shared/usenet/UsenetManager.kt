@@ -60,6 +60,7 @@ class UsenetManager internal constructor(
         { IndexerRoute.of(settingsStore.read()) }, { proxyTransport })
     val remuxDb = RemuxDb(http, deviceStore)
     val search = BuiltInUsenetService(client, tmdb, unplayable, stats, remuxDb) { settingsStore.read() }
+    val torznab = TorznabSourceService(search, client)
     val engine = UsenetEngine(http, { settingsStore.read() }, stats, unplayable, profileIndex)
 
     // --- Settings ------------------------------------------------------------------------------
@@ -107,21 +108,29 @@ class UsenetManager internal constructor(
     @Throws(Exception::class)
     fun saveIndexer(indexer: UsenetIndexer) {
         indexer.validate()
-        updateSources(sources.copy(indexers = sources.indexers.replaceOrAdd(indexer) { it.id }))
+        if (indexer.protocol == IndexerProtocol.TORZNAB) {
+            val torznab = sources.torznab
+            updateSources(sources.copy(torznab = torznab.copy(indexers = torznab.indexers.replaceOrAdd(indexer) { it.id })))
+        } else {
+            updateSources(sources.copy(indexers = sources.indexers.replaceOrAdd(indexer) { it.id }))
+        }
     }
 
     @Throws(Exception::class)
     fun removeProvider(id: String) = updateSources(sources.copy(providers = sources.providers.filterNot { it.id == id }))
 
     @Throws(Exception::class)
-    fun removeIndexer(id: String) = updateSources(sources.copy(indexers = sources.indexers.filterNot { it.id == id }))
+    fun removeIndexer(id: String) = updateSources(sources.copy(indexers = sources.indexers.filterNot { it.id == id },
+        torznab = sources.torznab.copy(indexers = sources.torznab.indexers.filterNot { it.id == id })))
 
     /** Moves a provider up (-1) or down (+1) within its priority. */
     @Throws(Exception::class)
     fun moveProvider(id: String, offset: Int) = updateSources(sources.copy(providers = moved(sources.providers, id, offset, { it.id }, { it.priority })))
 
     @Throws(Exception::class)
-    fun moveIndexer(id: String, offset: Int) = updateSources(sources.copy(indexers = moved(sources.indexers, id, offset, { it.id }, { it.priority })))
+    fun moveIndexer(id: String, offset: Int) = updateSources(sources.copy(
+        indexers = moved(sources.indexers, id, offset, { it.id }, { it.priority }),
+        torznab = sources.torznab.copy(indexers = moved(sources.torznab.indexers, id, offset, { it.id }, { it.priority }))))
 
     private fun <T> moved(list: List<T>, id: String, offset: Int, idOf: (T) -> String, priorityOf: (T) -> Int): List<T> {
         val index = list.indexOfFirst { idOf(it) == id }
@@ -132,6 +141,29 @@ class UsenetManager internal constructor(
 
     fun newProvider(): UsenetProvider = UsenetProvider(name = "Provider ${sources.providers.size + 1}")
     fun newIndexer(): UsenetIndexer = UsenetIndexer(name = "Indexer ${sources.indexers.size + 1}", apiPath = DEFAULT_API_PATH)
+    fun newTorznabIndexer(): UsenetIndexer = UsenetIndexer(name = "Torznab ${sources.torznab.indexers.size + 1}",
+        apiPath = DEFAULT_API_PATH, protocol = IndexerProtocol.TORZNAB)
+
+    // --- Torznab -------------------------------------------------------------------------------
+
+    val torznabSettings: TorznabConfiguration get() = sources.torznab
+
+    @Throws(Exception::class)
+    fun setTorznabEnabled(enabled: Boolean) = updateSources(sources.copy(torznab = sources.torznab.copy(enabled = enabled)))
+
+    @Throws(Exception::class)
+    fun setTorznabOnlyCached(onlyCached: Boolean) = updateSources(sources.copy(torznab = sources.torznab.copy(onlyCached = onlyCached)))
+
+    /** 0 lists every cached result. */
+    @Throws(Exception::class)
+    fun setTorznabMaxResults(maxResults: Int) = updateSources(sources.copy(torznab = sources.torznab.copy(maxResults = maxResults)))
+
+    fun searchesTorznab(type: String): Boolean = sources.torznab.ready && type.lowercase() in BUILT_IN_USENET_TYPES
+
+    /** Torrents from the Torznab indexers; [cacheCheck] marks their debrid cache state. */
+    suspend fun torznabSearch(type: String, videoId: String, season: Int?, episode: Int?, contentId: String?,
+        catalogTitle: String?, catalogYear: Int?, cacheCheck: suspend (List<AddonStreams>) -> List<AddonStreams>): TorznabSearchResult? =
+        torznab.search(sources, type, videoId, season, episode, contentId, catalogTitle, catalogYear, cacheCheck)
 
     fun indexerStatus(indexer: UsenetIndexer): IndexerStatus = client.status(indexer)
 

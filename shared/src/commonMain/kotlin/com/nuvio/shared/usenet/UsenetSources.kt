@@ -80,7 +80,9 @@ data class UsenetIndexer(
     /** Hide ambiguous title matches: extra title words must be confirmed (off by default). */
     val strictTitleMatching: Boolean = false,
     /** A title search drops a release whose reported IMDb / TMDB / TVDB ID disagrees with the title's. */
-    val rejectConflictingIds: Boolean = true
+    val rejectConflictingIds: Boolean = true,
+    /** Newznab indexers list NZBs; Torznab indexers (Jackett, Prowlarr) list torrents played through debrid. */
+    val protocol: IndexerProtocol = IndexerProtocol.NEWZNAB
 ) {
     /** [apiUrl] with [apiPath] appended; a URL that already ends with the path is used as is. */
     fun endpointUrl(): Url? {
@@ -122,6 +124,42 @@ enum class UsenetSort { QUALITY, LARGEST, SMALLEST, NEWEST, INDEXER }
 
 @Serializable
 enum class UsenetSearchMode { AUTO, FORCED_QUERY, BOTH }
+
+@Serializable
+enum class IndexerProtocol { NEWZNAB, TORZNAB }
+
+/**
+ * Torznab indexers, searched like Newznab ones; their torrents play through the debrid service
+ * connected in Settings › Debrid, so they need no Usenet provider.
+ */
+@Serializable
+data class TorznabConfiguration(
+    val enabled: Boolean = false,
+    val indexers: List<UsenetIndexer> = emptyList(),
+    /** On: torrents the debrid service has not cached are hidden, since they cannot play at once. */
+    val onlyCached: Boolean = true,
+    /** [UsenetSourceConfiguration.UNLIMITED_RESULTS] lists every cached result. */
+    val maxResults: Int = 50
+) {
+    val ready: Boolean get() = enabled && indexers.any { it.enabled }
+
+    val resultLimit: Int get() = if (maxResults == UsenetSourceConfiguration.UNLIMITED_RESULTS) Int.MAX_VALUE else maxResults
+
+    fun normalized() = copy(indexers = indexers.map { it.copy(protocol = IndexerProtocol.TORZNAB) }.sortedBy { it.priority })
+
+    fun validate() {
+        require(indexers.size <= 20) { "Too many Torznab indexers" }
+        require(indexers.map { it.id }.distinct().size == indexers.size)
+        require(indexers.all { it.protocol == IndexerProtocol.TORZNAB })
+        indexers.forEach { it.validate() }
+        require(maxResults == UsenetSourceConfiguration.UNLIMITED_RESULTS ||
+            maxResults in 1..UsenetSourceConfiguration.MAX_LISTED_RESULTS)
+    }
+
+    companion object {
+        const val GROUP_NAME = "Torznab"
+    }
+}
 
 const val DEFAULT_USENET_ADDON_NAME_FORMAT = "{indexer.name}"
 internal const val LEGACY_USENET_INDEXER_NAME_TOKEN = "{indexer}"
@@ -224,7 +262,9 @@ data class UsenetSourceConfiguration(
     /** The label of each result's group ("{indexer.name}" by default: one group per indexer). */
     val addonNameFormat: String = DEFAULT_USENET_ADDON_NAME_FORMAT,
     /** Set: every Usenet result is listed under this one name instead of [addonNameFormat]'s. */
-    val customAddonName: String = ""
+    val customAddonName: String = "",
+    /** Torrent indexers, a separate source from Usenet with its own switch. */
+    val torznab: TorznabConfiguration = TorznabConfiguration()
 ) {
     fun rules(key: UsenetCriterion): UsenetFilterRules = when (key) {
         UsenetCriterion.INDEXER -> categoryFilters[key]?.let { saved ->
@@ -274,7 +314,8 @@ data class UsenetSourceConfiguration(
     fun servers(): List<String> = providers.filter { it.enabled }.map { it.serverUrl() }
 
     /** List order is the hierarchy: by priority, then by the user's order within a priority. */
-    fun normalized() = copy(providers = providers.sortedBy { it.priority }, indexers = indexers.sortedBy { it.priority })
+    fun normalized() = copy(providers = providers.sortedBy { it.priority }, indexers = indexers.sortedBy { it.priority },
+        torznab = torznab.normalized())
 
     fun validate() {
         require(providers.size <= 64 && indexers.size <= 20) { "Too many providers or indexers" }
@@ -282,6 +323,8 @@ data class UsenetSourceConfiguration(
         require(indexers.map { it.id }.distinct().size == indexers.size)
         providers.forEach { it.validate() }
         indexers.forEach { it.validate() }
+        require(indexers.none { it.protocol == IndexerProtocol.TORZNAB }) { "Torznab indexers belong in the Torznab list" }
+        torznab.validate()
         require(providers.filter { it.enabled }.sumOf { it.connections } <= 4096) { "Total connections exceed 4096" }
         require(minResolution in listOf(0, 480, 720, 1080, 2160))
         require(nameTemplate.length <= 4000 && descriptionTemplate.length <= 4000) { "Template too long" }

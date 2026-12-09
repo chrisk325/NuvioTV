@@ -280,6 +280,82 @@ class NewznabClient internal constructor(
 
     private fun now() = currentTimeMillis()
 
+    /** Requests that report redirects instead of following them: a .torrent link may redirect to a magnet. */
+    private val torrentHttp: HttpClient by lazy { http.config { followRedirects = false } }
+
+    /**
+     * The info hash of a Torznab release that only gave a .torrent link. Jackett and Prowlarr often
+     * answer that link with a redirect to a magnet, which names the hash; otherwise the .torrent file
+     * is read and hashed. Null when neither works. Goes through the indexer proxy like searches (where
+     * only a magnet answer is read).
+     */
+    suspend fun torrentInfoHash(link: String): String? {
+        var url = runCatching { Url(link) }.getOrNull() ?: return null
+        repeat(MAX_TORRENT_REDIRECTS) {
+            val answer = try { torrentRequest(url) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { return null } ?: return null
+            val location = answer.location
+            when {
+                answer.code in 300..399 && location != null -> {
+                    if (location.startsWith("magnet:", ignoreCase = true)) return TorznabProtocol.magnetInfoHash(location)
+                    url = TorznabProtocol.resolve(url, location)?.let { runCatching { Url(it) }.getOrNull() } ?: return null
+                }
+                answer.code in 200..299 -> {
+                    val body = answer.body ?: return null
+                    // Some indexers answer with the magnet as text.
+                    val text = body.copyOf(minOf(body.size, 2048)).decodeToString().trim()
+                    if (text.startsWith("magnet:", ignoreCase = true)) return TorznabProtocol.magnetInfoHash(text)
+                    return if (answer.binary) TorznabProtocol.torrentInfoHash(body) else null
+                }
+                else -> return null
+            }
+        }
+        return null
+    }
+
+    private class TorrentAnswer(val code: Int, val location: String?, val body: ByteArray?, val binary: Boolean)
+
+    private suspend fun torrentRequest(url: Url): TorrentAnswer? = when (val current = route()) {
+        IndexerRoute.Direct -> {
+            val response = torrentHttp.get(url) {
+                header(USER_AGENT, agent())
+                header("Cache-Control", "no-store")
+                timeout { requestTimeoutMillis = 15_000; connectTimeoutMillis = 10_000; socketTimeoutMillis = 10_000 }
+            }
+            val body = if (response.status.value in 200..299) readLimited(response, MAX_TORRENT_BYTES) else null
+            TorrentAnswer(response.status.value, response.headers["Location"], body, binary = true)
+        }
+        IndexerRoute.Unavailable -> null
+        is IndexerRoute.Via -> {
+            val transport = transport() ?: return null
+            val result = transport.send(url.toString(), "GET", mapOf(USER_AGENT to agent(), "Cache-Control" to "no-store"),
+                current.proxy, 15.0)
+            if (result.status <= 0) null
+            else TorrentAnswer(result.status, result.headers.entries.firstOrNull { it.key.equals("Location", true) }?.value,
+                result.body?.encodeToByteArray(), binary = false)
+        }
+    }
+
+    private suspend fun readLimited(response: HttpResponse, limit: Int): ByteArray {
+        val channel = response.bodyAsChannel()
+        val buffer = ByteArray(64 * 1024)
+        val out = ArrayList<ByteArray>()
+        var total = 0
+        while (true) {
+            val read = channel.readAvailable(buffer, 0, buffer.size)
+            if (read < 0) break
+            if (read == 0) continue
+            total += read
+            check(total <= limit) { "Response is too large" }
+            out += buffer.copyOf(read)
+        }
+        val bytes = ByteArray(total)
+        var at = 0
+        for (chunk in out) { chunk.copyInto(bytes, at); at += chunk.size }
+        return bytes
+    }
+
     private suspend fun get(url: Url): IndexerResponse = when (val current = route()) {
         IndexerRoute.Direct -> getDirect(url)
         // Never a direct request instead: the indexer would see the device's address.
@@ -326,6 +402,8 @@ class NewznabClient internal constructor(
 
     private companion object {
         const val MAX_XML_BYTES = 4 * 1024 * 1024
+        const val MAX_TORRENT_BYTES = 8 * 1024 * 1024
+        const val MAX_TORRENT_REDIRECTS = 5
         const val CAPS_TTL_MS = 7L * 24 * 3600 * 1000
         const val THROTTLE_MS = 60_000L
         const val MAX_THROTTLE_MS = 15 * 60_000L

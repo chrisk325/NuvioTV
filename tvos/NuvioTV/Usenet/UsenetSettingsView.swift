@@ -17,6 +17,7 @@ struct UsenetSettingsView: View {
     struct EditTarget: Identifiable {
         let id: String
         let existing: String?
+        var torznab = false
     }
 
     var body: some View {
@@ -90,6 +91,8 @@ struct UsenetSettingsView: View {
             } footer: {
                 Text("Every enabled indexer is searched and the results merged. Equal priorities share the work; with fallback search, lower priorities are only searched when higher ones find nothing.")
             }
+
+            torznabSection
 
             Section("Search results") {
                 NavigationLink {
@@ -282,10 +285,58 @@ struct UsenetSettingsView: View {
             }
         }
         .sheet(item: $editingIndexer) { target in
-            UsenetIndexerEditor(draft: usenet.indexerDraft(id: target.existing)) {
+            UsenetIndexerEditor(draft: target.torznab ? usenet.torznabIndexerDraft(id: target.existing)
+                                                      : usenet.indexerDraft(id: target.existing)) {
                 editingIndexer = nil
                 revision += 1
             }
+        }
+    }
+
+    // MARK: Torznab
+
+    /// Torrent indexers (Jackett, Prowlarr), a source of their own: their torrents play through the
+    /// debrid service, so nothing here depends on Usenet providers.
+    @ViewBuilder private var torznabSection: some View {
+        let torznab = usenet.torznabSettings
+        Section {
+            Toggle("Torznab sources", isOn: Binding(get: { torznab.enabled },
+                                                    set: { on in save { try usenet.setTorznabEnabled(enabled: on) } }))
+            if !app.core.debrid.hasAnyProvider {
+                Label("Connect TorBox, Premiumize or Real-Debrid in Settings ▸ Debrid to play torrents. Torznab isn't searched until then.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+            } else if torznab.enabled && !torznab.ready {
+                Label("Add and switch on a Torznab indexer.", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            ForEach(torznab.indexers, id: \.id) { indexer in
+                Button {
+                    editingIndexer = EditTarget(id: indexer.id, existing: indexer.id, torznab: true)
+                } label: {
+                    SourceRow(
+                        title: indexer.name,
+                        detail: "\(indexer.endpoint.components(separatedBy: "?").first ?? "") · priority \(indexer.priority)",
+                        status: indexerStatus(indexer),
+                        enabled: indexer.enabled
+                    )
+                }
+            }
+            Button {
+                editingIndexer = EditTarget(id: UUID().uuidString, existing: nil, torznab: true)
+            } label: {
+                Label("Add Torznab indexer", systemImage: "plus")
+            }
+            Toggle("Only cached torrents", isOn: Binding(get: { torznab.onlyCached },
+                                                         set: { on in save { try usenet.setTorznabOnlyCached(onlyCached: on) } }))
+            ChoiceRow(title: "Result limit",
+                      options: [("10", "10"), ("25", "25"), ("50", "50"), ("100", "100"), ("200", "200"), ("0", "No limit")],
+                      selection: Binding(get: { String(torznab.maxResults) },
+                                         set: { value in save { try usenet.setTorznabMaxResults(maxResults: Int32(value) ?? 50) } }))
+        } header: {
+            Text("Torznab (torrents)")
+        } footer: {
+            Text("Searches torrent indexers such as Jackett or Prowlarr, using the same filters and sorting as Usenet results. Torrents play through your debrid service. Only cached torrents hides those your debrid service hasn't cached, since they can't play right away.")
         }
     }
 
@@ -536,7 +587,7 @@ struct UsenetIndexerEditor: View {
             List {
                 Section {
                     TextField("Name", text: text(\.name) { $0.name = $1 })
-                    TextField("URL (https://api.nzbgeek.info/)", text: text(\.apiUrl) { $0.apiUrl = $1 })
+                    TextField(draft.isTorznab ? "Torznab feed URL" : "URL (https://api.nzbgeek.info/)", text: text(\.apiUrl) { $0.apiUrl = $1 })
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("API path (/api)", text: text(\.apiPath) { $0.apiPath = $1 })
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -551,9 +602,11 @@ struct UsenetIndexerEditor: View {
                     ChoiceRow(title: "Search mode", options: [("AUTO", "Automatic"), ("FORCED_QUERY", "Forced query"), ("BOTH", "Both")],
                               selection: Binding(get: { draft.searchMode }, set: { draft.searchMode = $0; revision += 1 }))
                 } header: {
-                    Text(draft.isNew ? "New indexer" : draft.name)
+                    Text(draft.isNew ? (draft.isTorznab ? "New Torznab indexer" : "New indexer") : draft.name)
                 } footer: {
-                    Text("The API path is appended to the URL. Leave it empty when the URL already is the complete Newznab endpoint (e.g. Prowlarr's /1/api).")
+                    Text(draft.isTorznab
+                         ? "The Torznab feed URL from Jackett or Prowlarr, such as http://192.168.1.10:9117/api/v2.0/indexers/all/results/torznab, and its API key. The API path is appended to the URL; leave it empty when the URL already is the complete endpoint."
+                         : "The API path is appended to the URL. Leave it empty when the URL already is the complete Newznab endpoint (e.g. Prowlarr's /1/api).")
                 }
                 Section {
                     Toggle("Reject conflicting IDs", isOn: Binding(get: { draft.rejectConflictingIds },

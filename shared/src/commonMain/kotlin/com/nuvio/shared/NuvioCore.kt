@@ -701,26 +701,45 @@ class NuvioCore(
         onUpdate: (StreamsUpdate) -> Unit
     ): CoreSubscription {
         val addonFlow = addonStreamsFlow(type, videoId, embedded, serverVideoId, serverReleased)
-        if (!usenet.searches(type)) return observe(addonFlow) { update ->
+        val searchesUsenet = usenet.searches(type)
+        // Torznab torrents play through the debrid service: without one they are not searched.
+        val searchesTorznab = usenet.searchesTorznab(type) && debrid.hasAnyProvider
+        if (!searchesUsenet && !searchesTorznab) return observe(addonFlow) { update ->
             if (update.groups.any { g -> g.streams.any { it.isUsenet() } }) usenet.engine.prewarm(always = true)
             onUpdate(update)
         }
-        val usenetFlow = usenet.searchFlow(type, videoId, season.takeIf { it >= 0 }, episode.takeIf { it >= 0 },
-            contentId, runtimeMinutes.takeIf { it > 0 }, catalogTitle, catalogYear.takeIf { it > 0 })
+        val usenetFlow = if (!searchesUsenet) null else usenet.searchFlow(type, videoId, season.takeIf { it >= 0 },
+            episode.takeIf { it >= 0 }, contentId, runtimeMinutes.takeIf { it > 0 }, catalogTitle, catalogYear.takeIf { it > 0 })
         val listFirst = usenet.sources.listFirst
         return observe(kotlinx.coroutines.flow.channelFlow {
             var addons: StreamsUpdate? = null
             var builtIn: List<com.nuvio.shared.model.AddonStreams>? = null
-            var builtInDone = false
+            var builtInDone = usenetFlow == null
+            var torrents: com.nuvio.shared.model.AddonStreams? = null
+            var torznabDone = !searchesTorznab
             val failures = mutableListOf<String>()
             fun combined(): StreamsUpdate {
                 val base = addons ?: StreamsUpdate(emptyList(), false, emptyList())
                 val group = builtIn?.let { usenet.arrange(it) }.orEmpty()
-                return StreamsUpdate(if (listFirst) group + base.groups else base.groups + group,
-                    base.isComplete && builtInDone, base.failedAddons + failures)
+                val withUsenet = if (listFirst) group + base.groups else base.groups + group
+                return StreamsUpdate(withUsenet + listOfNotNull(torrents),
+                    base.isComplete && builtInDone && torznabDone, base.failedAddons + failures)
             }
             launch { addonFlow.collect { addons = it; send(combined()) } }
-            launch {
+            if (searchesTorznab) launch {
+                try {
+                    val found = usenet.torznabSearch(type, videoId, season.takeIf { it >= 0 }, episode.takeIf { it >= 0 },
+                        contentId, catalogTitle, catalogYear.takeIf { it > 0 }) { groups -> debrid.annotateCache(groups) }
+                    found?.failures?.let { failures += it }
+                    if (found != null && found.streams.isNotEmpty()) torrents = com.nuvio.shared.model.AddonStreams(
+                        com.nuvio.shared.usenet.TorznabConfiguration.GROUP_NAME, null, found.streams)
+                } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    failures += "${com.nuvio.shared.usenet.TorznabConfiguration.GROUP_NAME}: search failed."
+                }
+                torznabDone = true
+                send(combined())
+            }
+            if (usenetFlow != null) launch {
                 try {
                     usenetFlow.collect { result ->
                         result.groups?.let {
