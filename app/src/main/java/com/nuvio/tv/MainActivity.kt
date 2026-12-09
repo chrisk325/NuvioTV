@@ -386,6 +386,8 @@ open class MainActivity : ComponentActivity() {
         externalPlaybackTracker.activityLauncher = externalPlayerLauncher
 
         PluginRuntimeHooks.onActivityCreate(this)
+        // Before the engines can start, so they wait for the tunnel rather than go direct.
+        com.nuvio.tv.core.vpn.WireGuardVpnInstaller.install(this)
 
         window?.decorView?.post {
             val snapshot = com.nuvio.tv.core.player.DisplayCapabilities.detect(this)
