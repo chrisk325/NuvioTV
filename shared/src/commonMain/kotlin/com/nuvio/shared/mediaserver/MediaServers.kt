@@ -40,6 +40,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -151,11 +152,46 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
     /** Newest titles of a library as previews; titles with an IMDb id open normal add-on details. */
     @Throws(Exception::class)
     suspend fun latest(library: ServerLibrary, start: Int, limit: Int): List<MetaPreview> =
-        if (library.isCollections) collectionsOf(library, start, limit) else get(
-            library.server,
+        if (library.isCollections) collectionsOf(library, start, limit) else newestFirst(library.server,
             "/Users/${library.server.userId}/Items?ParentId=${library.id}&Recursive=true&IncludeItemTypes=Movie,Series" +
-                "&SortBy=DateCreated&SortOrder=Descending&Fields=ProviderIds,Overview,ProductionYear$IMAGE_TYPES&StartIndex=$start&Limit=$limit"
-        )?.objects("Items").orEmpty().mapNotNull { it.toPreview(library.server) }
+                "&SortBy=DateCreated&SortOrder=Descending&Fields=ProviderIds,Overview,ProductionYear,DateCreated$IMAGE_TYPES",
+            start, limit)
+
+    /**
+     * A page of [query] (newest added first). Items the app favourited again after the server
+     * dropped them (AIOMetadata leaves a watched title's list, and re-adding dates it now) keep
+     * their original place: while any are remembered, the list is read whole and ordered by
+     * their original dates.
+     */
+    private suspend fun newestFirst(server: MediaServer, query: String, start: Int, limit: Int): List<MetaPreview> {
+        val originals = originalDates(server)
+        if (originals.isEmpty()) {
+            return get(server, "$query&StartIndex=$start&Limit=$limit")?.objects("Items").orEmpty().mapNotNull { it.toPreview(server) }
+        }
+        val key = "${server.id}|$query"
+        val all = reordered[key]?.takeIf { start > 0 } ?: run {
+            val items = get(server, "$query&StartIndex=0&Limit=$WHOLE_LIBRARY_LIMIT")?.objects("Items").orEmpty()
+            items.withIndex().sortedWith(compareByDescending<IndexedValue<kotlinx.serialization.json.JsonObject>> { (_, item) ->
+                item.nonBlank("Id")?.let { originals[it] } ?: item.str("DateCreated").orEmpty()
+            }.thenBy { it.index }).map { it.value }.mapNotNull { it.toPreview(server) }
+                .also { reordered[key] = it }
+        }
+        return all.drop(start).take(limit)
+    }
+
+    private val reordered = mutableMapOf<String, List<MetaPreview>>()
+
+    private fun originalDatesKey(server: MediaServer) = "mediaserver.originalAdded.${server.id}"
+
+    /** Item id → the DateCreated it had before the app favourited it again. */
+    private fun originalDates(server: MediaServer): Map<String, String> = store.getString(originalDatesKey(server))?.let {
+        runCatching { json.decodeFromString(ORIGINAL_DATES, it) }.getOrNull()
+    }.orEmpty()
+
+    private fun saveOriginalDates(server: MediaServer, dates: Map<String, String>) {
+        val kept = dates.entries.sortedByDescending { it.value }.take(500).associate { it.key to it.value }
+        store.putString(originalDatesKey(server), if (kept.isEmpty()) null else json.encodeToString(ORIGINAL_DATES, kept))
+    }
 
     /**
      * The collections in a Collections library (BoxSets), A–Z, as the Android app lists them: its
@@ -195,11 +231,10 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
             else -> "Movie,Series"
         }
         val genreFilter = genre.takeIf { it.isNotBlank() }?.let { "&Genres=${encodeUrlComponent(it)}" }.orEmpty()
-        return get(
-            library.server,
+        return newestFirst(library.server,
             "/Users/${library.server.userId}/Items?ParentId=${library.id}&Recursive=true&IncludeItemTypes=$types$genreFilter" +
-                "&SortBy=DateCreated&SortOrder=Descending&Fields=ProviderIds,Overview,ProductionYear$IMAGE_TYPES&StartIndex=$start&Limit=$limit"
-        )?.objects("Items").orEmpty().mapNotNull { it.toPreview(library.server) }
+                "&SortBy=DateCreated&SortOrder=Descending&Fields=ProviderIds,Overview,ProductionYear,DateCreated$IMAGE_TYPES",
+            start, limit)
     }
 
     /** The genres used in a library (A–Z), for the Discover genre row. */
@@ -451,7 +486,15 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
             try {
                 val url = "${server.address}/Users/${server.userId}/FavoriteItems/$itemId"
                 val response = if (favorite) http.post(url) { auth(server) } else http.delete(url) { auth(server) }
-                if (response.status.isSuccess()) updated++
+                if (response.status.isSuccess()) {
+                    updated++
+                    // A favourite the user changes is dated by the server again.
+                    val dates = originalDates(server)
+                    if (itemId in dates) {
+                        saveOriginalDates(server, dates - itemId)
+                        reordered.keys.removeAll { it.startsWith("${server.id}|") }
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -876,28 +919,43 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
      * favourite through both; AIOMetadata's Jellyfin emulation (a per-user list) drops it, so a
      * finished movie left the user's library.
      */
-    private suspend fun favoritesOf(targets: List<Pair<MediaServer, String>>): List<Pair<MediaServer, String>> =
+    private suspend fun favoritesOf(targets: List<Pair<MediaServer, String>>): List<HeldFavorite> =
         targets.flatMap { (server, itemId) ->
             val item = runCatching { get(server, "/Users/${server.userId}/Items/$itemId") }
                 .onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return@flatMap emptyList()
-            val own = if (item.obj("UserData")?.bool("IsFavorite") == true) listOf(server to itemId) else emptyList()
+            val own = if (item.obj("UserData")?.bool("IsFavorite") == true)
+                listOf(HeldFavorite(server, itemId, item.nonBlank("DateCreated"))) else emptyList()
             val series = item.nonBlank("SeriesId")?.let { seriesId ->
                 val show = runCatching { get(server, "/Users/${server.userId}/Items/$seriesId") }
                     .onFailure { if (it is CancellationException) throw it }.getOrNull()
-                if (show?.obj("UserData")?.bool("IsFavorite") == true) server to seriesId else null
+                if (show?.obj("UserData")?.bool("IsFavorite") == true) HeldFavorite(server, seriesId, show.nonBlank("DateCreated")) else null
             }
             own + listOfNotNull(series)
-        }.distinct()
+        }.distinctBy { it.server.id to it.itemId }
 
-    /** Sets [favorites] as favourites again where the server dropped them (see [favoritesOf]). */
-    private suspend fun restoreFavorites(favorites: List<Pair<MediaServer, String>>) {
-        for ((server, itemId) in favorites) {
+    /** A favourite read before a played / stop report, with when the server says it was added. */
+    private class HeldFavorite(val server: MediaServer, val itemId: String, val added: String?)
+
+    /**
+     * Sets [favorites] as favourites again where the server dropped them (see [favoritesOf]), and
+     * remembers when each was first added, so library rows keep it in its place.
+     */
+    private suspend fun restoreFavorites(favorites: List<HeldFavorite>) {
+        for (favorite in favorites) {
+            val server = favorite.server
+            val itemId = favorite.itemId
             val still = runCatching { get(server, "/Users/${server.userId}/Items/$itemId") }
                 .onFailure { if (it is CancellationException) throw it }.getOrNull()
                 ?.obj("UserData")?.bool("IsFavorite")
             if (still == true) continue
-            runCatching { http.post("${server.address}/Users/${server.userId}/FavoriteItems/$itemId") { auth(server) } }
-                .onFailure { if (it is CancellationException) throw it }
+            val restored = runCatching { http.post("${server.address}/Users/${server.userId}/FavoriteItems/$itemId") { auth(server) } }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()?.status?.value in 200..299
+            if (restored && favorite.added != null) {
+                // The first date wins: an item restored again keeps its original place.
+                val dates = originalDates(server)
+                if (itemId !in dates) saveOriginalDates(server, dates + (itemId to favorite.added))
+                reordered.keys.removeAll { it.startsWith("${server.id}|") }
+            }
         }
     }
 
@@ -1244,6 +1302,9 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
     private fun quote(s: String) = kotlinx.serialization.json.JsonPrimitive(s).toString()
 
     private companion object {
+        /** How much of a library is read to order it by original dates. */
+        const val WHOLE_LIBRARY_LIMIT = 2000
+        val ORIGINAL_DATES = kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer())
         const val KEY = "mediaservers.v1"
         const val NATIVE = "mediaserver"
         const val MAX_SOURCE_PROBES = 3
