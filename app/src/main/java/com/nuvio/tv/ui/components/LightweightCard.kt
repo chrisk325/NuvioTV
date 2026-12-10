@@ -284,6 +284,7 @@ private class LightweightCardNode(
     private val borderOutlineCache = OutlineCache()
     private var borderStroke: Stroke? = null
 
+    override val shouldAutoInvalidate: Boolean = false
     override val shouldMergeDescendantSemantics: Boolean = true
 
     init {
@@ -325,7 +326,7 @@ private class LightweightCardNode(
         if (prevScale != focusedScale && focused && !pressed && isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
             animateScaleTo(focusedScale, if (focusedScale != 1f) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS)
         }
-        if (focused || pressed) {
+        if (isAttached && (focused || pressed)) {
             if (prevBorder != focusedBorder || prevShape != shape || prevHasGlow != hasEligibleGlow ||
                 prevGlowBlur != glowBlurRadiusPx || prevGlowColor != glowColor || prevSuppress != suppressFocusChrome
             ) {
@@ -344,7 +345,10 @@ private class LightweightCardNode(
     private fun animateScaleTo(target: Float, durationMs: Int) {
         val anim = scaleAnimatable ?: Animatable(1f).also {
             scaleAnimatable = it
-            if (isAttached) invalidatePlacement()
+            if (isAttached) {
+                invalidatePlacement()
+                invalidateDraw()
+            }
         }
         if (anim.targetValue == target && scaleJob?.isActive == true) return
         scaleJob?.cancel()
@@ -356,14 +360,14 @@ private class LightweightCardNode(
         }
     }
 
-    override fun onDetach() {
+    // A card detached mid-animation (scrolled away, row removed) must come back at rest,
+    // not frozen part-way through its pop. If it is still focused when re-attached,
+    // onFocusEvent animates it back up.
+    private fun clearTransientState() {
         zIndexJob?.cancel()
         zIndexJob = null
         scaleJob?.cancel()
         scaleJob = null
-        // A card detached mid-animation (scrolled away, row removed) must come back at rest,
-        // not frozen part-way through its pop. If it is still focused when re-attached,
-        // onFocusEvent animates it back up.
         focused = false
         pressed = false
         directZIndex = NON_FOCUSED_Z_INDEX
@@ -371,16 +375,12 @@ private class LightweightCardNode(
         scaleAnimatable = null
     }
 
+    override fun onDetach() {
+        clearTransientState()
+    }
+
     override fun onReset() {
-        zIndexJob?.cancel()
-        zIndexJob = null
-        scaleJob?.cancel()
-        scaleJob = null
-        focused = false
-        pressed = false
-        directZIndex = NON_FOCUSED_Z_INDEX
-        zIndexAnimatable = null
-        scaleAnimatable = null
+        clearTransientState()
         if (isAttached) {
             invalidatePlacement()
             invalidateDraw()
@@ -408,11 +408,14 @@ private class LightweightCardNode(
                     anim.animateTo(zTarget, Z_INDEX_SPRING)
                 }
             } else {
+                zIndexJob?.cancel()
+                zIndexJob = null
+                zIndexAnimatable = null
                 directZIndex = zTarget
             }
         } else {
             directZIndex = zTarget
-            invalidatePlacement()
+            if (isAttached) invalidatePlacement()
         }
 
         if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
@@ -421,7 +424,7 @@ private class LightweightCardNode(
             animateScaleTo(scaleTarget, durationMs)
         }
 
-        invalidateDraw()
+        if (isAttached) invalidateDraw()
     }
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean = false
@@ -435,7 +438,7 @@ private class LightweightCardNode(
                 if (isAttached && (focusedScale != 1f || scaleAnimatable != null)) {
                     animateScaleTo(1f, UNFOCUS_SCALE_DURATION_MS)
                 }
-                invalidateDraw()
+                if (isAttached) invalidateDraw()
             }
             AndroidKeyEvent.ACTION_UP -> {
                 if (pressed) {
@@ -445,7 +448,7 @@ private class LightweightCardNode(
                         val durationMs = if (focused) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS
                         animateScaleTo(scaleTarget, durationMs)
                     }
-                    invalidateDraw()
+                    if (isAttached) invalidateDraw()
                 }
                 onClick()
             }
@@ -474,9 +477,10 @@ private class LightweightCardNode(
     // layer that measure() places with the focus scale. Glow, border and content therefore all
     // scale together; scaling the border again here would draw it at scale² outside the card.
     override fun ContentDrawScope.draw() {
-        val suppressed = suppressFocusChrome?.value == true
+        val hasFocusOrPress = focused || pressed
+        val suppressed = hasFocusOrPress && suppressFocusChrome?.value == true
         val showGlow = focused && !pressed && !suppressed && hasEligibleGlow
-        val showBorder = (focused || pressed) && !suppressed && focusedBorder != Border.None
+        val showBorder = hasFocusOrPress && !suppressed && focusedBorder != Border.None
 
         if (showGlow) {
             val paint = glowPaint
