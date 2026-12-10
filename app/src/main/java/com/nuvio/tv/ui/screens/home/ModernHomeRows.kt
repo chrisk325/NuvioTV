@@ -113,6 +113,7 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.PLACEHOLDER_IMAGE_URL
 import com.nuvio.tv.domain.model.isPlaceholder
+import com.nuvio.tv.ui.components.raiseOnFocusWithin
 import com.nuvio.tv.ui.components.ContinueWatchingCard
 import com.nuvio.tv.ui.components.continueWatchingArtworkWidth
 import com.nuvio.tv.ui.components.continueWatchingImageCacheKey
@@ -928,7 +929,8 @@ internal fun ModernRowSection(
                     }
                     .focusGroup(),
                 contentPadding = PaddingValues(horizontal = rowStartPadding),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+                // 16dp leaves room for a focused card's pop-out (and focus ring) beside its neighbours.
+                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
             ) {
                 itemsIndexed(
                     items = row.items.list,
@@ -972,99 +974,102 @@ internal fun ModernRowSection(
                         }
                     }
 
-                    when (val payload = item.payload) {
-                        is ModernPayload.ContinueWatching -> {
-                            ModernContinueWatchingRowItem(
-                                payload = payload,
-                                requester = requester,
-                                isTargetItem = isTargetItem,
-                                cardWidth = continueWatchingCardWidth,
-                                imageHeight = continueWatchingCardHeight,
-                                blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                                useEpisodeThumbnails = useEpisodeThumbnails,
-                                continueWatchingCardStyle = continueWatchingCardStyle,
-                                continueWatchingCornerRadius = continueWatchingCornerRadius,
-                                onFocused = onFocused,
-                                onContinueWatchingClick = onContinueWatchingClick,
-                                onShowOptions = onContinueWatchingOptions
-                            )
-                        }
+                    // Keep the focused card above its neighbours so its pop-out is never covered.
+                    Box(modifier = Modifier.raiseOnFocusWithin()) {
+                        when (val payload = item.payload) {
+                            is ModernPayload.ContinueWatching -> {
+                                ModernContinueWatchingRowItem(
+                                    payload = payload,
+                                    requester = requester,
+                                    isTargetItem = isTargetItem,
+                                    cardWidth = continueWatchingCardWidth,
+                                    imageHeight = continueWatchingCardHeight,
+                                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                                    useEpisodeThumbnails = useEpisodeThumbnails,
+                                    continueWatchingCardStyle = continueWatchingCardStyle,
+                                    continueWatchingCornerRadius = continueWatchingCornerRadius,
+                                    onFocused = onFocused,
+                                    onContinueWatchingClick = onContinueWatchingClick,
+                                    onShowOptions = onContinueWatchingOptions
+                                )
+                            }
 
-                        is ModernPayload.Catalog,
-                        is ModernPayload.CollectionFolder -> {
-                            val nextCatalogItem = row.items.list.getOrNull(index + 1)?.metaPreview
-                            val prevCatalogItem = row.items.list.getOrNull(index - 1)?.metaPreview
-                            val metaPreview = item.metaPreview
-                            val isPlaceholder = payload is ModernPayload.Catalog &&
-                                payload.itemId.startsWith("__placeholder_")
-                            val onLongPress: () -> Unit = when {
-                                payload is ModernPayload.Catalog && metaPreview != null -> remember(metaPreview, payload.addonBaseUrl) {
+                            is ModernPayload.Catalog,
+                            is ModernPayload.CollectionFolder -> {
+                                val nextCatalogItem = row.items.list.getOrNull(index + 1)?.metaPreview
+                                val prevCatalogItem = row.items.list.getOrNull(index - 1)?.metaPreview
+                                val metaPreview = item.metaPreview
+                                val isPlaceholder = payload is ModernPayload.Catalog &&
+                                    payload.itemId.startsWith("__placeholder_")
+                                val onLongPress: () -> Unit = when {
+                                    payload is ModernPayload.Catalog && metaPreview != null -> remember(metaPreview, payload.addonBaseUrl) {
+                                        {
+                                            onCatalogItemLongPress(metaPreview, payload.addonBaseUrl)
+                                            Unit
+                                        }
+                                    }
+                                    else -> remember(Unit) { {} }
+                                }
+                                val expandedFocusKey = when (payload) {
+                                    is ModernPayload.Catalog -> payload.focusKey
+                                    is ModernPayload.CollectionFolder -> payload.focusKey
+                                }
+                                val isBackdropExpandedLambda = remember(
+                                    effectiveExpandEnabled,
+                                    isRowScrollingState,
+                                    expandedCatalogFocusKey,
+                                    expandedFocusKey
+                                ) {
                                     {
-                                        onCatalogItemLongPress(metaPreview, payload.addonBaseUrl)
-                                        Unit
+                                        effectiveExpandEnabled &&
+                                            (!isRowScrollingState.value || isExpansionScrollActive) &&
+                                            expandedCatalogFocusKey.value == expandedFocusKey
                                     }
                                 }
-                                else -> remember(Unit) { {} }
+                                val placeholderFocusBlock = isPlaceholder && index > 0
+                                Box(modifier = if (placeholderFocusBlock) {
+                                    Modifier.focusProperties { canFocus = false }
+                                } else Modifier) {
+                                ModernCatalogRowItem(
+                                    item = item,
+                                    payload = payload,
+                                    requester = requester,
+                                    isTargetItem = isTargetItem,
+                                    useLandscapePosters = useLandscapePosters,
+                                    alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
+                                    showLabels = showLabels,
+                                    placeholderShimmerOffsetState = placeholderShimmerOffsetState,
+                                    posterCardCornerRadius = posterCardCornerRadius,
+                                    focusedPosterBackdropTrailerMuted = focusedPosterBackdropTrailerMuted,
+                                    effectiveExpandEnabled = effectiveExpandEnabled,
+                                    effectiveAutoplayEnabled = effectiveAutoplayEnabled,
+                                    trailerPlaybackTarget = trailerPlaybackTarget,
+                                    isBackdropExpanded = isBackdropExpandedLambda,
+                                    expandedTrailerPreviewUrl = expandedTrailerPreviewUrl,
+                                    expandedTrailerPreviewAudioUrl = expandedTrailerPreviewAudioUrl,
+                                    portraitCatalogCardWidth = portraitCatalogCardWidth,
+                                    portraitCatalogCardHeight = portraitCatalogCardHeight,
+                                    landscapeCatalogCardWidth = landscapeCatalogCardWidth,
+                                    landscapeCatalogCardHeight = landscapeCatalogCardHeight,
+                                    isCatalogItemWatched = isCatalogItemWatched,
+                                    onFocused = onFocused,
+                                    onItemFocus = onItemFocus,
+                                    onPreloadAdjacentItem = remember(nextCatalogItem, prevCatalogItem, onPreloadAdjacentItem) {
+                                         {
+                                             nextCatalogItem?.let(onPreloadAdjacentItem)
+                                             prevCatalogItem?.let(onPreloadAdjacentItem)
+                                         }
+                                    },
+                                    onCatalogSelectionFocused = onCatalogSelectionFocused,
+                                    onNavigateToDetail = onNavigateToDetail,
+                                    onNavigateToFolderDetail = onNavigateToFolderDetail,
+                                    onLongPress = onLongPress,
+                                    onBackdropInteraction = onBackdropInteraction,
+                                    onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChange,
+                                    enrichedPreviews = enrichedPreviews
+                                )
+                                } // Box
                             }
-                            val expandedFocusKey = when (payload) {
-                                is ModernPayload.Catalog -> payload.focusKey
-                                is ModernPayload.CollectionFolder -> payload.focusKey
-                            }
-                            val isBackdropExpandedLambda = remember(
-                                effectiveExpandEnabled,
-                                isRowScrollingState,
-                                expandedCatalogFocusKey,
-                                expandedFocusKey
-                            ) {
-                                {
-                                    effectiveExpandEnabled &&
-                                        (!isRowScrollingState.value || isExpansionScrollActive) &&
-                                        expandedCatalogFocusKey.value == expandedFocusKey
-                                }
-                            }
-                            val placeholderFocusBlock = isPlaceholder && index > 0
-                            Box(modifier = if (placeholderFocusBlock) {
-                                Modifier.focusProperties { canFocus = false }
-                            } else Modifier) {
-                            ModernCatalogRowItem(
-                                item = item,
-                                payload = payload,
-                                requester = requester,
-                                isTargetItem = isTargetItem,
-                                useLandscapePosters = useLandscapePosters,
-                                alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
-                                showLabels = showLabels,
-                                placeholderShimmerOffsetState = placeholderShimmerOffsetState,
-                                posterCardCornerRadius = posterCardCornerRadius,
-                                focusedPosterBackdropTrailerMuted = focusedPosterBackdropTrailerMuted,
-                                effectiveExpandEnabled = effectiveExpandEnabled,
-                                effectiveAutoplayEnabled = effectiveAutoplayEnabled,
-                                trailerPlaybackTarget = trailerPlaybackTarget,
-                                isBackdropExpanded = isBackdropExpandedLambda,
-                                expandedTrailerPreviewUrl = expandedTrailerPreviewUrl,
-                                expandedTrailerPreviewAudioUrl = expandedTrailerPreviewAudioUrl,
-                                portraitCatalogCardWidth = portraitCatalogCardWidth,
-                                portraitCatalogCardHeight = portraitCatalogCardHeight,
-                                landscapeCatalogCardWidth = landscapeCatalogCardWidth,
-                                landscapeCatalogCardHeight = landscapeCatalogCardHeight,
-                                isCatalogItemWatched = isCatalogItemWatched,
-                                onFocused = onFocused,
-                                onItemFocus = onItemFocus,
-                                onPreloadAdjacentItem = remember(nextCatalogItem, prevCatalogItem, onPreloadAdjacentItem) {
-                                     {
-                                         nextCatalogItem?.let(onPreloadAdjacentItem)
-                                         prevCatalogItem?.let(onPreloadAdjacentItem)
-                                     }
-                                },
-                                onCatalogSelectionFocused = onCatalogSelectionFocused,
-                                onNavigateToDetail = onNavigateToDetail,
-                                onNavigateToFolderDetail = onNavigateToFolderDetail,
-                                onLongPress = onLongPress,
-                                onBackdropInteraction = onBackdropInteraction,
-                                onExpandedCatalogFocusKeyChange = onExpandedCatalogFocusKeyChange,
-                                enrichedPreviews = enrichedPreviews
-                            )
-                            } // Box
                         }
                     }
                 }
