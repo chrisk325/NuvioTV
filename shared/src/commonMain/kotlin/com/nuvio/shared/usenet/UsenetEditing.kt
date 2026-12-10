@@ -98,6 +98,15 @@ class UsenetIndexerDraft internal constructor(i: UsenetIndexer, val isNew: Boole
     var searchMode: String = i.searchMode.name
     var strictTitleMatching = i.strictTitleMatching
     var rejectConflictingIds = i.rejectConflictingIds
+    /** Blank: the global Search/API User-Agent. */
+    var searchUserAgent = i.searchUserAgent
+    /** Blank: the global NZB download User-Agent. */
+    var downloadUserAgent = i.downloadUserAgent
+    /** Comma-separated Newznab categories; blank searches the defaults (2000 for movies, 5000 for TV). */
+    var movieCategories = i.movieCategories
+    var tvCategories = i.tvCategories
+    /** -1: the default timeout. */
+    var timeoutSeconds = i.timeoutSeconds ?: -1
     private val protocol = i.protocol
     /** A Torznab (torrent) indexer rather than a Newznab one. */
     val isTorznab: Boolean get() = protocol == IndexerProtocol.TORZNAB
@@ -105,7 +114,20 @@ class UsenetIndexerDraft internal constructor(i: UsenetIndexer, val isNew: Boole
     fun build() = UsenetIndexer(id, name.trim(), apiUrl.trim(), apiKey.trim(), enabled, priority, apiPath.trim(),
         fetchResultsLimit.takeIf { it >= 0 },
         UsenetSearchMode.entries.firstOrNull { it.name == searchMode } ?: UsenetSearchMode.AUTO,
-        strictTitleMatching, rejectConflictingIds, protocol)
+        strictTitleMatching, rejectConflictingIds, protocol, searchUserAgent.trim(), downloadUserAgent.trim(),
+        UsenetIndexer.normalizedCategories(movieCategories), UsenetIndexer.normalizedCategories(tvCategories),
+        timeoutSeconds.takeIf { it > 0 })
+
+    companion object {
+        const val defaultMovieCategories = UsenetIndexer.DEFAULT_MOVIE_CATEGORIES
+        const val defaultTvCategories = UsenetIndexer.DEFAULT_TV_CATEGORIES
+        const val defaultTimeoutSeconds = UsenetIndexer.DEFAULT_TIMEOUT_SECONDS
+        /** The timeouts offered, in seconds; -1 first, for the default. */
+        val timeoutChoices: List<Int> = listOf(-1) + UsenetIndexer.TIMEOUT_CHOICES
+
+        fun isValidUserAgent(value: String): Boolean = com.nuvio.shared.usenet.isValidUserAgent(value.trim())
+        fun isValidCategories(value: String): Boolean = UsenetIndexer.isValidCategories(value)
+    }
 }
 
 fun UsenetManager.options(): UsenetOptions = UsenetOptions(sources, settings)

@@ -360,6 +360,11 @@ class UsenetManager internal constructor(
                     put("searchMode", i.searchMode.name)
                     put("rejectConflictingIds", i.rejectConflictingIds)
                     put("strictTitleMatching", i.strictTitleMatching)
+                    put("searchUserAgent", i.searchUserAgent)
+                    put("downloadUserAgent", i.downloadUserAgent)
+                    put("movieCategories", i.movieCategories)
+                    put("tvCategories", i.tvCategories)
+                    put("timeoutSeconds", i.timeoutSeconds ?: -1)
                 })
             }
         }
@@ -414,7 +419,18 @@ class UsenetManager internal constructor(
             fetchResultsLimit = if (o.containsKey("fetchResultsLimit")) limit else base.fetchResultsLimit,
             searchMode = o.text("searchMode")?.let { mode -> UsenetSearchMode.entries.firstOrNull { it.name == mode } } ?: base.searchMode,
             rejectConflictingIds = o.flag("rejectConflictingIds") ?: base.rejectConflictingIds,
-            strictTitleMatching = o.flag("strictTitleMatching") ?: base.strictTitleMatching)
+            strictTitleMatching = o.flag("strictTitleMatching") ?: base.strictTitleMatching,
+            // Missing keeps the saved value; blank uses the global setting or the default categories.
+            searchUserAgent = o.text("searchUserAgent")?.trim() ?: base.searchUserAgent,
+            downloadUserAgent = o.text("downloadUserAgent")?.trim() ?: base.downloadUserAgent,
+            movieCategories = o.text("movieCategories")?.let(UsenetIndexer::normalizedCategories) ?: base.movieCategories,
+            tvCategories = o.text("tvCategories")?.let(UsenetIndexer::normalizedCategories) ?: base.tvCategories,
+            // -1 selects the default timeout.
+            timeoutSeconds = when (val seconds = o.number("timeoutSeconds")) {
+                null -> base.timeoutSeconds
+                -1 -> null
+                else -> seconds
+            })
         val key = o.text("apiKey").orEmpty()
         val sameServer = existing != null && existing.apiUrl == edited.apiUrl && existing.apiPath == edited.apiPath
         return edited.copy(apiKey = when {

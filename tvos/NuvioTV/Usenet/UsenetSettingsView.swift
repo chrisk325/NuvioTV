@@ -619,6 +619,30 @@ struct UsenetIndexerEditor: View {
                     Text("Search mode: Automatic searches by ID and tries the title when the ID finds nothing; Forced query always searches by title; Both adds the title matches to the ID matches. Reject conflicting IDs drops a title-search release whose IMDb, TMDB or TVDB ID disagrees with the title's. Hide ambiguous title matches drops releases whose name adds words to the title (House → Full House) unless an ID confirms them; indexers sometimes leave IDs out, so this can hide valid releases.")
                 }
                 Section {
+                    TextField("Movie categories (\(UsenetIndexerDraft.companion.defaultMovieCategories))",
+                              text: text(\.movieCategories) { $0.movieCategories = $1 })
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("TV categories (\(UsenetIndexerDraft.companion.defaultTvCategories))",
+                              text: text(\.tvCategories) { $0.tvCategories = $1 })
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    ChoiceRow(title: "Request timeout", options: timeoutOptions,
+                              selection: Binding(get: { String(draft.timeoutSeconds) },
+                                                 set: { draft.timeoutSeconds = Int32($0) ?? -1; revision += 1 }))
+                    TextField("Search/API User-Agent (global: \(usenet.settings.searchAgent))",
+                              text: text(\.searchUserAgent) { $0.searchUserAgent = $1 })
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    // Torznab results play through debrid: no NZB is downloaded from the indexer.
+                    if !draft.isTorznab {
+                        TextField("NZB download User-Agent (global: \(usenet.settings.downloadAgent))",
+                                  text: text(\.downloadUserAgent) { $0.downloadUserAgent = $1 })
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                } header: {
+                    Text("Categories, timeout and User-Agents")
+                } footer: {
+                    Text("Categories are Newznab category numbers separated by commas. Leave them blank to search \(UsenetIndexerDraft.companion.defaultMovieCategories) for movies and \(UsenetIndexerDraft.companion.defaultTvCategories) for TV; add an indexer's own categories when it files some releases outside them. The timeout is how long each request to this indexer may take before it counts as failed. Leave a User-Agent blank to use the global setting; set one only if this indexer asks for a different one.\(draft.isTorznab ? "" : " The NZB download User-Agent is sent when the engine downloads this indexer's NZBs.")")
+                }
+                Section {
                     Button("Save") { save() }
                     Button(testing ? "Testing…" : "Test indexer") { test() }.disabled(testing)
                     if !draft.isNew {
@@ -644,6 +668,15 @@ struct UsenetIndexerEditor: View {
 
     private func text(_ key: KeyPath<UsenetIndexerDraft, String>, _ set: @escaping (UsenetIndexerDraft, String) -> Void) -> Binding<String> {
         Binding(get: { draft[keyPath: key] }, set: { set(draft, $0) })
+    }
+
+    private var timeoutOptions: [(String, String)] {
+        var seconds = UsenetIndexerDraft.companion.timeoutChoices.map { $0.int32Value }
+        // A value set elsewhere (the phone page) stays selectable.
+        if draft.timeoutSeconds > 0 && !seconds.contains(draft.timeoutSeconds) { seconds.append(draft.timeoutSeconds) }
+        return seconds.sorted().map { value in
+            (String(value), value < 0 ? "Default (\(UsenetIndexerDraft.companion.defaultTimeoutSeconds) s)" : "\(value) s")
+        }
     }
 
     private func save() {
@@ -875,7 +908,7 @@ struct UsenetUserAgentView: View {
             } footer: {
                 Text(kind == .search
                      ? "Identifies built-in indexer searches, capability checks and connection tests."
-                     : "Identifies NZB downloads. Add-ons that give their own User-Agent keep it.")
+                     : "Identifies NZB downloads. An indexer's own NZB download User-Agent, or an add-on's, takes precedence.")
             }
             if let error { Section { Text(error).foregroundStyle(.red) } }
         }

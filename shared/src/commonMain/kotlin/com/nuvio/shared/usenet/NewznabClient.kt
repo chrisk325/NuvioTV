@@ -113,7 +113,7 @@ class NewznabClient internal constructor(
     private val http: HttpClient,
     private val states: NewznabIndexerStates,
     private val stats: UsenetSourceStats?,
-    /** The User-Agent of the next request; settings can change it at any time. */
+    /** The global User-Agent of the next request; settings can change it at any time. An indexer's own comes first. */
     private val agent: () -> String,
     /** Where the next request goes; settings can change it at any time. */
     private val route: () -> IndexerRoute = { IndexerRoute.Direct },
@@ -214,7 +214,7 @@ class NewznabClient internal constructor(
         if (!ignoreCooldown && blockedUntil > now()) throw IndexerCooldownException(blockedUntil)
         fun count(outcome: RequestOutcome, elapsedMs: Long = 0) = stats?.indexerRequest(indexer.id, kind, outcome, elapsedMs)
         val started = now()
-        val response = try { get(url) }
+        val response = try { get(indexer, url) }
             catch (e: CancellationException) { throw e }
             catch (e: IndexerUnreachableException) {
                 count(RequestOutcome.FAILED)
@@ -287,12 +287,12 @@ class NewznabClient internal constructor(
      * The info hash of a Torznab release that only gave a .torrent link. Jackett and Prowlarr often
      * answer that link with a redirect to a magnet, which names the hash; otherwise the .torrent file
      * is read and hashed. Null when neither works. Goes through the indexer proxy like searches (where
-     * only a magnet answer is read).
+     * only a magnet answer is read), with [indexer]'s own User-Agent when it has one.
      */
-    suspend fun torrentInfoHash(link: String): String? {
+    suspend fun torrentInfoHash(link: String, indexer: UsenetIndexer? = null): String? {
         var url = runCatching { Url(link) }.getOrNull() ?: return null
         repeat(MAX_TORRENT_REDIRECTS) {
-            val answer = try { torrentRequest(url) }
+            val answer = try { torrentRequest(url, indexer) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { return null } ?: return null
             val location = answer.location
@@ -316,10 +316,10 @@ class NewznabClient internal constructor(
 
     private class TorrentAnswer(val code: Int, val location: String?, val body: ByteArray?, val binary: Boolean)
 
-    private suspend fun torrentRequest(url: Url): TorrentAnswer? = when (val current = route()) {
+    private suspend fun torrentRequest(url: Url, indexer: UsenetIndexer?): TorrentAnswer? = when (val current = route()) {
         IndexerRoute.Direct -> {
             val response = torrentHttp.get(url) {
-                header(USER_AGENT, agent())
+                header(USER_AGENT, indexer?.searchAgent(agent()) ?: agent())
                 header("Cache-Control", "no-store")
                 timeout { requestTimeoutMillis = 15_000; connectTimeoutMillis = 10_000; socketTimeoutMillis = 10_000 }
             }
@@ -329,8 +329,8 @@ class NewznabClient internal constructor(
         IndexerRoute.Unavailable -> null
         is IndexerRoute.Via -> {
             val transport = transport() ?: return null
-            val result = transport.send(url.toString(), "GET", mapOf(USER_AGENT to agent(), "Cache-Control" to "no-store"),
-                current.proxy, 15.0)
+            val result = transport.send(url.toString(), "GET",
+                mapOf(USER_AGENT to (indexer?.searchAgent(agent()) ?: agent()), "Cache-Control" to "no-store"), current.proxy, 15.0)
             if (result.status <= 0) null
             else TorrentAnswer(result.status, result.headers.entries.firstOrNull { it.key.equals("Location", true) }?.value,
                 result.body?.encodeToByteArray(), binary = false)
@@ -356,28 +356,36 @@ class NewznabClient internal constructor(
         return bytes
     }
 
-    private suspend fun get(url: Url): IndexerResponse = when (val current = route()) {
-        IndexerRoute.Direct -> getDirect(url)
+    private suspend fun get(indexer: UsenetIndexer, url: Url): IndexerResponse = when (val current = route()) {
+        IndexerRoute.Direct -> getDirect(indexer, url)
         // Never a direct request instead: the indexer would see the device's address.
         IndexerRoute.Unavailable -> throw IndexerProxyException("The indexer proxy setting could not be read")
-        is IndexerRoute.Via -> getVia(url, current.proxy)
+        is IndexerRoute.Via -> getVia(indexer, url, current.proxy)
     }
 
-    private suspend fun getVia(url: Url, proxy: IndexerProxy): IndexerResponse {
+    private suspend fun getVia(indexer: UsenetIndexer, url: Url, proxy: IndexerProxy): IndexerResponse {
         val transport = transport() ?: throw IndexerProxyException("The indexer proxy isn't available here")
-        val result = transport.send(url.toString(), "GET", mapOf(USER_AGENT to agent(), "Cache-Control" to "no-store"), proxy, 25.0)
+        val result = transport.send(url.toString(), "GET", mapOf(USER_AGENT to indexer.searchAgent(agent()), "Cache-Control" to "no-store"),
+            proxy, indexer.timeoutMillis / 1000.0)
         if (result.status <= 0) throw IndexerUnreachableException()
         val body = result.body.orEmpty()
         check(body.length <= MAX_XML_BYTES) { "Indexer response is too large" }
         return IndexerResponse(result.status, result.headers.mapKeys { it.key.lowercase() }, body)
     }
 
-    private suspend fun getDirect(url: Url): IndexerResponse {
+    private suspend fun getDirect(indexer: UsenetIndexer, url: Url): IndexerResponse {
         val response: HttpResponse = try {
             http.get(url) {
-                header(USER_AGENT, agent())
+                header(USER_AGENT, indexer.searchAgent(agent()))
                 header("Cache-Control", "no-store")
-                timeout { requestTimeoutMillis = 25_000; connectTimeoutMillis = 10_000; socketTimeoutMillis = 20_000 }
+                // The indexer's own timeout bounds the whole request; reading may wait as long, so a
+                // slow first byte is not cut short by a shorter socket timeout.
+                val limit = indexer.timeoutMillis
+                timeout {
+                    requestTimeoutMillis = limit
+                    connectTimeoutMillis = minOf(10_000L, limit)
+                    socketTimeoutMillis = if (indexer.timeoutSeconds == null) 20_000L else limit
+                }
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { throw IndexerUnreachableException() }

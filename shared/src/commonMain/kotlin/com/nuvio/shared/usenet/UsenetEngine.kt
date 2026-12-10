@@ -235,7 +235,7 @@ class UsenetEngine internal constructor(
     private fun engineSeason(stream: Stream, season: Int?, episode: Int?): Pair<Int?, Int?> =
         if (stream.usenetSeason != null && stream.usenetEpisode != null) stream.usenetSeason to stream.usenetEpisode else season to episode
 
-    /** An add-on's User-Agent takes precedence over the download setting. */
+    /** An add-on's User-Agent, or a built-in indexer's own, takes precedence over the download setting. */
     private fun nzbHeaders(stream: Stream, configuration: UsenetConfiguration): Map<String, String> {
         val headers = stream.behaviorHints?.proxyHeaders?.request.orEmpty()
         return if (headers.keys.any { it.equals(USER_AGENT, ignoreCase = true) }) headers

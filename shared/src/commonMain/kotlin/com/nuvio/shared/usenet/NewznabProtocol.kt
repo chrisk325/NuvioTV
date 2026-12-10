@@ -170,7 +170,7 @@ object NewznabProtocol {
             if ("ep" in params && !wholeSeason) builder.parameters["ep"] = request.episode.toString()
         }
         builder.parameters["extended"] = "1"
-        builder.parameters["cat"] = if (request.series) "5000" else "2000"
+        builder.parameters["cat"] = indexer.categories(request.series)
         builder.parameters["limit"] = caps.limit.coerceIn(1, 100).toString()
         builder.parameters["offset"] = offset.toString()
         return builder.build()

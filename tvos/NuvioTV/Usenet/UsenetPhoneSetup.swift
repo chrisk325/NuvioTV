@@ -272,6 +272,14 @@ select option{color:#000}.row{display:grid;grid-template-columns:1fr 1fr;gap:.75
 <label>Search mode</label><select name="searchMode"><option value="AUTO">Automatic: ID, then title when the ID finds nothing</option><option value="FORCED_QUERY">Forced query: always by title</option><option value="BOTH">Both: ID and title</option></select>
 <label class="check"><input type="checkbox" name="rejectConflictingIds" checked> Reject conflicting IDs</label>
 <label class="check"><input type="checkbox" name="strictTitleMatching"> Hide ambiguous title matches</label>
+<label>Movie categories</label><input name="movieCategories" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="2000">
+<label>TV categories</label><input name="tvCategories" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="5000">
+<p class="hint">Newznab category numbers, separated by commas. Leave blank to search 2000 for movies and 5000 for TV. Add an indexer's own categories when it files some releases outside them.</p>
+<label>Request timeout</label><select name="timeoutSeconds"><option value="-1">Default (25 s)</option><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option><option value="90">90 s</option></select>
+<p class="hint">How long each request to this indexer may take before it counts as failed.</p>
+<label>Search/API User-Agent</label><input name="searchUserAgent" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="256" placeholder="Use global setting">
+<label>NZB download User-Agent</label><input name="downloadUserAgent" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="256" placeholder="Use global setting">
+<p class="hint">Sent to this indexer instead of the global User-Agents. Leave blank unless this indexer asks for a different one.</p>
 <label class="check"><input type="checkbox" name="enabled" checked> Enabled</label>
 <div class="actions"><button type="button" class="btn" onclick="test('indexer')">Test</button><button type="button" class="btn primary" onclick="save('indexer')">Save</button></div>
 </form>
@@ -310,7 +318,7 @@ if(t=='p')f.password.placeholder=o&&o.hasPassword?'Saved – leave blank to keep
 f.classList.add('open');f.scrollIntoView({behavior:'smooth'});status('',true)}
 function body(kind){const f=document.getElementById(kind=='provider'?'fp':'fi');const o={};for(const e of f.elements){if(!e.name)continue;o[e.name]=e.type=='checkbox'?e.checked:e.value}
 if(kind=='provider'){o.port=parseInt(o.port)||563;o.connections=parseInt(o.connections)||20}o.priority=parseInt(o.priority)||1;if(!o.id)delete o.id;
-if(kind=='indexer'){const l=parseInt(o.fetchResultsLimit);if(l<0)o.fetchResultsLimit=null;else o.fetchResultsLimit=l}return JSON.stringify(o)}
+if(kind=='indexer'){const l=parseInt(o.fetchResultsLimit);if(l<0)o.fetchResultsLimit=null;else o.fetchResultsLimit=l;o.timeoutSeconds=parseInt(o.timeoutSeconds)||-1}return JSON.stringify(o)}
 async function save(kind){status('Saving…',true);const r=await fetch(q('/usenet/'+kind),{method:'POST',body:body(kind)});const j=await r.json().catch(()=>({}));
 if(r.ok){status('Saved '+j.saved+' on the TV.',true);await load()}else status(j.error||'Could not save.',false)}
 async function test(kind){status('Testing…',true);const r=await fetch(q('/usenet/test/'+kind),{method:'POST',body:body(kind)});const j=await r.json().catch(()=>({}));

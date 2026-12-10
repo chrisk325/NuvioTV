@@ -7,6 +7,7 @@ import com.nuvio.shared.data.objects
 import com.nuvio.shared.data.str
 import com.nuvio.shared.data.strings
 import com.nuvio.shared.model.AddonStreams
+import com.nuvio.shared.model.ProxyHeaders
 import com.nuvio.shared.model.Stream
 import com.nuvio.shared.model.StreamBehaviorHints
 import com.nuvio.shared.model.flattenInSearchOrder
@@ -562,7 +563,8 @@ class BuiltInUsenetService internal constructor(
         return Stream(name = shownName, title = title,
             description = description,
             url = null, ytId = null, infoHash = null, fileIdx = null, externalUrl = null,
-            behaviorHints = hints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 }),
+            behaviorHints = hints(bingeGroup(title, series), (episodeShare ?: size).takeIf { it > 0 },
+                config.indexers.firstOrNull { it.id == indexerId }?.downloadUserAgent),
             addonName = formatUsenetAddonName(config.addonNameFormat, indexerName, indexerMetadata), addonLogo = null,
             remuxDb = remuxDb, nzbUrl = nzbUrl, servers = config.servers(), publishedAt = publishedAt.takeIf { it > 0 },
             usenetSeason = searched?.first, usenetEpisode = searched?.second,
@@ -603,8 +605,16 @@ class BuiltInUsenetService internal constructor(
             return "$GROUP_NAME|$upload"
         }
 
-        private fun hints(bingeGroup: String?, size: Long?): StreamBehaviorHints? =
-            if (bingeGroup == null && size == null) null else StreamBehaviorHints(null, bingeGroup, null, videoSize = size)
+        /**
+         * [downloadAgent] is the listing indexer's own NZB download User-Agent. It travels like an
+         * add-on's request header, so the engine downloads the NZB with it instead of the global one.
+         */
+        internal fun hints(bingeGroup: String?, size: Long?, downloadAgent: String? = null): StreamBehaviorHints? {
+            val headers = downloadAgent?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { ProxyHeaders(request = mapOf(USER_AGENT to it), response = null) }
+            return if (bingeGroup == null && size == null && headers == null) null
+            else StreamBehaviorHints(null, bingeGroup, headers, videoSize = size)
+        }
 
         private fun outcomeRank(failed: Boolean, available: Boolean, availableFirst: Boolean) = when {
             failed -> 2

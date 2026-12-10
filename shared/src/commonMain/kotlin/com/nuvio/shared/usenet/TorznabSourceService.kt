@@ -44,7 +44,7 @@ class TorznabSourceService internal constructor(
                         release.infoHash != null -> release
                         release.nzbUrl !in readable -> null
                         else -> permits.withPermit {
-                            withTimeoutOrNull(HASH_READ_TIMEOUT_MS) { client.torrentInfoHash(release.nzbUrl) }
+                            withTimeoutOrNull(HASH_READ_TIMEOUT_MS) { client.torrentInfoHash(release.nzbUrl, torznab.indexers.firstOrNull { it.id == release.indexerId }) }
                         }?.let { release.copy(infoHash = it) }
                     }
                 }
