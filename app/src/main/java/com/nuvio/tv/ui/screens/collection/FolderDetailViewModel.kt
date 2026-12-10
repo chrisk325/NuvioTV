@@ -190,8 +190,15 @@ class FolderDetailViewModel @Inject constructor(
     private val _tabFocusStates = MutableStateFlow<Map<Int, FolderDetailGridFocusState>>(emptyMap())
     val tabFocusStates: StateFlow<Map<Int, FolderDetailGridFocusState>> = _tabFocusStates.asStateFlow()
 
+    /** AIOMetadata's artwork for the folder's catalogs while it is used everywhere. */
+    private val aioArtwork = com.nuvio.tv.core.aiometadata.AioPreviewArtwork()
+
     init {
         posterOptions.bind(viewModelScope)
+        aioArtwork.observe(
+            scope = viewModelScope,
+            previews = _uiState.map { state -> state.tabs.flatMap { it.catalogRow?.items.orEmpty() } }
+        ) { applyAioArtwork() }
         loadFolder()
         observeWatchedStatusCombined()
         viewModelScope.launch {
@@ -446,6 +453,25 @@ class FolderDetailViewModel @Inject constructor(
             )
             s.copy(tabs = tabs)
         }
+    }
+
+    private suspend fun applyAioArtwork() {
+        val preserveCustomPoster = com.nuvio.tv.core.poster.patternForScreen(
+            layoutPreferenceDataStore.customPosterUrlPattern.first(),
+            com.nuvio.tv.core.poster.CustomPosterScreen.COLLECTIONS,
+            layoutPreferenceDataStore.customPosterEnabledScreens.first()
+        ).isNotBlank()
+        var changed = false
+        _uiState.update { state ->
+            val tabs = state.tabs.map { tab ->
+                val row = tab.catalogRow ?: return@map tab
+                val updated = aioArtwork.apply(row, preserveCustomPoster)
+                if (updated === row) tab else tab.copy(catalogRow = updated)
+            }
+            changed = tabs != state.tabs
+            if (changed) state.copy(tabs = tabs) else state
+        }
+        if (changed) rebuildFollowLayoutState()
     }
 
     private fun rebuildFollowLayoutState() {

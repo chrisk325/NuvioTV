@@ -166,6 +166,9 @@ object NetworkModule {
             .addInterceptor(AppUserAgentInterceptor(replace = true))
             // Content cache: addon catalogs and meta (no-op while the metadata cache is off).
             .addInterceptor(MetadataCacheInterceptor(MetadataCacheInterceptor::isAddonMetadataUrl))
+            // First of all: the built-in AIOMetadata addon is answered on the device, before the
+            // user agent, logging and caches the copied base client would otherwise apply.
+            .apply { interceptors().add(0, com.nuvio.tv.core.aiometadata.AioMetadataInterceptor()) }
             .build()
     }
 

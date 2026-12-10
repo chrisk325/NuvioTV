@@ -439,7 +439,7 @@ class AccountViewModel @Inject constructor(
             _uiState.update { it.copy(isStatsLoading = true) }
 
             val stats = runCatching {
-                val addonsCount = addonRepository.getInstalledAddons().first().size
+                val addonsCount = addonRepository.getStoredAddons().first().size
                 val pluginsCount = pluginManager.repositories.first().size
                 val libraryCount = libraryPreferences.getAllItems().size
                 val watchProgressCount = watchProgressRepository.allProgress.first().size

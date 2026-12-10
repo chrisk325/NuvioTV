@@ -10,6 +10,7 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.poster.toAddonArtworkRequest
 import com.nuvio.tv.core.poster.withAddonPosters
+import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
 import com.nuvio.tv.core.tmdb.TmdbService
@@ -820,6 +821,9 @@ class MetaDetailsViewModel @Inject constructor(
             if (metaLookupId != itemId) {
                 _effectiveContentId.value = metaLookupId
             }
+            // AIOMetadata used everywhere: it answers first, whichever addon the title came from.
+            if (!isServerItem && loadFromAioMetadata(metaLookupId)) return@launch
+
             val preferExternal = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first()
 
             if (preferExternal) {
@@ -1048,9 +1052,30 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun applyMetaWithEnrichment(meta: Meta) {
+    /**
+     * Loads the title from the built-in AIOMetadata addon while it is used everywhere. Its
+     * result already follows its own provider, language and artwork choices, so TMDB enrichment
+     * is not applied over it. Returns false (and changes nothing) when it has no answer.
+     */
+    private suspend fun loadFromAioMetadata(metaLookupId: String): Boolean {
+        if (!AioMetadataIntegration.isActive()) return false
+        val baseUrl = AioMetadataIntegration.builtInBaseUrl() ?: return false
+        val id = listOf(metaLookupId, itemId).firstOrNull { AioMetadataIntegration.handlesMetaId(it) } ?: return false
+        val result = metaRepository.getMeta(addonBaseUrl = baseUrl, type = itemType, id = id)
+            .first { it !is NetworkResult.Loading }
+        val meta = (result as? NetworkResult.Success)?.data ?: return false
+        applyMetaWithEnrichment(meta, keepAsIs = true)
+        return true
+    }
+
+    private suspend fun applyMetaWithEnrichment(meta: Meta, keepAsIs: Boolean = false) {
         if (!isServerItem) loadMoreLikeThisAsync(meta)
-        val enriched = if (isServerItem) meta else enrichMeta(meta)
+        val enriched = when {
+            isServerItem -> meta
+            // Kept as AIOMetadata gave it: TMDB only adds its rating and the movie's collection row.
+            keepAsIs -> enrichMeta(meta, extrasOnly = true)
+            else -> enrichMeta(meta)
+        }
 
         syncEffectiveContentId(enriched)
         val cachedNextToWatch = metaDetailsSessionState.getNextToWatch(
@@ -1454,6 +1479,14 @@ class MetaDetailsViewModel @Inject constructor(
                 collection.items.filterNot { it.isUnreleased(today) }
             } else {
                 collection.items
+            }.let { items ->
+                // While AIOMetadata is used everywhere the collection shows its art too.
+                if (!AioMetadataIntegration.isActive() || items.isEmpty()) return@let items
+                val artwork = addonArtworkResolver.resolveAll(
+                    requests = items.map { it.toAddonArtworkRequest() },
+                    timeoutMs = MORE_LIKE_THIS_ARTWORK_TIMEOUT_MS
+                )
+                items.withAddonPosters(artwork)
             }.withCustomPosterUrls(
                 com.nuvio.tv.core.poster.patternForScreen(collectionPattern, com.nuvio.tv.core.poster.CustomPosterScreen.DETAILS, collectionEnabledScreens)
             )
@@ -1598,7 +1631,11 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun enrichMeta(meta: Meta): Meta {
+    /**
+     * Applies TMDB enrichment to [meta]. With [extrasOnly] the meta is returned unchanged and
+     * only the TMDB rating and the collection row are taken from TMDB.
+     */
+    private suspend fun enrichMeta(meta: Meta, extrasOnly: Boolean = false): Meta {
         val settings = tmdbSettingsDataStore.settings.first()
         if (!settings.enabled) return meta
 
@@ -1609,7 +1646,7 @@ class MetaDetailsViewModel @Inject constructor(
             ?: return meta
 
         val isSeries = meta.apiType in listOf("series", "tv")
-        val needsEpisodes = (settings.useEpisodes || settings.useSeasonPosters) && isSeries
+        val needsEpisodes = !extrasOnly && (settings.useEpisodes || settings.useSeasonPosters) && isSeries
 
         // Fetch main enrichment and episode enrichment in parallel.
         val (enrichment, episodeMap) = coroutineScope {
@@ -1631,6 +1668,16 @@ class MetaDetailsViewModel @Inject constructor(
                 }
             } else null
             main.await() to episodes?.await()
+        }
+
+        if (extrasOnly) {
+            if (enrichment?.rating != null && settings.useBasicInfo) {
+                _uiState.update { it.copy(tmdbRating = enrichment.rating.toFloat()) }
+            }
+            if (enrichment?.collectionId != null) {
+                loadCollectionAsync(enrichment.collectionId, enrichment.collectionName, settings)
+            }
+            return meta
         }
 
         var updated = meta

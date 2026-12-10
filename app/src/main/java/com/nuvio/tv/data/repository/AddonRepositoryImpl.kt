@@ -4,6 +4,10 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.nuvio.tv.core.aiometadata.AioMetadataAddon
+import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
+import com.nuvio.tv.core.aiometadata.AioMetadataRepository
+import com.nuvio.tv.core.aiometadata.AioMetadataSettings
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.network.safeApiCall
 import com.nuvio.tv.data.local.AddonPreferences
@@ -24,6 +28,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -223,8 +229,12 @@ class AddonRepositoryImpl(
         }
     }
 
+    /**
+     * The installed addons, null until their list has been read once. Kept apart from the empty
+     * list so the built-in addon below is not mistaken for the whole list on a cold start.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val installedAddonsFlow: kotlinx.coroutines.flow.StateFlow<List<Addon>> =
+    private val storedAddonsState: kotlinx.coroutines.flow.StateFlow<List<Addon>?> =
         combine(
             preferences.installedAddonUrls,
             preferences.userSetNames,
@@ -291,9 +301,24 @@ class AddonRepositoryImpl(
                 }
             }.flowOn(dispatcher)
         }
-        .stateIn(syncScope, SharingStarted.Eagerly, emptyList<Addon>())
+        .stateIn(syncScope, SharingStarted.Eagerly, null)
+
+    private val storedAddonsFlow: kotlinx.coroutines.flow.StateFlow<List<Addon>> =
+        storedAddonsState
+            .map { it.orEmpty() }
+            .stateIn(syncScope, SharingStarted.Eagerly, emptyList())
+
+    /** The installed addons with the built-in AIOMetadata addon added while it is on. */
+    private val installedAddonsFlow: kotlinx.coroutines.flow.StateFlow<List<Addon>> =
+        combine(storedAddonsState, AioMetadataRepository.addon, AioMetadataRepository.settings) { stored, builtIn, settings ->
+            mergeBuiltInAddons(stored, builtIn, settings)
+        }
+            .distinctUntilChanged()
+            .stateIn(syncScope, SharingStarted.Eagerly, emptyList())
 
     override fun getInstalledAddons(): Flow<List<Addon>> = installedAddonsFlow
+
+    override fun getStoredAddons(): Flow<List<Addon>> = storedAddonsFlow
 
     override suspend fun fetchAddon(baseUrl: String): NetworkResult<Addon> {
         val cleanBaseUrl = canonicalizeUrl(baseUrl)
@@ -405,6 +430,19 @@ class AddonRepositoryImpl(
         if (finalList != currentCanonical) {
             preferences.setAddonOrder(finalList)
         }
+    }
+
+    private fun mergeBuiltInAddons(
+        stored: List<Addon>?,
+        builtIn: Addon?,
+        settings: AioMetadataSettings
+    ): List<Addon> {
+        // Until the installed list is read the seed stays empty, as it always was: callers that
+        // wait for a non-empty list then wait for the real one.
+        if (stored == null) return emptyList()
+        if (builtIn == null) return stored
+        val installed = stored.filterNot { AioMetadataAddon.isBuiltInUrl(it.baseUrl) }
+        return if (AioMetadataIntegration.isPrimary(settings)) listOf(builtIn) + installed else installed + builtIn
     }
 
     private fun placeholderAddon(

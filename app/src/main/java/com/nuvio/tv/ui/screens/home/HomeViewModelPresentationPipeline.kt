@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.viewModelScope
@@ -407,9 +408,30 @@ internal fun HomeViewModel.observeModernHomePresentationPipeline() {
 
 internal fun HomeViewModel.observeExternalMetaPrefetchPreferencePipeline() {
     viewModelScope.launch {
-        layoutPreferenceDataStore.preferExternalMetaAddonDetail
-            .collectLatest { enabled ->
+        // While AIOMetadata is used everywhere, focused titles take their details from the meta
+        // addons (it first) rather than from TMDB, whatever the external-meta preference says.
+        kotlinx.coroutines.flow.combine(
+            layoutPreferenceDataStore.preferExternalMetaAddonDetail,
+            AioMetadataIntegration.activeFlow
+        ) { preferExternal, aioActive -> preferExternal to aioActive }
+            .distinctUntilChanged()
+            .collectLatest { (preferExternal, aioActive) ->
+                val enabled = preferExternal || aioActive
+                val aioChanged = lastAioMetadataActive != null && lastAioMetadataActive != aioActive
+                lastAioMetadataActive = aioActive
                 externalMetaPrefetchEnabled = enabled
+                if (aioChanged) {
+                    // Titles enriched from the other source are fetched again on their next focus.
+                    prefetchedTmdbIds.clear()
+                    prefetchedExternalMetaIds.clear()
+                    _enrichedPreviews.value = emptyMap()
+                    _lastEnrichedPreview.value = null
+                    clearEnrichmentFailures()
+                    val tmdbEnabledForLayout = currentTmdbSettings.enabled && !aioActive &&
+                        (_uiState.value.homeLayout != HomeLayout.MODERN || currentTmdbSettings.modernHomeEnabled)
+                    _uiState.update { it.copy(heroEnrichmentEnabled = tmdbEnabledForLayout || enabled) }
+                    scheduleUpdateCatalogRows()
+                }
                 if (!enabled) {
                     externalMetaPrefetchJob?.cancel()
                     pendingExternalMetaPrefetchItemId = null
@@ -636,7 +658,7 @@ internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {
         setEnrichingItemId(null)
     }
 
-    val tmdbEnabledForCurrentLayout = currentTmdbSettings.enabled &&
+    val tmdbEnabledForCurrentLayout = currentTmdbSettings.enabled && !AioMetadataIntegration.isActive() &&
         (_uiState.value.homeLayout != HomeLayout.MODERN || currentTmdbSettings.modernHomeEnabled)
     val willEnrich = tmdbEnabledForCurrentLayout || externalMetaPrefetchEnabled
 
@@ -768,7 +790,7 @@ internal fun HomeViewModel.preloadAdjacentItemPipeline(item: MetaPreview) {
     pendingAdjacentPrefetchItemId = item.id
     adjacentItemPrefetchJob?.cancel()
     adjacentItemPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
-        val tmdbEnabledForCurrentLayout = currentTmdbSettings.enabled &&
+        val tmdbEnabledForCurrentLayout = currentTmdbSettings.enabled && !AioMetadataIntegration.isActive() &&
             (_uiState.value.homeLayout != HomeLayout.MODERN || currentTmdbSettings.modernHomeEnabled)
         delay(HomeViewModel.EXTERNAL_META_PREFETCH_ADJACENT_DEBOUNCE_MS)
         if (pendingAdjacentPrefetchItemId != item.id) return@launch

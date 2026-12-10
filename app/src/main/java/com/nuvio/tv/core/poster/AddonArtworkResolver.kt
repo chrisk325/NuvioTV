@@ -2,6 +2,7 @@ package com.nuvio.tv.core.poster
 
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
+import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.domain.model.LibraryEntry
@@ -78,8 +79,18 @@ class AddonArtworkResolver @Inject constructor(
     private val misses = ConcurrentHashMap<String, Long>()
     private val semaphore = Semaphore(MAX_CONCURRENCY)
 
-    // Profiles can have different addons, so lookups are kept per profile.
-    private fun cacheKey(key: String): String = "${profileManager.activeProfileId.value}|$key"
+    // Profiles can have different addons, so lookups are kept per profile. While AIOMetadata is
+    // used everywhere its artwork is looked up instead, so those lookups are kept apart.
+    private fun cacheKey(key: String): String {
+        val source = if (AioMetadataIntegration.isActive()) "aio" else "addons"
+        return "${profileManager.activeProfileId.value}|$source|$key"
+    }
+
+    /** Forgets every lookup, after the addons or AIOMetadata settings they came from changed. */
+    fun clear() {
+        resolved.clear()
+        misses.clear()
+    }
 
     fun cached(type: String, id: String): AddonArtwork? = resolved[cacheKey(addonArtworkKey(type, id))]
 
@@ -150,6 +161,20 @@ class AddonArtworkResolver @Inject constructor(
             request.imdbId?.takeIf { it.isNotBlank() }?.let(::add)
         }.distinct()
         val type = normalizeArtworkType(request.type)
+        if (AioMetadataIntegration.isActive()) {
+            // AIOMetadata used everywhere: its artwork, asked of the engine directly (without
+            // building an episode list), then the addons for titles it does not know.
+            for (id in idCandidates) {
+                val artwork = try {
+                    withTimeoutOrNull(AIO_REQUEST_TIMEOUT_MS) { AioMetadataIntegration.artwork(type, id) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (artwork != null && artwork.hasArtwork) return artwork
+            }
+        }
         for (id in idCandidates) {
             fetchFrom(type, id, primaryOnly = true)?.let { return it }
         }
@@ -182,6 +207,8 @@ class AddonArtworkResolver @Inject constructor(
         const val MAX_CONCURRENCY = 4
         const val DEFAULT_BATCH_SIZE = 12
         const val REQUEST_TIMEOUT_MS = 6_000L
+        // The engine asks several providers per title, so it is given longer than one addon.
+        const val AIO_REQUEST_TIMEOUT_MS = 15_000L
         const val MISS_TTL_MS = 5 * 60_000L
     }
 }
@@ -245,3 +272,44 @@ fun List<MetaPreview>.withAddonPosters(artwork: Map<String, AddonArtwork>): List
         }
     }
 }
+
+/**
+ * Shows AIOMetadata's artwork on a preview from another source while it is used everywhere.
+ * A poster from the user's custom poster URL pattern is kept when [preserveCustomPoster] (the
+ * pattern is on for the screen), and landscape cards keep their own art for the card itself.
+ */
+fun MetaPreview.withAioArtwork(artwork: AddonArtwork?, preserveCustomPoster: Boolean): MetaPreview {
+    if (artwork == null) return this
+    val keepPoster = preserveCustomPoster && rawPosterUrl != null
+    val newPoster = if (keepPoster || posterShape != PosterShape.POSTER) poster else artwork.poster ?: poster
+    return copy(
+        poster = newPoster,
+        // The source's own poster stays as the image loader's fallback.
+        rawPosterUrl = if (newPoster != poster) rawPosterUrl ?: poster else rawPosterUrl,
+        landscapePoster = if (keepPoster) landscapePoster else artwork.landscapePoster ?: landscapePoster,
+        background = artwork.background ?: background,
+        logo = artwork.logo ?: logo
+    )
+}
+
+/** Same as [MetaPreview.withAioArtwork] for every preview in a list, by [addonArtworkKey]. */
+fun List<MetaPreview>.withAioArtwork(
+    artwork: Map<String, AddonArtwork>,
+    preserveCustomPoster: Boolean
+): List<MetaPreview> {
+    if (artwork.isEmpty()) return this
+    return map { preview -> preview.withAioArtwork(artwork[preview.aioArtworkKey()], preserveCustomPoster) }
+}
+
+/**
+ * The id AIOMetadata can look a preview up by: its own when the engine knows that kind of id,
+ * otherwise its IMDb id (media server items, for instance); null when there is neither.
+ */
+fun MetaPreview.aioLookupId(): String? = when {
+    com.nuvio.tv.core.aiometadata.AioMetadataIntegration.handlesMetaId(id) -> id
+    imdbId?.startsWith("tt") == true -> imdbId
+    else -> null
+}
+
+/** The key AIOMetadata artwork for this preview is kept under. */
+fun MetaPreview.aioArtworkKey(): String = addonArtworkKey(apiType, id)

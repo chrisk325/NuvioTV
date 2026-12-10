@@ -618,7 +618,7 @@ open class MainActivity : ComponentActivity() {
             }
             val installedAddons by key(activeProfileId, startupSession) {
                 remember(addonRepository) {
-                    addonRepository.getInstalledAddons()
+                    addonRepository.getStoredAddons()
                 }.collectAsState(initial = null)
             }
             val discoverLocation = mainUiPrefs.discoverLocation

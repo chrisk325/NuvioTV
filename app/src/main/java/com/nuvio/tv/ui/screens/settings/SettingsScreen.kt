@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CloudDownload
@@ -111,6 +112,7 @@ private enum class IntegrationSettingsSection {
     Debrid,
     Usenet,
     Tmdb,
+    AioMetadata,
     MdbList,
     AnimeSkip
 }
@@ -1080,6 +1082,7 @@ private fun IntegrationSettingsContent(
     animeSkipFocusRequester: FocusRequester,
     autoFocusEnabled: Boolean
 ) {
+    val aioMetadataFocusRequester = remember { FocusRequester() }
     BackHandler(enabled = selectedSection != IntegrationSettingsSection.Hub) {
         onSelectSection(IntegrationSettingsSection.Hub)
     }
@@ -1089,6 +1092,7 @@ private fun IntegrationSettingsContent(
         IntegrationSettingsSection.Debrid -> debridFocusRequester
         IntegrationSettingsSection.Usenet -> usenetFocusRequester
         IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
+        IntegrationSettingsSection.AioMetadata -> aioMetadataFocusRequester
         IntegrationSettingsSection.MdbList -> mdbListFocusRequester
         IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
     }
@@ -1103,6 +1107,7 @@ private fun IntegrationSettingsContent(
             IntegrationSettingsSection.Debrid -> debridFocusRequester
             IntegrationSettingsSection.Usenet -> usenetFocusRequester
             IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
+            IntegrationSettingsSection.AioMetadata -> aioMetadataFocusRequester
             IntegrationSettingsSection.MdbList -> mdbListFocusRequester
             IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
         }
@@ -1170,6 +1175,19 @@ private fun IntegrationSettingsContent(
                                     }
                                 )
                             }
+                            item(key = "integration_hub_aiometadata") {
+                                SettingsActionRow(
+                                    title = stringResource(R.string.settings_aiometadata_title),
+                                    subtitle = stringResource(R.string.settings_integrations_aiometadata_description),
+                                    leadingIcon = Icons.Default.AutoAwesome,
+                                    onClick = { onSelectSection(IntegrationSettingsSection.AioMetadata) },
+                                    modifier = if (hubEntryTargetSection == IntegrationSettingsSection.AioMetadata) {
+                                        Modifier.focusRequester(hubEntryFocusRequester)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                            }
                             item(key = "integration_hub_mdblist") {
                                 SettingsActionRow(
                                     title = stringResource(R.string.mdblist_title),
@@ -1216,6 +1234,12 @@ private fun IntegrationSettingsContent(
         IntegrationSettingsSection.Tmdb -> {
             TmdbSettingsContent(
                 initialFocusRequester = tmdbFocusRequester
+            )
+        }
+
+        IntegrationSettingsSection.AioMetadata -> {
+            AioMetadataSettingsContent(
+                initialFocusRequester = aioMetadataFocusRequester
             )
         }
 

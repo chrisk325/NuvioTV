@@ -61,6 +61,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var serverUserStateProjection: ServerUserStateProjection
     @Inject lateinit var plexArtworkSigner: PlexArtworkSigner
     @Inject lateinit var siloArtworkRefresher: SiloArtworkRefresher
+    @Inject lateinit var aioMetadataBootstrap: com.nuvio.tv.core.aiometadata.AioMetadataBootstrap
 
     companion object {
         /**
@@ -104,6 +105,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         CacheSettingsRepository.initialize(this)
         com.nuvio.tv.core.network.AppUserAgentRepository.initialize(this)
         super.onCreate()
+        // The built-in AIOMetadata addon's settings and HTTP, before any screen asks for addons.
+        aioMetadataBootstrap.start()
         com.nuvio.tv.ui.screens.player.seekpreview.SeekPreviewAndroid.initialize(this)
         registerActivityLifecycleCallbacks(com.nuvio.tv.core.usenet.UsenetAppLifecycle())
         SentryInitializer.start(this, sentrySettingsDataStore)
