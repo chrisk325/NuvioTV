@@ -250,15 +250,32 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
      * library rows, items need an IMDb id so details and add-on streams resolve.
      */
     @Throws(Exception::class)
-    suspend fun favorites(server: MediaServer, limit: Int = 2000): List<MetaPreview> =
-        (get(
+    suspend fun favorites(server: MediaServer, limit: Int = 2000): List<MetaPreview> {
+        val listed = (get(
             server,
             "/Users/${server.userId}/Items?Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series" +
                 "&SortBy=SortName&SortOrder=Ascending&Fields=ProviderIds,Overview,ProductionYear$IMAGE_TYPES&Limit=$limit"
         )
             // No answer is an error, not "no favourites" (the Library would move them all to this device).
             ?: throw IllegalStateException("Couldn't read the favourites on ${server.name}"))
-            .objects("Items").mapNotNull { it.toPreview(server) }
+            .objects("Items").mapNotNull { item -> item.nonBlank("Id")?.let { id -> item.toPreview(server)?.let { id to it } } }
+        val ordered = keepRestoredInPlace(listed, favoritesOrder(server), restoredIds(server))
+        saveFavoritesOrder(server, ordered.map { it.first })
+        return ordered.map { it.second }
+    }
+
+    private fun favoritesOrder(server: MediaServer): List<String> = store.getString("mediaserver.favoritesOrder.${server.id}")
+        ?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }.orEmpty()
+
+    private fun saveFavoritesOrder(server: MediaServer, ids: List<String>) =
+        store.putString("mediaserver.favoritesOrder.${server.id}", json.encodeToString(ListSerializer(String.serializer()), ids))
+
+    /** Titles the app favourited again after the server dropped them. */
+    private fun restoredIds(server: MediaServer): Set<String> = store.getString("mediaserver.restored.${server.id}")
+        ?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }.orEmpty().toSet()
+
+    private fun saveRestoredIds(server: MediaServer, ids: Set<String>) = store.putString("mediaserver.restored.${server.id}",
+        if (ids.isEmpty()) null else json.encodeToString(ListSerializer(String.serializer()), ids.toList().takeLast(500)))
 
     /** Movies and shows on the server matching [query] (SearchTerm), for the Search tab. */
     @Throws(Exception::class)
@@ -489,6 +506,7 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
                 if (response.status.isSuccess()) {
                     updated++
                     // A favourite the user changes is dated by the server again.
+                    restoredIds(server).let { if (itemId in it) saveRestoredIds(server, it - itemId) }
                     val dates = originalDates(server)
                     if (itemId in dates) {
                         saveOriginalDates(server, dates - itemId)
@@ -950,6 +968,7 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
             if (still == true) continue
             val restored = runCatching { http.post("${server.address}/Users/${server.userId}/FavoriteItems/$itemId") { auth(server) } }
                 .onFailure { if (it is CancellationException) throw it }.getOrNull()?.status?.value in 200..299
+            if (restored) saveRestoredIds(server, restoredIds(server) + itemId)
             if (restored && favorite.added != null) {
                 // The first date wins: an item restored again keeps its original place.
                 val dates = originalDates(server)
@@ -1313,4 +1332,23 @@ class MediaServerService(private val http: HttpClient, private val store: KeyVal
         /** Image tags listings return: Thumb too, for landscape posters (Android enableImageTypes). */
         const val IMAGE_TYPES = "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Logo,Thumb"
     }
+}
+
+/**
+ * A server that lists favourites newest first (AIOMetadata) puts a title the app favourited
+ * again (see [restoreFavorites]) at the top. Each such title goes back after the one that
+ * came before it when the list was last read.
+ */
+internal fun <T> keepRestoredInPlace(listed: List<Pair<String, T>>, previous: List<String>, restored: Set<String>): List<Pair<String, T>> {
+    val moved = listed.filter { it.first in restored && it.first in previous }
+    if (moved.isEmpty()) return listed
+    val result = listed.filterNot { it in moved }.toMutableList()
+    for (item in moved.sortedBy { previous.indexOf(it.first) }) {
+        val before = previous.subList(0, previous.indexOf(item.first)).lastOrNull { id -> result.any { it.first == id } }
+        val at = if (before != null) result.indexOfFirst { it.first == before } + 1
+            // It was first: it goes above the titles listed before, below any added since.
+            else result.indexOfFirst { it.first in previous }.takeIf { it >= 0 } ?: result.size
+        result.add(at, item)
+    }
+    return result
 }
