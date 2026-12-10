@@ -262,8 +262,11 @@ private fun RemuxDbUrlEditor(url: String, update: (String) -> Unit, onDismiss: (
     }
 }
 
+/** Edits a User-Agent as free text; [resetLabel] names the button that clears it. */
 @Composable
-private fun UserAgentEditor(title: String, description: String, agent: String, update: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun UserAgentEditor(title: String, description: String, agent: String,
+    update: (String) -> Unit, onDismiss: () -> Unit,
+    resetLabel: String = stringResource(R.string.usenet_user_agent_reset)) {
     // Opens with the User-Agent being sent, so Nuvio's default can be read and edited.
     var value by remember(title) { mutableStateOf(agent) }
     var error by remember(title) { mutableStateOf(false) }
@@ -273,7 +276,7 @@ private fun UserAgentEditor(title: String, description: String, agent: String, u
         SourceField(stringResource(R.string.usenet_user_agent), value, { value = it; error = false })
         if (error) Text(stringResource(R.string.usenet_user_agent_invalid), color = NuvioTheme.colors.TextSecondary)
         SettingsDialogActionRow {
-            SettingsDialogActionButton(text = stringResource(R.string.usenet_user_agent_reset), onClick = { save("") })
+            SettingsDialogActionButton(text = resetLabel, onClick = { save("") })
             SettingsDialogActionButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
             SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
                 if (isValidUserAgent(value.trim())) save(value) else error = true

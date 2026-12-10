@@ -61,6 +61,9 @@ internal fun UsenetSourcesCard(
     initialFocusRequester: FocusRequester,
     tuneProvider: ((UsenetProvider) -> Unit)? = null,
     indexerStatuses: Map<String, IndexerStatus> = emptyMap(),
+    /** The User-Agents an indexer without its own sends, shown in its editor. */
+    globalSearchAgent: String = NUVIO_USER_AGENT,
+    globalDownloadAgent: String = NUVIO_USER_AGENT,
     setUpFromPhone: ((String?) -> Unit)? = null,
     phoneSetupOpen: Boolean = false,
     expanded: Set<UsenetSettingsSection> = UsenetSettingsSection.entries.toSet(),
@@ -445,7 +448,7 @@ internal fun UsenetSourcesCard(
         provider = null
     }) }
     indexer?.let { item -> IndexerEditor(item, isNew = configuration.indexers.none { it.id == item.id },
-        testIndexer, onDismiss = { indexer = null },
+        testIndexer, globalSearchAgent, globalDownloadAgent, onDismiss = { indexer = null },
         onSetUpFromPhone = setUpFromPhone?.let { start -> {
             indexer = null; phoneEntry = addIndexerRow; start(UsenetSourcesConfigServer.ADD_INDEXER)
         } }, onSave = {
@@ -558,6 +561,7 @@ private fun ProviderEditor(item: UsenetProvider, isNew: Boolean, test: suspend (
 
 @Composable
 internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (UsenetIndexer) -> Boolean,
+    globalSearchAgent: String = NUVIO_USER_AGENT, globalDownloadAgent: String = NUVIO_USER_AGENT,
     onDismiss: () -> Unit, onSetUpFromPhone: (() -> Unit)?, onSave: (UsenetIndexer) -> Unit,
     addTitle: Int = R.string.usenet_add_indexer, editTitle: Int = R.string.usenet_edit_indexer,
     hint: Int = R.string.usenet_indexer_hint) {
@@ -566,6 +570,11 @@ internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (U
     var path by remember { mutableStateOf(item.apiPath) }
     var key by remember { mutableStateOf(item.apiKey) }
     var fetchLimit by remember { mutableStateOf(item.fetchResultsLimit) }
+    var searchAgent by remember { mutableStateOf(item.searchUserAgent) }
+    var downloadAgent by remember { mutableStateOf(item.downloadUserAgent) }
+    var movieCategories by remember { mutableStateOf(item.movieCategories) }
+    var tvCategories by remember { mutableStateOf(item.tvCategories) }
+    var timeout by remember { mutableStateOf(item.timeoutSeconds) }
     var choosingFetchLimit by remember { mutableStateOf(false) }
     var searchMode by remember { mutableStateOf(item.searchMode) }
     var advancedExpanded by remember { mutableStateOf(false) }
@@ -577,18 +586,33 @@ internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (U
         SettingsPickerOption(UsenetSearchMode.FORCED_QUERY, stringResource(R.string.usenet_search_forced_query)),
         SettingsPickerOption(UsenetSearchMode.BOTH, stringResource(R.string.usenet_search_both))
     )
-    var error by remember { mutableStateOf(false) }
+    // The setting a nested dialog edits: "searchAgent", "downloadAgent" or "timeout".
+    var editing by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<Int?>(null) }
     var testing by remember { mutableStateOf(false) }
     // Keyed by the tested values, so a result that arrives after an edit is not shown for the new values.
     var tested by remember { mutableStateOf<Pair<UsenetIndexer, Boolean>?>(null) }
     val scope = rememberCoroutineScope()
     fun value() = item.copy(name = name.trim(), apiUrl = url.trim(), apiPath = path.trim(), apiKey = key.trim(),
         fetchResultsLimit = fetchLimit, searchMode = searchMode, strictTitleMatching = strictTitleMatching,
-        rejectConflictingIds = rejectConflictingIds)
+        rejectConflictingIds = rejectConflictingIds, searchUserAgent = searchAgent.trim(), downloadUserAgent = downloadAgent.trim(),
+        movieCategories = UsenetIndexer.normalizedCategories(movieCategories),
+        tvCategories = UsenetIndexer.normalizedCategories(tvCategories), timeoutSeconds = timeout)
+    /** The message for what [value] gets wrong, or null when it can be saved. */
+    fun problem(value: UsenetIndexer): Int? = when {
+        runCatching { value.validate() }.isSuccess -> null
+        !UsenetIndexer.isValidCategories(value.movieCategories) || !UsenetIndexer.isValidCategories(value.tvCategories) ->
+            R.string.usenet_indexer_categories_invalid
+        else -> R.string.usenet_indexer_invalid
+    }
     val fetchOptions = listOf(
         SettingsPickerOption(-1, stringResource(R.string.usenet_fetch_default)),
         SettingsPickerOption(0, stringResource(R.string.usenet_fetch_unlimited))
     ) + UsenetSourceConfiguration.INDEXER_RESULT_CHOICES.map { SettingsPickerOption(it, it.toString()) }
+    val timeoutOptions = listOf(SettingsPickerOption(-1,
+        stringResource(R.string.usenet_indexer_timeout_default, UsenetIndexer.DEFAULT_TIMEOUT_SECONDS))) +
+        (UsenetIndexer.TIMEOUT_CHOICES + listOfNotNull(timeout)).distinct().sorted()
+            .map { SettingsPickerOption(it, stringResource(R.string.usenet_seconds, it)) }
     if (choosingFetchLimit) {
         SettingsSingleChoiceDialog(title = stringResource(R.string.usenet_fetch_limit),
             subtitle = stringResource(R.string.usenet_fetch_limit_description), options = fetchOptions,
@@ -603,6 +627,37 @@ internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (U
             onOptionSelected = { searchMode = it; choosingMode = false }, onDismiss = { choosingMode = false })
         return
     }
+    when (editing) {
+        "searchAgent" -> {
+            UserAgentEditor(title = stringResource(R.string.usenet_search_user_agent),
+                description = stringResource(R.string.usenet_indexer_search_user_agent_description),
+                agent = searchAgent.ifBlank { globalSearchAgent },
+                resetLabel = stringResource(R.string.usenet_user_agent_use_global),
+                // The global one, saved unchanged, keeps following the global setting.
+                update = { searchAgent = it.takeUnless { agent -> agent == globalSearchAgent }.orEmpty() },
+                onDismiss = { editing = null })
+            return
+        }
+        "downloadAgent" -> {
+            UserAgentEditor(title = stringResource(R.string.usenet_download_user_agent),
+                description = stringResource(R.string.usenet_indexer_download_user_agent_description),
+                agent = downloadAgent.ifBlank { globalDownloadAgent },
+                resetLabel = stringResource(R.string.usenet_user_agent_use_global),
+                update = { downloadAgent = it.takeUnless { agent -> agent == globalDownloadAgent }.orEmpty() },
+                onDismiss = { editing = null })
+            return
+        }
+        "timeout" -> {
+            SettingsSingleChoiceDialog(title = stringResource(R.string.usenet_indexer_timeout),
+                subtitle = stringResource(R.string.usenet_indexer_timeout_description), options = timeoutOptions,
+                selectedValue = timeout ?: -1,
+                onOptionSelected = { timeout = it.takeUnless { value -> value == -1 }; editing = null },
+                onDismiss = { editing = null })
+            return
+        }
+    }
+    val searchAgentLabel = searchAgent.ifBlank { stringResource(R.string.usenet_user_agent_global, globalSearchAgent) }
+    val downloadAgentLabel = downloadAgent.ifBlank { stringResource(R.string.usenet_user_agent_global, globalDownloadAgent) }
     NuvioDialog(title = stringResource(if (isNew) addTitle else editTitle), subtitle = stringResource(hint), onDismiss = onDismiss) {
         // Scrolls, so the buttons below stay on screen.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -618,7 +673,7 @@ internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (U
             SettingsActionRow(title = stringResource(R.string.usenet_search_mode), subtitle = null,
                 value = modes.first { it.value == searchMode }.title, onClick = { choosingMode = true })
             SettingsCollapsibleSection(title = stringResource(R.string.settings_advanced),
-                description = stringResource(R.string.usenet_title_search_filters), expanded = advancedExpanded,
+                description = stringResource(R.string.usenet_indexer_advanced_description), expanded = advancedExpanded,
                 onToggle = { advancedExpanded = !advancedExpanded }) {
                 SettingsToggleRow(title = stringResource(R.string.usenet_reject_conflicting_ids),
                     subtitle = stringResource(R.string.usenet_reject_conflicting_ids_hint), checked = rejectConflictingIds,
@@ -626,9 +681,24 @@ internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (U
                 SettingsToggleRow(title = stringResource(R.string.usenet_strict_title_matching),
                     subtitle = stringResource(R.string.usenet_strict_title_matching_hint), checked = strictTitleMatching,
                     onToggle = { strictTitleMatching = !strictTitleMatching })
+                SourceField(stringResource(R.string.usenet_indexer_movie_categories), movieCategories,
+                    { movieCategories = it; error = null })
+                SourceField(stringResource(R.string.usenet_indexer_tv_categories), tvCategories, { tvCategories = it; error = null })
+                Text(stringResource(R.string.usenet_indexer_categories_hint, UsenetIndexer.DEFAULT_MOVIE_CATEGORIES,
+                    UsenetIndexer.DEFAULT_TV_CATEGORIES), style = MaterialTheme.typography.bodySmall, color = NuvioTheme.colors.TextSecondary)
+                SettingsActionRow(title = stringResource(R.string.usenet_indexer_timeout),
+                    subtitle = stringResource(R.string.usenet_indexer_timeout_description),
+                    value = timeoutOptions.first { it.value == (timeout ?: -1) }.title, onClick = { editing = "timeout" })
+                SettingsActionRow(title = stringResource(R.string.usenet_search_user_agent),
+                    subtitle = stringResource(R.string.usenet_indexer_search_user_agent_description),
+                    value = searchAgentLabel, onClick = { editing = "searchAgent" })
+                // Torznab results play through debrid: no NZB is downloaded from the indexer.
+                if (item.protocol != IndexerProtocol.TORZNAB) SettingsActionRow(title = stringResource(R.string.usenet_download_user_agent),
+                    subtitle = stringResource(R.string.usenet_indexer_download_user_agent_description),
+                    value = downloadAgentLabel, onClick = { editing = "downloadAgent" })
             }
         }
-        if (error) Text(stringResource(R.string.usenet_indexer_invalid), color = NuvioTheme.colors.TextSecondary)
+        error?.let { Text(stringResource(it), color = NuvioTheme.colors.TextSecondary) }
         val result = tested?.takeIf { it.first == value() }?.second
         if (testing || result != null) Text(stringResource(when {
             testing -> R.string.usenet_test_running
@@ -642,7 +712,11 @@ internal fun IndexerEditor(item: UsenetIndexer, isNew: Boolean, test: suspend (U
                 scope.launch { testing = true; tested = null; tested = value to test(value); testing = false }
             })
             SettingsDialogActionButton(text = stringResource(R.string.action_save), primary = true, onClick = {
-                if (runCatching { value().validate() }.isSuccess) onSave(value()) else error = true
+                val value = value()
+                error = problem(value)
+                // Categories are edited under Advanced: open it so the field at fault shows.
+                if (error == R.string.usenet_indexer_categories_invalid) advancedExpanded = true
+                if (error == null) onSave(value)
             })
         }
     }

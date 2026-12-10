@@ -99,6 +99,8 @@ internal fun UsenetSettingsContent(
                         setUpFromPhone = sourcesViewModel::startPhoneSetup,
                         phoneSetupOpen = phoneSetup != null,
                         indexerStatuses = indexerStatuses,
+                        globalSearchAgent = uiState.usenet.searchAgent,
+                        globalDownloadAgent = uiState.usenet.downloadAgent,
                         initialFocusRequester = initialFocusRequester,
                         expanded = expanded,
                         onToggleSection = toggle,
@@ -117,7 +119,8 @@ internal fun UsenetSettingsContent(
                         update = { sourcesViewModel.update(it, sources.profileId) },
                         testIndexer = sourcesViewModel::test,
                         debridReady = torrentDebridReady,
-                        indexerStatuses = indexerStatuses)
+                        indexerStatuses = indexerStatuses,
+                        globalSearchAgent = uiState.usenet.searchAgent)
                 }
             }
             item(key = "usenet_settings") {
