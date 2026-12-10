@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.KeyEvent
@@ -471,35 +470,25 @@ private class LightweightCardNode(
         }
     }
 
+    // Compose draws a layout node's own draw work in the coordinator below it, i.e. inside the
+    // layer that measure() places with the focus scale. Glow, border and content therefore all
+    // scale together; scaling the border again here would draw it at scale² outside the card.
     override fun ContentDrawScope.draw() {
         val suppressed = suppressFocusChrome?.value == true
         val showGlow = focused && !pressed && !suppressed && hasEligibleGlow
         val showBorder = (focused || pressed) && !suppressed && focusedBorder != Border.None
-        val currentScale = scaleAnimatable?.value ?: 1f
 
         if (showGlow) {
             val paint = glowPaint
             if (paint != null) {
-                if (currentScale != 1f) {
-                    scale(currentScale, currentScale) {
-                        drawGlowOutline(paint)
-                    }
-                } else {
-                    drawGlowOutline(paint)
-                }
+                drawGlowOutline(paint)
             }
         }
 
         drawContent()
 
         if (showBorder) {
-            if (currentScale != 1f) {
-                scale(currentScale, currentScale) {
-                    drawBorderOutline()
-                }
-            } else {
-                drawBorderOutline()
-            }
+            drawBorderOutline()
         }
     }
 
