@@ -133,8 +133,12 @@ internal fun ModernHeroMediaLayer(
     requestWidthPx: Int,
     requestHeightPx: Int
 ) {
-    val shouldPlay by remember { derivedStateOf { shouldPlayHeroTrailer() } }
-    val trailerRendered by remember { derivedStateOf { heroTrailerFirstFrameRendered() } }
+    val latestShouldPlayHeroTrailer = rememberUpdatedState(shouldPlayHeroTrailer)
+    val latestHeroTrailerFirstFrameRendered = rememberUpdatedState(heroTrailerFirstFrameRendered)
+    val latestHeroBackdrop = rememberUpdatedState(heroBackdrop)
+    val latestEnrichmentActive = rememberUpdatedState(enrichmentActive)
+    val shouldPlay by remember { derivedStateOf { latestShouldPlayHeroTrailer.value() } }
+    val trailerRendered by remember { derivedStateOf { latestHeroTrailerFirstFrameRendered.value() } }
     val transitionProgressState = animateFloatAsState(
         targetValue = if (shouldPlay && trailerRendered) 1f else 0f,
         animationSpec = tween(durationMillis = 480),
@@ -144,9 +148,9 @@ internal fun ModernHeroMediaLayer(
 
     // Backdrop URL is managed upstream (heroSceneStateLambda freezes it
     // during rapid nav / scroll). Only update when enrichment is not active.
-    val rawBackdrop by remember { derivedStateOf { heroBackdrop() } }
-    val enriching by remember { derivedStateOf { enrichmentActive() } }
-    val displayedBackdropRef = remember { arrayOf(HeroBackdropState.lastDisplayedUrl ?: heroBackdrop()) }
+    val rawBackdrop by remember { derivedStateOf { latestHeroBackdrop.value() } }
+    val enriching by remember { derivedStateOf { latestEnrichmentActive.value() } }
+    val displayedBackdropRef = remember { arrayOf(HeroBackdropState.lastDisplayedUrl ?: rawBackdrop) }
     val displayedBackdrop = if (rawBackdrop != null && !enriching) {
         rawBackdrop!!.also { displayedBackdropRef[0] = it }
     } else {
@@ -406,7 +410,7 @@ internal fun HeroTitleBlock(
     var stablePreview by remember { mutableStateOf<HeroPreview?>(null) }
 
     LaunchedEffect(Unit) {
-        snapshotFlow { Pair(previewProvider(), enrichmentActive()) }.collect { (p, e) ->
+        snapshotFlow { Pair(latestPreviewProvider.value(), latestEnrichmentActive.value()) }.collect { (p, e) ->
             if (!e && p != null) {
                 if (stablePreview != p) stablePreview = p
             } else if (e) {
