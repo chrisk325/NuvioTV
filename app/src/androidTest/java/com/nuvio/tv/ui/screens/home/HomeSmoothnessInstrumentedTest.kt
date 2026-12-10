@@ -50,7 +50,7 @@ class HomeSmoothnessInstrumentedTest {
     val compose = createComposeRule()
 
     @Test
-    fun lightweightCardFocusDoesNotScaleOrRecomposeContentDuringZIndexAnimation() {
+    fun lightweightCardFocusAppliesScaleAndDoesNotRecomposeContentDuringZIndexOrScaleAnimation() {
         val requesterA = FocusRequester()
         val requesterB = FocusRequester()
         var clicksA = 0
@@ -65,6 +65,7 @@ class HomeSmoothnessInstrumentedTest {
                         shape = RoundedCornerShape(12.dp),
                         containerColor = Color.DarkGray,
                         focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = RoundedCornerShape(12.dp)),
+                        focusedScale = 1.10f,
                         modifier = Modifier
                             .size(120.dp, 180.dp)
                             .focusRequester(requesterA)
@@ -102,13 +103,13 @@ class HomeSmoothnessInstrumentedTest {
         val initialMeasures = contentMeasuresA
         val unfocusedContentWidth = compose.onNodeWithTag("card_a_content", useUnmergedTree = true).getBoundsInRoot().width
 
-        // Focus card A, drive animation frames, verify no zoom on focus, press Enter, then unfocus to card B.
+        // Focus card A, drive animation frames, verify scale applied on first focus, press Enter, then unfocus to card B.
         compose.runOnIdle { requesterA.requestFocus() }
         compose.waitForIdle()
         val focusedContentWidth = compose.onNodeWithTag("card_a_content", useUnmergedTree = true).getBoundsInRoot().width
         assertTrue(
-            "Card content must not zoom on focus (unfocused=$unfocusedContentWidth, focused=$focusedContentWidth)",
-            (focusedContentWidth - unfocusedContentWidth).value < 1f && (unfocusedContentWidth - focusedContentWidth).value < 1f
+            "Card content must visually scale on first focus (unfocused=$unfocusedContentWidth, focused=$focusedContentWidth)",
+            focusedContentWidth > unfocusedContentWidth + 4.dp
         )
 
         compose.onNodeWithTag("card_a").performKeyInput { pressKey(Key.Enter) }
@@ -117,13 +118,13 @@ class HomeSmoothnessInstrumentedTest {
         compose.waitForIdle()
         val resetContentWidth = compose.onNodeWithTag("card_a_content", useUnmergedTree = true).getBoundsInRoot().width
         assertTrue(
-            "Card content must stay at 1.0x after unfocus (unfocused=$unfocusedContentWidth, reset=$resetContentWidth)",
+            "Card content must return to 1.0x scale after unfocus (unfocused=$unfocusedContentWidth, reset=$resetContentWidth)",
             (resetContentWidth - unfocusedContentWidth).value < 1f && (unfocusedContentWidth - resetContentWidth).value < 1f
         )
 
         assertEquals(1, clicksA)
-        assertEquals("Card content should not recompose during focus/z-index animations", initialCompositions, contentCompositionsA)
-        assertEquals("Card content should not remeasure during focus/z-index animations", initialMeasures, contentMeasuresA)
+        assertEquals("Card content should not recompose during focus/scale/z-index animations", initialCompositions, contentCompositionsA)
+        assertEquals("Card content should not remeasure during focus/scale/z-index animations", initialMeasures, contentMeasuresA)
     }
 
     @Test

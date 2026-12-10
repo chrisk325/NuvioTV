@@ -147,6 +147,9 @@ private const val MODERN_HORIZONTAL_FOCUS_DEBOUNCE_MS = 140L
 private const val POSTER_PREFETCH_DISTANCE = 1
 private const val NESTED_PREFETCH_COUNT = 2
 
+/** How far a home card pops out when focused: 5%, a slight lift that stays clear of neighbours. */
+private const val MODERN_CARD_FOCUSED_SCALE = 1.05f
+
 internal val LocalVerticalRowsScrolling = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
 /**
@@ -213,6 +216,7 @@ private fun ModernContinueWatchingRowItem(
         cardStyle = continueWatchingCardStyle,
         cornerRadius = continueWatchingCornerRadius,
         isFocused = isCardFocused,
+        focusedScale = if (LocalFastScrollActive.current.value) 1f else MODERN_CARD_FOCUSED_SCALE,
         modifier = modifier
             .focusRequester(requester)
             .onFocusChanged {
@@ -1371,7 +1375,10 @@ private fun ModernCarouselCard(
             shape = cardShape,
             containerColor = backgroundCardColor,
             focusedBorder = effectiveFocusedBorder,
-            focusedGlow = effectiveFocusGlow
+            focusedGlow = effectiveFocusGlow,
+            // Slight pop on focus; held at rest while the D-pad is held down so fast
+            // scrolling stays smooth, then the resting card pops once scrolling stops.
+            focusedScale = if (isFastScrolling) 1f else MODERN_CARD_FOCUSED_SCALE
         ) {
             Box(
                 modifier = Modifier
