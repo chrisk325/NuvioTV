@@ -572,9 +572,11 @@ class FolderDetailViewModel @Inject constructor(
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
                 val tmdbSettings = tmdbSettingsDataStore.settings.first()
                 val currentHomeLayout = _uiState.value.homeLayout
-                val tmdbEnabledForModern = tmdbSettings.enabled &&
+                val aioActive = com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
+                val tmdbEnabledForModern = tmdbSettings.enabled && !aioActive &&
                     (currentHomeLayout != HomeLayout.MODERN || tmdbSettings.modernHomeEnabled)
-                val externalMetaEnabled = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first()
+                // AIOMetadata used everywhere: the hero asks it (through the meta addons) instead of TMDB.
+                val externalMetaEnabled = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first() || aioActive
                 val computedHeroEnrichmentEnabled = tmdbEnabledForModern || externalMetaEnabled
                 val modernPresentation = buildModernHomePresentation(
                     input = ModernHomePresentationInput(
@@ -1299,9 +1301,11 @@ class FolderDetailViewModel @Inject constructor(
 
             val tmdbSettings = tmdbSettingsDataStore.settings.first()
             val homeLayout = _uiState.value.homeLayout
-            val tmdbEnabled = tmdbSettings.enabled &&
+            val aioActive = com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
+            val tmdbEnabled = tmdbSettings.enabled && !aioActive &&
                 (homeLayout != HomeLayout.MODERN || tmdbSettings.modernHomeEnabled)
-            val externalMetaEnabled = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first()
+            // AIOMetadata used everywhere: the hero asks it (through the meta addons) instead of TMDB.
+            val externalMetaEnabled = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first() || aioActive
 
             // Only signal enriching if at least one source is active and we're
             // in modern follow-layout mode — prevents hero from hiding indefinitely
@@ -1618,9 +1622,11 @@ class FolderDetailViewModel @Inject constructor(
 
             val tmdbSettings = tmdbSettingsDataStore.settings.first()
             val homeLayout = _uiState.value.homeLayout
-            val tmdbEnabled = tmdbSettings.enabled &&
+            val aioActive = com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
+            val tmdbEnabled = tmdbSettings.enabled && !aioActive &&
                 (homeLayout != HomeLayout.MODERN || tmdbSettings.modernHomeEnabled)
-            val externalMetaEnabled = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first()
+            // AIOMetadata used everywhere: the hero asks it (through the meta addons) instead of TMDB.
+            val externalMetaEnabled = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first() || aioActive
 
             if (!tmdbEnabled && !externalMetaEnabled) return@launch
 

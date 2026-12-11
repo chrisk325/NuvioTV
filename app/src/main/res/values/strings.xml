@@ -3830,7 +3830,9 @@
     <string name="settings_aiometadata_pattern_thumbnail">Episode thumbnail URL pattern</string>
     <string name="settings_aiometadata_movie_search">Movie search</string>
     <string name="settings_aiometadata_series_search">Series search</string>
-    <string name="settings_aiometadata_anime_search">Anime search</string>
+    <string name="settings_aiometadata_anime_search">Anime series search</string>
+    <string name="settings_aiometadata_anime_movie_search">Anime movie search</string>
+    <string name="settings_aiometadata_anime_search_provider_description">Where anime titles are searched. Simkl falls back to MyAnimeList when this build has no Simkl client ID.</string>
     <string name="settings_aiometadata_search_provider_description">Where search results come from.</string>
     <string name="settings_aiometadata_people_search">People search</string>
     <string name="settings_aiometadata_people_search_description">Adds a search that finds an actor\'s or director\'s work.</string>

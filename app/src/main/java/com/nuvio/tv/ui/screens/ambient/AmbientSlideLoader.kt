@@ -54,7 +54,7 @@ class AmbientSlideLoader @Inject constructor(
         val items = rows.interleave().distinctBy { "${it.apiType}:${it.id}" }.take(MAX_SLIDES)
 
         val tmdbSettings = tmdbSettingsDataStore.settings.value
-        val useTmdb = tmdbSettings.enabled &&
+        val useTmdb = tmdbSettings.enabled && !com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive() &&
             (tmdbSettings.useArtwork || tmdbSettings.useBasicInfo || tmdbSettings.useDetails)
         val enriched = if (useTmdb) metaPreviewEnricher.enrich(items, tmdbSettings) else items
 

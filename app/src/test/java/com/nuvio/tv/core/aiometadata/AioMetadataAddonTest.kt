@@ -12,6 +12,47 @@ import kotlin.test.assertTrue
 class AioMetadataAddonTest {
 
     @Test
+    fun `anime series and anime movies are searched in their own catalogs`() {
+        val on = AioMetadataAddon.catalogs(AioMetadataSettings(enabled = true, animeProvider = AioAnimeProvider.MAL), AioOptionLists())
+        val search = on.filter { it.id == AioCatalogs.SEARCH_ANIME || it.id == AioCatalogs.SEARCH_ANIME_MOVIE }
+        assertEquals(listOf(AioCatalogs.SEARCH_ANIME, AioCatalogs.SEARCH_ANIME_MOVIE), search.map { it.id })
+        assertTrue(search.all { it.type == "anime" })
+        val off = AioMetadataAddon.catalogs(AioMetadataSettings(enabled = true, animeProvider = AioAnimeProvider.OFF), AioOptionLists())
+        assertTrue(off.none { it.id == AioCatalogs.SEARCH_ANIME || it.id == AioCatalogs.SEARCH_ANIME_MOVIE })
+    }
+
+    @Test
+    fun `simkl anime search keeps the formats AIOMetadata keeps`() {
+        val settings = AioMetadataSettings(enabled = true)
+        assertEquals(setOf("movie"), AioSearchEngine.simklAnimeTypes(settings, movies = true))
+        assertEquals(setOf("tv", "ova", "ona", "special"), AioSearchEngine.simklAnimeTypes(settings, movies = false))
+        assertEquals(
+            setOf("tv", "ona"),
+            AioSearchEngine.simklAnimeTypes(settings.copy(animeUseImdbIdForCatalogAndSearch = true), movies = false),
+        )
+    }
+
+    @Test
+    fun `simkl results open under the anime provider's id`() {
+        val ids = AioSearchEngine.simklIds(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"simkl":39687,"mal":"5114","anidb":"6107","imdb":"tt1355642","tmdb":"31911","kitsu":"3936"}"""
+            ) as kotlinx.serialization.json.JsonObject
+        )
+        assertEquals(5114, ids.malId)
+        assertEquals(31911, ids.tmdbId)
+        val settings = AioMetadataSettings(enabled = true)
+        assertEquals("mal:5114", AioSearchEngine.animeItemId(settings.copy(animeProvider = AioAnimeProvider.MAL), "series", ids))
+        assertEquals("kitsu:3936", AioSearchEngine.animeItemId(settings.copy(animeProvider = AioAnimeProvider.KITSU), "series", ids))
+        assertEquals("tmdb:31911", AioSearchEngine.animeItemId(settings.copy(animeProvider = AioAnimeProvider.TMDB), "movie", ids))
+        assertEquals(
+            "tt1355642",
+            AioSearchEngine.animeItemId(settings.copy(animeUseImdbIdForCatalogAndSearch = true), "series", ids),
+        )
+        assertEquals(null, AioSearchEngine.animeItemId(settings, "series", AioIds()))
+    }
+
+    @Test
     fun `manifest url changes with settings but stays on the built-in host`() {
         val first = AioMetadataAddon.manifestUrl(AioMetadataSettings(enabled = true))
         val second = AioMetadataAddon.manifestUrl(AioMetadataSettings(enabled = true, language = "de-DE"))
@@ -198,6 +239,17 @@ class AioMetadataAddonTest {
         }
         assertTrue(AioCatalogEngine.isReleasedDigitally(old))
         assertFalse(AioCatalogEngine.isReleasedDigitally(future))
+    }
+
+    @Test
+    fun `media server titles get the id AIOMetadata looks them up by`() {
+        val ids = com.nuvio.tv.core.tracking.TrackingExternalIds(imdb = "tt0903747", tmdb = 1396, tvdb = "81189")
+        assertEquals("tt0903747", ids.metadataLookupId())
+        assertEquals("tmdb:1396", ids.copy(imdb = null).metadataLookupId())
+        assertEquals("tvdb:81189", ids.copy(imdb = null, tmdb = null).metadataLookupId())
+        assertEquals(null, com.nuvio.tv.core.tracking.TrackingExternalIds().metadataLookupId())
+        // Not an IMDb id: skipped for the next one.
+        assertEquals("tmdb:1396", ids.copy(imdb = "12345").metadataLookupId())
     }
 
     private fun Addon.coversMeta(type: String, id: String): Boolean {

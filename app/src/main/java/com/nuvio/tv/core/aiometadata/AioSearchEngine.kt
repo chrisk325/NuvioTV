@@ -1,12 +1,18 @@
 package com.nuvio.tv.core.aiometadata
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** AIOMetadata's getSearch: title search per provider, anime search, people search and AI search. */
 internal object AioSearchEngine {
     private const val PAGE_SIZE = 20
+    /** Simkl's anime search page; Simkl caps a page at 50. */
+    private const val SIMKL_SEARCH_LIMIT = 50
+    private const val SIMKL_CONCURRENCY = 4
 
     suspend fun search(settings: AioMetadataSettings, type: String, query: String, skip: Int): List<JsonObject> {
         val isMovie = type == "movie"
@@ -87,20 +93,54 @@ internal object AioSearchEngine {
         }
     }
 
-    suspend fun animeSearch(settings: AioMetadataSettings, query: String, skip: Int): List<JsonObject> {
-        val page = skip / AioCatalogEngine.JIKAN_PAGE_SIZE + 1
-        return when (settings.animeSearch) {
-            AioAnimeSearchProvider.MAL -> {
-                val sfw = if (settings.sfw) "&sfw=true" else ""
-                val results = AioHttp.jikan("/anime?q=${query.aioPercentEncode()}&limit=${AioCatalogEngine.JIKAN_PAGE_SIZE}&page=$page$sfw")
-                AioCatalogEngine.malPreviews(settings, results.objects("data"))
-            }
-            AioAnimeSearchProvider.KITSU -> kitsuSearch(settings, query, skip)
+    /**
+     * Anime search, as AIOMetadata's "Anime Series Search" ([movies] false) and "Anime Movies
+     * Search" ([movies] true), each from its own provider. Simkl without a client id falls back to
+     * MyAnimeList, as AIOMetadata falls back to its default provider.
+     */
+    suspend fun animeSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
+        val chosen = if (movies) settings.animeMovieSearch else settings.animeSearch
+        val provider = if (chosen == AioAnimeSearchProvider.SIMKL && !AioHttp.simklAvailable()) {
+            InAppLogger.warn("AIOMetadata", "Simkl anime search needs a Simkl client id; using MyAnimeList")
+            AioAnimeSearchProvider.MAL
+        } else {
+            chosen
+        }
+        return when (provider) {
+            AioAnimeSearchProvider.MAL -> malAnimeSearch(settings, query, skip, movies)
+            AioAnimeSearchProvider.KITSU -> kitsuSearch(settings, query, skip, movies)
+            AioAnimeSearchProvider.SIMKL -> simklAnimeSearch(settings, query, skip, movies)
         }
     }
 
-    private suspend fun kitsuSearch(settings: AioMetadataSettings, query: String, skip: Int): List<JsonObject> {
-        val response = AioHttp.kitsu("/anime?filter[text]=${query.aioPercentEncode()}&page[limit]=20&page[offset]=$skip")
+    private suspend fun malAnimeSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
+        val sfw = if (settings.sfw) "&sfw=true" else ""
+        val base = "/anime?q=${query.aioPercentEncode()}&limit=${AioCatalogEngine.JIKAN_PAGE_SIZE}$sfw"
+        if (movies) {
+            // Jikan filters movies itself, so pages line up with the app's skip.
+            val page = skip / AioCatalogEngine.JIKAN_PAGE_SIZE + 1
+            return AioCatalogEngine.malPreviews(settings, AioHttp.jikan("$base&type=movie&page=$page").objects("data"))
+        }
+        // Jikan takes one type at a time: movies are left out here, so the results come as one
+        // page (two of Jikan's) rather than pages the app's skip could not line up with.
+        if (skip > 0) return emptyList()
+        val first = AioHttp.jikan("$base&page=1")
+        val second = if (first.obj("pagination")?.bool("has_next_page") == true) {
+            runCatching { AioHttp.jikan("$base&page=2") }.getOrNull()
+        } else {
+            null
+        }
+        val anime = (first.objects("data") + second?.objects("data").orEmpty())
+            .filter { AioMetaEngine.malStremioType(it) == "series" }
+        return AioCatalogEngine.malPreviews(settings, anime)
+    }
+
+    private suspend fun kitsuSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
+        // Kitsu filters subtypes itself (several at once), so pages line up with the app's skip.
+        val subtypes = if (movies) "movie" else "TV,ONA,OVA,special"
+        val response = AioHttp.kitsu(
+            "/anime?filter[text]=${query.aioPercentEncode()}&filter[subtype]=$subtypes&page[limit]=20&page[offset]=$skip"
+        )
         return response.objects("data").mapNotNull { row ->
             val kitsuId = row.str("id")?.toIntOrNull() ?: return@mapNotNull null
             val attributes = row.obj("attributes") ?: return@mapNotNull null
@@ -134,6 +174,148 @@ internal object AioSearchEngine {
                 attributes.double("averageRating")?.let { put("imdbRating", kotlinx.serialization.json.JsonPrimitive((it / 10).oneDecimal())) }
             }
         }
+    }
+
+
+    /**
+     * Simkl's anime search, as AIOMetadata's: one request for up to [SIMKL_SEARCH_LIMIT] titles,
+     * kept by format (movies; or TV, ONA, OVA and specials, only TV and ONA while series use
+     * their IMDb id). Each title is shown under the id the anime provider uses, from the ids
+     * Simkl gives or, when it gives too few, from its title details and ARM.
+     */
+    private suspend fun simklAnimeSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
+        // Results are kept by format after they are fetched, so they come as one page.
+        if (skip > 0) return emptyList()
+        val response = AioHttp.simkl(
+            "/search/anime",
+            mapOf("q" to query, "limit" to SIMKL_SEARCH_LIMIT.toString(), "page" to "1", "extended" to "full"),
+        ) as? JsonArray ?: return emptyList()
+        val allowed = simklAnimeTypes(settings, movies)
+        val items = response.objects()
+            .filter { item -> (item.str("anime_type") ?: item.str("type"))?.lowercase() in allowed }
+            .distinctBy { it.obj("ids")?.let { ids -> ids.str("simkl_id") ?: ids.str("simkl") } ?: it.str("title") }
+        val semaphore = kotlinx.coroutines.sync.Semaphore(SIMKL_CONCURRENCY)
+        return kotlinx.coroutines.coroutineScope {
+            items.map { item ->
+                async {
+                    semaphore.withPermit {
+                        try {
+                            simklPreview(settings, item, movies)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    internal fun simklAnimeTypes(settings: AioMetadataSettings, movies: Boolean): Set<String> = when {
+        movies -> setOf("movie")
+        settings.animeUseImdbIdForCatalogAndSearch -> setOf("tv", "ona")
+        else -> setOf("tv", "ova", "ona", "special")
+    }
+
+    private suspend fun simklPreview(settings: AioMetadataSettings, item: JsonObject, movie: Boolean): JsonObject? {
+        val type = if (movie) "movie" else "series"
+        var ids = simklIds(item.obj("ids"))
+        val simklId = item.obj("ids")?.let { it.str("simkl_id") ?: it.str("simkl") }
+        // The search answer can carry only Simkl's own id; its title details have the rest.
+        if (ids.malId == null && ids.kitsuId == null && ids.anilistId == null && ids.anidbId == null && simklId != null) {
+            val details = AioHttp.simkl("/anime/$simklId", mapOf("extended" to "full")) as? JsonObject
+            ids = ids.merge(simklIds(details?.obj("ids")))
+        }
+        // ARM fills in the provider ids the anime provider or the artwork may need.
+        val armSource = when {
+            ids.malId != null -> "myanimelist" to ids.malId
+            ids.anilistId != null -> "anilist" to ids.anilistId
+            ids.kitsuId != null -> "kitsu" to ids.kitsuId
+            ids.anidbId != null -> "anidb" to ids.anidbId
+            else -> null
+        }
+        if (armSource != null) {
+            ids = ids.merge(AioIds.fromArm(AioHttp.armIds(armSource.first, armSource.second!!)))
+        }
+        val id = animeItemId(settings, type, ids) ?: return null
+        val withId = ids.copy(id = id)
+        val simklPoster = item.str("poster")?.let { "https://wsrv.nl/?url=https://simkl.in/posters/${it}_m.jpg" }
+        val simklFanart = item.str("fanart")?.let { "https://wsrv.nl/?url=https://simkl.in/fanart/${it}_medium.jpg" }
+        val art = try {
+            AioArt.applyPatterns(
+                settings,
+                type,
+                withId,
+                AioArt.resolve(
+                    settings,
+                    AioContentKind.ANIME,
+                    movie,
+                    withId,
+                    AioArtSet(poster = simklPoster, background = simklFanart ?: simklPoster),
+                ),
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            AioArtSet(poster = simklPoster, background = simklFanart ?: simklPoster)
+        }
+        val name = item.str("title") ?: item.str("title_romaji") ?: item.str("title_en") ?: return null
+        val year = item.int("year")?.toString() ?: item.str("release_date")?.take(4)
+        return kotlinx.serialization.json.buildJsonObject {
+            put("id", kotlinx.serialization.json.JsonPrimitive(id))
+            put("type", kotlinx.serialization.json.JsonPrimitive(type))
+            put("name", kotlinx.serialization.json.JsonPrimitive(name))
+            art.poster?.let { put("poster", kotlinx.serialization.json.JsonPrimitive(it)) }
+            put("posterShape", kotlinx.serialization.json.JsonPrimitive("poster"))
+            art.background?.let { put("background", kotlinx.serialization.json.JsonPrimitive(it)) }
+            art.logo?.let { put("logo", kotlinx.serialization.json.JsonPrimitive(it)) }
+            item.str("overview")?.let {
+                put("description", kotlinx.serialization.json.JsonPrimitive(AioMetaEngine.describe(settings, it, "SIMKL", null)))
+            }
+            year?.let { put("releaseInfo", kotlinx.serialization.json.JsonPrimitive(it)) }
+            item.obj("ratings")?.obj("simkl")?.double("rating")?.let {
+                put("imdbRating", kotlinx.serialization.json.JsonPrimitive(it.oneDecimal()))
+            }
+        }
+    }
+
+    /** The ids in a Simkl "ids" object: mal, kitsu, anilist, anidb, imdb, tmdb and tvdb, as Simkl names them. */
+    internal fun simklIds(ids: JsonObject?): AioIds {
+        if (ids == null) return AioIds()
+        return AioIds(
+            malId = ids.int("mal"),
+            kitsuId = ids.int("kitsu"),
+            anilistId = ids.int("anilist"),
+            anidbId = ids.int("anidb"),
+            imdbId = ids.str("imdb")?.takeIf { it.startsWith("tt") },
+            tmdbId = ids.int("tmdb"),
+            tvdbId = ids.int("tvdb"),
+        )
+    }
+
+    /**
+     * The id an anime search result is shown under, as the MyAnimeList catalogs pick it: series
+     * by IMDb id while "Use IMDb ID for catalog/search" is on, otherwise the anime provider's id,
+     * otherwise its MyAnimeList id, then any other id AIOMetadata can open.
+     */
+    internal fun animeItemId(settings: AioMetadataSettings, type: String, ids: AioIds): String? {
+        val imdbForSeries = ids.imdbId?.takeIf { settings.animeUseImdbIdForCatalogAndSearch && type == "series" }
+        return imdbForSeries
+            ?: when (settings.animeProvider) {
+                AioAnimeProvider.KITSU -> ids.kitsuId?.let { "kitsu:$it" }
+                AioAnimeProvider.TMDB -> ids.tmdbId?.let { "tmdb:$it" }
+                AioAnimeProvider.TVDB -> ids.tvdbId?.let { "tvdb:$it" }
+                AioAnimeProvider.IMDB -> ids.imdbId
+                else -> null
+            }
+            ?: ids.malId?.let { "mal:$it" }
+            ?: ids.kitsuId?.let { "kitsu:$it" }
+            ?: ids.anilistId?.let { "anilist:$it" }
+            ?: ids.anidbId?.let { "anidb:$it" }
+            ?: ids.imdbId
+            ?: ids.tmdbId?.let { "tmdb:$it" }
+            ?: ids.tvdbId?.let { "tvdb:$it" }
     }
 
     /** The best matching person's work of the asked type, most popular first. */

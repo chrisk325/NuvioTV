@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.mediaserver.plex
 
+import com.nuvio.tv.core.aiometadata.metadataLookupId
 import com.nuvio.tv.core.tracking.TrackingExternalIds
 import com.nuvio.tv.data.mediaserver.ServerCandidate
 import com.nuvio.tv.data.mediaserver.ServerIndexEntry
@@ -55,7 +56,8 @@ internal class PlexMapper(private val address: String, private val connectionId:
             releaseInfo = item.year?.toString(),
             imdbRating = item.rating(),
             genres = item.genres.mapNotNull { it.tag },
-            released = item.originallyAvailableAt
+            released = item.originallyAvailableAt,
+            metadataId = item.externalIds().metadataLookupId()
         )
     }
 

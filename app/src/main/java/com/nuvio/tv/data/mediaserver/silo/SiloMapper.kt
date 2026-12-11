@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.mediaserver.silo
 
+import com.nuvio.tv.core.aiometadata.metadataLookupId
 import com.nuvio.tv.core.tracking.TrackingExternalIds
 import com.nuvio.tv.data.mediaserver.ServerCandidate
 import com.nuvio.tv.data.mediaserver.ServerIndexEntry
@@ -56,7 +57,8 @@ internal class SiloMapper(address: String, private val connectionId: String) {
             releaseInfo = item.year?.toString(),
             imdbRating = item.ratingImdb?.oneDecimal(),
             genres = item.genres,
-            released = item.releaseDate ?: item.firstAirDate
+            released = item.releaseDate ?: item.firstAirDate,
+            metadataId = item.externalIds().metadataLookupId()
         )
     }
 

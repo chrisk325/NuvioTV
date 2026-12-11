@@ -1237,7 +1237,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                 // If TMDB enrichment is enabled for CW, skip grace period to avoid
                 // visible flash of addon data being replaced by TMDB data.
                 debug.markPhase("enrichment-grace")
-                val tmdbEnrichCw = currentTmdbSettings.enabled && currentTmdbSettings.enrichContinueWatching
+                val tmdbEnrichCw = currentTmdbSettings.enabled && currentTmdbSettings.enrichContinueWatching &&
+                    !com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
                 val enrichmentDelayMs = if (tmdbEnrichCw) 0L else remainingContinueWatchingEnrichmentGraceMs()
                 debug.recordEnrichmentDelay(enrichmentDelayMs)
                 if (enrichmentDelayMs > 0L) {
@@ -2019,7 +2020,9 @@ private suspend fun HomeViewModel.enrichInProgressItem(
     metaCache: MutableMap<String, CwMetaSummary?>,
     debug: CwDebugSession? = null
 ): ContinueWatchingItem.InProgress = coroutineScope {
-    val shouldEnrichTmdb = currentTmdbSettings.enabled && currentTmdbSettings.enrichContinueWatching
+    // AIOMetadata used everywhere: its metadata is kept as it is, without TMDB rewriting it.
+    val shouldEnrichTmdb = currentTmdbSettings.enabled && currentTmdbSettings.enrichContinueWatching &&
+        !com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
 
     // Start TMDB ID resolve early (cache hit = instant, cache miss = network)
     val tmdbIdDeferred = if (shouldEnrichTmdb) {
@@ -2117,7 +2120,9 @@ private suspend fun HomeViewModel.enrichNextUpItem(
     debug: CwDebugSession? = null
 ): ContinueWatchingItem.NextUp = coroutineScope {
     val progressSeed = item.info.toProgressSeed()
-    val shouldEnrichTmdb = currentTmdbSettings.enabled && currentTmdbSettings.enrichContinueWatching
+    // AIOMetadata used everywhere: its metadata is kept as it is, without TMDB rewriting it.
+    val shouldEnrichTmdb = currentTmdbSettings.enabled && currentTmdbSettings.enrichContinueWatching &&
+        !com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
 
     // Start TMDB ID resolve early (cache hit = instant, cache miss = network)
     val tmdbIdDeferred = if (shouldEnrichTmdb) {
@@ -3085,7 +3090,7 @@ private suspend fun HomeViewModel.resolveContinueWatchingTmdbData(
     episode: Int,
     debug: CwDebugSession? = null
 ): NextUpTmdbData? {
-    if (!currentTmdbSettings.enabled) return null
+    if (!currentTmdbSettings.enabled || com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()) return null
     val tmdbId = resolveTmdbIdForNextUp(progress, meta, debug) ?: return null
     val language = currentTmdbSettings.language
 

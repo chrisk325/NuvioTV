@@ -60,6 +60,7 @@ import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.ui.screens.home.HomeEvent
 import com.nuvio.tv.ui.screens.home.HomeViewModel
+import com.nuvio.tv.ui.screens.home.requestAioArtworkForWholeRow
 import com.nuvio.tv.ui.screens.search.SearchEvent
 import com.nuvio.tv.ui.screens.search.SearchViewModel
 import com.nuvio.tv.domain.model.MetaPreview
@@ -123,6 +124,16 @@ fun CatalogSeeAllScreen(
     LaunchedEffect(catalogKey, isSearchMode, catalogRow != null) {
         if (!isSearchMode && serverCatalog == null && catalogRow == null) {
             viewModel.requestLazyCatalogLoad(catalogKey)
+        }
+    }
+
+    // A grid shows every title it loads: AIOMetadata's artwork is looked up for all of them.
+    LaunchedEffect(catalogKey, catalogRow?.items?.size) {
+        val row = catalogRow ?: return@LaunchedEffect
+        when {
+            serverCatalog != null -> Unit // its view model follows every title it loads
+            isSearchMode -> searchViewModel.requestAioArtwork(row.items)
+            else -> viewModel.requestAioArtworkForWholeRow(row)
         }
     }
 

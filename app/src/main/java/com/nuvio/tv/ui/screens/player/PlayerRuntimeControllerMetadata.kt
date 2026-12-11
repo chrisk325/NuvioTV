@@ -112,7 +112,8 @@ internal fun PlayerRuntimeController.updateEpisodeDescription() {
 private suspend fun PlayerRuntimeController.enrichDescriptionFromTmdb(id: String?, type: String?) {
     if (id.isNullOrBlank() || type.isNullOrBlank()) return
     val settings = tmdbSettingsDataStore.settings.first()
-    if (!settings.enabled || !settings.useBasicInfo) return
+    // AIOMetadata used everywhere: the description it gave is kept.
+    if (!settings.enabled || !settings.useBasicInfo || com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()) return
 
     val tmdbId = runCatching { tmdbService.ensureTmdbId(id, type) }.getOrNull() ?: return
     val contentType = when (type.lowercase()) {

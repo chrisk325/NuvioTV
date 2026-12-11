@@ -230,6 +230,18 @@ fun LibraryEntry.withAddonArtwork(artwork: AddonArtwork?): LibraryEntry {
     )
 }
 
+/**
+ * [LibraryEntry.withAddonArtwork] while AIOMetadata is used everywhere: its background and logo
+ * replace the entry's own as well, as they do on every other screen.
+ */
+fun LibraryEntry.withAioArtwork(artwork: AddonArtwork?): LibraryEntry {
+    if (artwork == null || !artwork.hasArtwork) return this
+    return withAddonArtwork(artwork).copy(
+        background = artwork.background ?: background,
+        logo = artwork.logo ?: logo
+    )
+}
+
 /** Same as [LibraryEntry.withAddonArtwork], for previews such as recommendations. */
 fun MetaPreview.withAddonArtwork(artwork: AddonArtwork?): MetaPreview {
     if (artwork == null || !artwork.hasArtwork) return this
@@ -307,6 +319,7 @@ fun List<MetaPreview>.withAioArtwork(
  */
 fun MetaPreview.aioLookupId(): String? = when {
     com.nuvio.tv.core.aiometadata.AioMetadataIntegration.handlesMetaId(id) -> id
+    metadataId != null && com.nuvio.tv.core.aiometadata.AioMetadataIntegration.handlesMetaId(metadataId) -> metadataId
     imdbId?.startsWith("tt") == true -> imdbId
     else -> null
 }

@@ -102,6 +102,15 @@ class SearchViewModel @Inject constructor(
     private var revealBatchAfterNextDiscoverFetch = false
     private var hideUnreleasedContent = false
 
+    /**
+     * Looks AIOMetadata's artwork up for every title [items] holds, not only the first ones of
+     * each row: for a "see all" grid, which loads further pages as it scrolls.
+     */
+    fun requestAioArtwork(items: List<MetaPreview>) {
+        if (!com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()) return
+        viewModelScope.launch { aioArtwork.resolve(items) { applyAioArtwork() } }
+    }
+
     private suspend fun applyAioArtwork() {
         val preserveCustomPoster = com.nuvio.tv.core.poster.patternForScreen(
             layoutPreferenceDataStore.customPosterUrlPattern.first(),
