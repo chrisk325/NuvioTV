@@ -101,7 +101,9 @@ private fun buildAddon(settings: AioMetadataSettings): Addon? =
 
 internal fun AioMetadataSettings.normalized(): AioMetadataSettings = copy(
     language = language.trim().replace('_', '-').ifBlank { "en-US" },
-    catalogNames = catalogNames.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() },
+    catalogNames = catalogNames
+        .mapValues { it.value.trim().take(AioCatalogs.MAX_NAME_LENGTH) }
+        .filter { (key, name) -> key.isNotBlank() && name.isNotEmpty() },
     tmdbApiKey = tmdbApiKey.trim(),
     tvdbApiKey = tvdbApiKey.trim(),
     fanartApiKey = fanartApiKey.trim(),

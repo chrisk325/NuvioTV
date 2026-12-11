@@ -34,12 +34,21 @@ internal object AioHttp {
     const val GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
     private const val CACHE_LIMIT = 400
+
+    /**
+     * How long a provider response is reused. Home decides when a catalog is asked for again
+     * (its refresh interval, or a manual refresh, which clears this cache); this only stops the
+     * many calls one catalog or title makes from being repeated within a short while.
+     */
+    private const val CACHE_TTL_MS = 30L * 60L * 1000L
     private const val JIKAN_MIN_SPACING_MS = 400L
 
     val json = Json { ignoreUnknownKeys = true }
 
     private val cacheLock = Any()
-    private val cache = LinkedHashMap<String, JsonElement>()
+    private class Entry(val value: JsonElement, val storedAtMs: Long)
+
+    private val cache = LinkedHashMap<String, Entry>()
 
     private val tvdbTokenMutex = Mutex()
     private var tvdbToken: Pair<String, String>? = null
@@ -89,12 +98,15 @@ internal object AioHttp {
     }
 
     private fun cached(key: String): JsonElement? = synchronized(cacheLock) {
-        cache.remove(key)?.also { cache[key] = it }
+        val entry = cache.remove(key) ?: return@synchronized null
+        if ((System.nanoTime() / 1_000_000L) - entry.storedAtMs > CACHE_TTL_MS) return@synchronized null
+        cache[key] = entry
+        entry.value
     }
 
     private fun remember(key: String, value: JsonElement) = synchronized(cacheLock) {
         cache.remove(key)
-        cache[key] = value
+        cache[key] = Entry(value, (System.nanoTime() / 1_000_000L))
         while (cache.size > CACHE_LIMIT) cache.remove(cache.keys.first())
     }
 

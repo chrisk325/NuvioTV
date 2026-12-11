@@ -3837,7 +3837,7 @@
     <string name="settings_aiometadata_series_search">Series search</string>
     <string name="settings_aiometadata_anime_search">Anime series search</string>
     <string name="settings_aiometadata_anime_movie_search">Anime movie search</string>
-    <string name="settings_aiometadata_anime_search_provider_description">Where anime titles are searched. Simkl searches as your connected Simkl account; when Simkl can\'t answer, MyAnimeList does.</string>
+    <string name="settings_aiometadata_anime_search_provider_description">Where anime titles are searched. Simkl also matches the alternate and translated titles it stores, and needs your Simkl account connected under Integrations; until then MyAnimeList answers.</string>
     <string name="settings_aiometadata_search_provider_description">Where search results come from.</string>
     <string name="settings_aiometadata_people_search">People search</string>
     <string name="settings_aiometadata_people_search_description">Adds a search that finds an actor\'s or director\'s work.</string>

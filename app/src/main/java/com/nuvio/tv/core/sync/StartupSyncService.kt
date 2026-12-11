@@ -213,7 +213,9 @@ class StartupSyncService @Inject constructor(
             } finally {
                 addonRepository.isSyncingFromRemote = false
                 // The user asked for a refresh, so let screens holding catalogs re-request them
-                // even when the addon list itself came back unchanged.
+                // even when the addon list itself came back unchanged. The built-in AIOMetadata
+                // addon answers on the device, so it drops the provider responses it keeps first.
+                com.nuvio.tv.core.aiometadata.AioMetadataEngine.clearCaches()
                 _manualAddonRefreshes.tryEmit(Unit)
             }
         }

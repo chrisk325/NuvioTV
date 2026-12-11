@@ -730,7 +730,7 @@ private fun LazyListScope.searchItems(settings: AioMetadataSettings, dialogs: Ai
             title = stringResource(R.string.settings_aiometadata_anime_movie_search),
             subtitle = stringResource(R.string.settings_aiometadata_anime_search_provider_description),
             options = AioAnimeSearchProvider.entries,
-            selected = settings.animeMovieSearch,
+            selected = settings.animeMovieSearchProvider,
             enabled = settings.searchEnabled && settings.animeMetadata,
             label = { providerLabel(it.name) },
             onSelect = { value -> aioUpdate { it.copy(animeMovieSearch = value) } }
@@ -773,7 +773,7 @@ private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
                 (catalog.needsKey != null && settings.tvdbApiKey.isBlank())
             val checked = catalog.key in settings.enabledCatalogs
             SettingsToggleRow(
-                title = catalog.name,
+                title = settings.catalogNames[AioCatalogs.nameKey(catalog.id, catalog.type)] ?: catalog.name,
                 subtitle = when (catalog.type) {
                     "movie" -> stringResource(R.string.settings_aiometadata_kind_movies)
                     "series" -> stringResource(R.string.settings_aiometadata_kind_series)
@@ -822,7 +822,7 @@ private fun LazyListScope.catalogNameItems(settings: AioMetadataSettings, dialog
                 value = custom,
                 onCommit = { value ->
                     aioUpdate { current ->
-                        val name = value.trim()
+                        val name = value.trim().take(AioCatalogs.MAX_NAME_LENGTH)
                         current.copy(
                             catalogNames = if (name.isEmpty() || name == catalog.name) {
                                 current.catalogNames - key
