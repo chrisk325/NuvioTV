@@ -38,7 +38,8 @@ internal object AioCatalogEngine {
         val search = extras["search"]?.trim()?.takeIf(String::isNotEmpty)
         val metas = when {
             catalogId == AioCatalogs.SEARCH -> search?.let { AioSearchEngine.search(settings, type, it, skip) }.orEmpty()
-            catalogId == AioCatalogs.SEARCH_ANIME -> search?.let { AioSearchEngine.animeSearch(settings, it, skip) }.orEmpty()
+            catalogId == AioCatalogs.SEARCH_ANIME -> search?.let { AioSearchEngine.animeSearch(settings, it, skip, movies = false) }.orEmpty()
+            catalogId == AioCatalogs.SEARCH_ANIME_MOVIE -> search?.let { AioSearchEngine.animeSearch(settings, it, skip, movies = true) }.orEmpty()
             catalogId == AioCatalogs.SEARCH_PEOPLE -> search?.let { AioSearchEngine.peopleSearch(settings, type, it, skip) }.orEmpty()
             catalogId == AioCatalogs.SEARCH_AI -> search?.let { AioSearchEngine.aiSearch(settings, type, it, skip) }.orEmpty()
             catalogId.startsWith(AioStreamingServices.CATALOG_PREFIX) -> streamingCatalog(settings, type, catalogId, genre, skip)

@@ -173,11 +173,20 @@ object AioMetadataAddon {
                 add(AioManifestCatalog(type = "movie", id = AioCatalogs.SEARCH, name = searchName, extra = listOf(search, skip)))
                 add(AioManifestCatalog(type = "series", id = AioCatalogs.SEARCH, name = searchName, extra = listOf(search, skip)))
                 if (settings.animeMetadata) {
+                    // As AIOMetadata: anime series and anime movies are searched apart, each with its own provider.
                     add(
                         AioManifestCatalog(
                             type = "anime",
                             id = AioCatalogs.SEARCH_ANIME,
-                            name = AioCatalogEngine.withPrefix(settings, "Anime Search"),
+                            name = AioCatalogEngine.withPrefix(settings, "Anime Series Search"),
+                            extra = listOf(search, skip),
+                        ),
+                    )
+                    add(
+                        AioManifestCatalog(
+                            type = "anime",
+                            id = AioCatalogs.SEARCH_ANIME_MOVIE,
+                            name = AioCatalogEngine.withPrefix(settings, "Anime Movies Search"),
                             extra = listOf(search, skip),
                         ),
                     )

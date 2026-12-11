@@ -715,12 +715,24 @@ private fun LazyListScope.searchItems(settings: AioMetadataSettings, dialogs: Ai
         AioChoiceRow(
             dialogs = dialogs,
             title = stringResource(R.string.settings_aiometadata_anime_search),
-            subtitle = stringResource(R.string.settings_aiometadata_search_provider_description),
+            subtitle = stringResource(R.string.settings_aiometadata_anime_search_provider_description),
             options = AioAnimeSearchProvider.entries,
             selected = settings.animeSearch,
             enabled = settings.searchEnabled && settings.animeMetadata,
             label = { providerLabel(it.name) },
             onSelect = { value -> aioUpdate { it.copy(animeSearch = value) } }
+        )
+    }
+    item(key = "aio_anime_movie_search") {
+        AioChoiceRow(
+            dialogs = dialogs,
+            title = stringResource(R.string.settings_aiometadata_anime_movie_search),
+            subtitle = stringResource(R.string.settings_aiometadata_anime_search_provider_description),
+            options = AioAnimeSearchProvider.entries,
+            selected = settings.animeMovieSearch,
+            enabled = settings.searchEnabled && settings.animeMetadata,
+            label = { providerLabel(it.name) },
+            onSelect = { value -> aioUpdate { it.copy(animeMovieSearch = value) } }
         )
     }
     aioToggle("aio_people_search", R.string.settings_aiometadata_people_search, R.string.settings_aiometadata_people_search_description,
@@ -1191,6 +1203,7 @@ private fun providerLabel(name: String): String = when (name) {
     "IMDB" -> "IMDb"
     "MAL" -> "MyAnimeList"
     "KITSU" -> "Kitsu"
+    "SIMKL" -> "Simkl"
     else -> name
 }
 

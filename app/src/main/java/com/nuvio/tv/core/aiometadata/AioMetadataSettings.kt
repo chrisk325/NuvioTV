@@ -106,7 +106,10 @@ data class AioMetadataSettings(
     val searchEnabled: Boolean = true,
     val movieSearch: AioSearchProvider = AioSearchProvider.TMDB,
     val seriesSearch: AioSearchProvider = AioSearchProvider.TMDB,
+    /** Provider of the anime series search. */
     val animeSearch: AioAnimeSearchProvider = AioAnimeSearchProvider.MAL,
+    /** Provider of the anime movie search. */
+    val animeMovieSearch: AioAnimeSearchProvider = AioAnimeSearchProvider.MAL,
     val peopleSearch: Boolean = false,
     /** Gemini turns a described plot or mood into titles; needs a Gemini key. */
     val aiSearch: Boolean = false,
@@ -204,7 +207,7 @@ enum class AioPosterRatingProvider { NONE, RPDB, TOP, CUSTOM }
 enum class AioSearchProvider { TMDB, TVDB, TVMAZE, IMDB }
 
 @Serializable
-enum class AioAnimeSearchProvider { MAL, KITSU }
+enum class AioAnimeSearchProvider { MAL, KITSU, SIMKL }
 
 @Serializable
 enum class AioAgeRating(val label: String, val usMovieCert: String?, val rank: Int) {
@@ -254,6 +257,7 @@ enum class AioKeyKind { TVDB }
 object AioCatalogs {
     const val SEARCH = "aiom.search"
     const val SEARCH_ANIME = "aiom.search.anime"
+    const val SEARCH_ANIME_MOVIE = "aiom.search.anime.movie"
     const val SEARCH_PEOPLE = "aiom.search.people"
     const val SEARCH_AI = "aiom.search.ai"
 
