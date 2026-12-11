@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -101,7 +102,26 @@ class SearchViewModel @Inject constructor(
     private var revealBatchAfterNextDiscoverFetch = false
     private var hideUnreleasedContent = false
 
+    private suspend fun applyAioArtwork() {
+        val preserveCustomPoster = com.nuvio.tv.core.poster.patternForScreen(
+            layoutPreferenceDataStore.customPosterUrlPattern.first(),
+            com.nuvio.tv.core.poster.CustomPosterScreen.SEARCH,
+            layoutPreferenceDataStore.customPosterEnabledScreens.first()
+        ).isNotBlank()
+        _uiState.update { state ->
+            val rows = state.catalogRows.map { aioArtwork.apply(it, preserveCustomPoster) }
+            val discover = aioArtwork.apply(state.discoverResults, preserveCustomPoster)
+            val pending = aioArtwork.apply(state.pendingDiscoverResults, preserveCustomPoster)
+            if (rows == state.catalogRows && discover === state.discoverResults && pending === state.pendingDiscoverResults) {
+                state
+            } else {
+                state.copy(catalogRows = rows, discoverResults = discover, pendingDiscoverResults = pending)
+            }
+        }
+    }
+
     private companion object {
+        const val AIO_ARTWORK_ITEMS_PER_ROW = 30
         const val DISCOVER_INITIAL_LIMIT = 100
         const val DISCOVER_SHOW_MORE_BATCH = 50
         const val SUGGESTION_DEBOUNCE_MS = 150L
@@ -118,8 +138,18 @@ class SearchViewModel @Inject constructor(
         const val MAX_RECENT_SEARCHES = 8
     }
 
+    /** AIOMetadata's artwork for search and discover results while it is used everywhere. */
+    private val aioArtwork = com.nuvio.tv.core.aiometadata.AioPreviewArtwork()
+
     init {
         posterOptions.bind(viewModelScope)
+        aioArtwork.observe(
+            scope = viewModelScope,
+            previews = _uiState.map { state ->
+                state.catalogRows.flatMap { it.items.take(AIO_ARTWORK_ITEMS_PER_ROW) } +
+                    state.discoverResults + state.pendingDiscoverResults
+            }
+        ) { applyAioArtwork() }
         viewModelScope.launch {
             watchProgressRepository.observeWatchedMovieIds()
                 .collect { ids -> _watchedMovieIds.value = ids }

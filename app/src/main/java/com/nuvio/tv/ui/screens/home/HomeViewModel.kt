@@ -337,6 +337,15 @@ class HomeViewModel @Inject constructor(
     internal var pendingPosterListPickerChanges: ListMembershipChanges? = null
     @Volatile
     internal var externalMetaPrefetchEnabled: Boolean = false
+    /** Whether AIOMetadata was used everywhere when last seen; null before the first look. */
+    internal var lastAioMetadataActive: Boolean? = null
+    /** AIOMetadata artwork for home row titles from other sources, by addon artwork key. */
+    internal val aioRowArtwork = java.util.concurrent.ConcurrentHashMap<String, com.nuvio.tv.core.poster.AddonArtwork>()
+    /** Keys already looked up (found or not) for [aioRowArtworkSettingsKey]. */
+    internal val aioRowArtworkRequested: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    @Volatile
+    internal var aioRowArtworkSettingsKey: String? = null
+    internal var aioRowArtworkJob: kotlinx.coroutines.Job? = null
     @Volatile
     internal var continueWatchingSortMode: ContinueWatchingSortMode = ContinueWatchingSortMode.DEFAULT
     @Volatile

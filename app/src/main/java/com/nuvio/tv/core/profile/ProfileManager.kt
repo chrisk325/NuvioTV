@@ -148,6 +148,7 @@ class ProfileManager @Inject constructor(
         if (profileId == 1) return@withContext
 
         factory.clearProfile(profileId)
+        com.nuvio.tv.core.aiometadata.AioMetadataStorage.removeProfile(profileId)
 
         val suffixWithExtension = "_p${profileId}.preferences_pb"
         val dataStoreDir = File(context.filesDir, "datastore")

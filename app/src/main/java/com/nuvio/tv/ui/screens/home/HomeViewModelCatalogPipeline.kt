@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
@@ -110,7 +111,7 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
             .collectLatest { settings ->
                 val languageChanged = currentTmdbSettings.language != settings.language
                 currentTmdbSettings = settings
-                val tmdbEnabledForLayout = settings.enabled &&
+                val tmdbEnabledForLayout = settings.enabled && !AioMetadataIntegration.isActive() &&
                     (_uiState.value.homeLayout != HomeLayout.MODERN || settings.modernHomeEnabled)
                 val enrichEnabled = tmdbEnabledForLayout || externalMetaPrefetchEnabled
                 _uiState.update { it.copy(heroEnrichmentEnabled = enrichEnabled) }
@@ -581,10 +582,13 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
     val heroSectionEnabled = _uiState.value.heroSectionEnabled
     val hideUnreleased = _uiState.value.hideUnreleasedContent
     val titlesSnapshot = customCatalogTitles
+    // AIOMetadata used everywhere: rows from other addons and media servers show its artwork.
+    val aioArtworkContext = aioRowArtworkContext()
+    if (aioArtworkContext != null) requestAioRowArtwork(catalogSnapshot.values.toList())
 
     val (displayRows, baseHeroItems, baseGridItems, fullRowsFiltered) = withContext(Dispatchers.Default) {
         val rawRows = orderedKeys.mapNotNull { key ->
-            val row = catalogSnapshot[key] ?: return@mapNotNull null
+            val row = catalogSnapshot[key]?.withAioRowArtwork(aioArtworkContext) ?: return@mapNotNull null
             val custom = titlesSnapshot[key]
             if (!custom.isNullOrBlank()) row.copy(catalogName = custom) else row
         }
@@ -606,7 +610,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             // (e.g., catalogs disabled from home rows but selected for hero)
             val heroOnlyRows = selectedHeroCatalogSet
                 .filter { it !in orderedKeySet }
-                .mapNotNull { catalogSnapshot[it] }
+                .mapNotNull { catalogSnapshot[it]?.withAioRowArtwork(aioArtworkContext) }
             val heroOnlyFiltered = if (hideUnreleased) {
                 val today = LocalDate.now()
                 heroOnlyRows.map { it.filterReleasedItems(today) }
@@ -893,7 +897,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
     }
 
     val tmdbSettings = currentTmdbSettings
-    val tmdbEnabledForCurrentLayout = tmdbSettings.enabled &&
+    val tmdbEnabledForCurrentLayout = tmdbSettings.enabled && !AioMetadataIntegration.isActive() &&
         (currentLayout != HomeLayout.MODERN || tmdbSettings.modernHomeEnabled)
     val shouldUseEnrichedHeroItems = tmdbEnabledForCurrentLayout &&
         (tmdbSettings.useArtwork || tmdbSettings.useBasicInfo || tmdbSettings.useDetails)

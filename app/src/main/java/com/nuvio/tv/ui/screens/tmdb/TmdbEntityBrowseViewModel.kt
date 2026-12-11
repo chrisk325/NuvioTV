@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import javax.inject.Inject
@@ -55,8 +57,17 @@ class TmdbEntityBrowseViewModel @Inject constructor(
     private val _posterCardCornerRadiusDp = MutableStateFlow(12)
     val posterCardCornerRadiusDp: StateFlow<Int> = _posterCardCornerRadiusDp.asStateFlow()
 
+    /** AIOMetadata's artwork for the rails while it is used everywhere. */
+    private val aioArtwork = com.nuvio.tv.core.aiometadata.AioPreviewArtwork()
+
     init {
         posterOptions.bind(viewModelScope)
+        aioArtwork.observe(
+            scope = viewModelScope,
+            previews = _uiState.map { state ->
+                (state as? TmdbEntityBrowseUiState.Success)?.data?.rails?.flatMap { it.items }.orEmpty()
+            }
+        ) { applyAioArtwork() }
         load()
         viewModelScope.launch {
             watchProgressRepository.observeWatchedMovieIds()
@@ -177,5 +188,22 @@ class TmdbEntityBrowseViewModel @Inject constructor(
                 }
             }
         )
+    }
+
+    private suspend fun applyAioArtwork() {
+        val preserveCustomPoster = com.nuvio.tv.core.poster.patternForScreen(
+            layoutPreferenceDataStore.customPosterUrlPattern.first(),
+            com.nuvio.tv.core.poster.CustomPosterScreen.DETAILS,
+            layoutPreferenceDataStore.customPosterEnabledScreens.first()
+        ).isNotBlank()
+        _uiState.update { state ->
+            if (state !is TmdbEntityBrowseUiState.Success) return@update state
+            var changed = false
+            val rails = state.data.rails.map { rail ->
+                val items = aioArtwork.apply(rail.items, preserveCustomPoster)
+                if (items === rail.items) rail else rail.copy(items = items).also { changed = true }
+            }
+            if (changed) TmdbEntityBrowseUiState.Success(state.data.copy(rails = rails)) else state
+        }
     }
 }

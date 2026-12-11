@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -45,8 +47,17 @@ class CastDetailViewModel @Inject constructor(
     private val _posterCardCornerRadiusDp = MutableStateFlow(12)
     val posterCardCornerRadiusDp: StateFlow<Int> = _posterCardCornerRadiusDp.asStateFlow()
 
+    /** AIOMetadata's artwork for the person's credits while it is used everywhere. */
+    private val aioArtwork = com.nuvio.tv.core.aiometadata.AioPreviewArtwork()
+
     init {
         posterOptions.bind(viewModelScope)
+        aioArtwork.observe(
+            scope = viewModelScope,
+            previews = _uiState.map { state ->
+                (state as? CastDetailUiState.Success)?.personDetail?.let { it.movieCredits + it.tvCredits }.orEmpty()
+            }
+        ) { applyAioArtwork() }
         loadPersonDetail()
         observeWatchedStatus()
         viewModelScope.launch {
@@ -96,6 +107,22 @@ class CastDetailViewModel @Inject constructor(
                     e.message ?: context.getString(R.string.error_unknown)
                 )
             }
+        }
+    }
+
+    private suspend fun applyAioArtwork() {
+        val preserveCustomPoster = com.nuvio.tv.core.poster.patternForScreen(
+            layoutPreferenceDataStore.customPosterUrlPattern.first(),
+            com.nuvio.tv.core.poster.CustomPosterScreen.DETAILS,
+            layoutPreferenceDataStore.customPosterEnabledScreens.first()
+        ).isNotBlank()
+        _uiState.update { state ->
+            if (state !is CastDetailUiState.Success) return@update state
+            val detail = state.personDetail
+            val movies = aioArtwork.apply(detail.movieCredits, preserveCustomPoster)
+            val shows = aioArtwork.apply(detail.tvCredits, preserveCustomPoster)
+            if (movies === detail.movieCredits && shows === detail.tvCredits) state
+            else CastDetailUiState.Success(detail.copy(movieCredits = movies, tvCredits = shows))
         }
     }
 }

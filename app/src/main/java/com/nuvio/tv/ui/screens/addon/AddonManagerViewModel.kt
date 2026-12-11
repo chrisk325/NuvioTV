@@ -112,6 +112,8 @@ class AddonManagerViewModel @Inject constructor(
     private var disabledHomeCatalogKeys: Set<String> = emptySet()
     private var followAddonsOrderEnabled: Boolean = false
     private var currentCollections: List<Collection> = emptyList()
+    /** Every addon home catalogs come from, the built-in AIOMetadata addon included. */
+    private var catalogAddons: List<Addon> = emptyList()
 
     init {
         observeInstalledAddons()
@@ -307,7 +309,7 @@ class AddonManagerViewModel @Inject constructor(
             currentPageStateProvider = {
                 val addons = _uiState.value.installedAddons
                 val orderedCatalogs = buildOrderedCatalogEntries(
-                    addons = addons.enabledAddons(),
+                    addons = catalogAddonsWith(addons).enabledAddons(),
                     savedOrderKeys = homeCatalogOrderKeys,
                     disabledKeys = disabledHomeCatalogKeys
                 )
@@ -521,7 +523,7 @@ class AddonManagerViewModel @Inject constructor(
         val currentUrls = _uiState.value.installedAddons.map { normalizeUrlForComparison(it.baseUrl) }.toSet()
         val proposedNormalized = change.proposedUrls.map { normalizeUrlForComparison(it) }.toSet()
         val currentCatalogEntries = buildOrderedCatalogEntries(
-            addons = _uiState.value.installedAddons.enabledAddons(),
+            addons = catalogAddonsWith(_uiState.value.installedAddons).enabledAddons(),
             savedOrderKeys = homeCatalogOrderKeys,
             disabledKeys = disabledHomeCatalogKeys
         )
@@ -738,8 +740,11 @@ class AddonManagerViewModel @Inject constructor(
         validUrls: List<String>
     ) {
         val validUrlSet = validUrls.map { normalizeUrlForComparison(it) }.toSet()
-        val targetAddons = _uiState.value.installedAddons.filter { addon ->
-            addon.enabled && normalizeUrlForComparison(addon.baseUrl) in validUrlSet
+        val targetAddons = catalogAddonsWith(_uiState.value.installedAddons).filter { addon ->
+            addon.enabled && (
+                normalizeUrlForComparison(addon.baseUrl) in validUrlSet ||
+                    com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isBuiltIn(addon)
+                )
         }
         val availableCatalogEntries = buildOrderedCatalogEntries(
             addons = targetAddons,
@@ -883,7 +888,10 @@ class AddonManagerViewModel @Inject constructor(
             if (_uiState.value.installedAddons.isEmpty()) {
                 _uiState.update { it.copy(isLoading = true) }
             }
-            addonRepository.getInstalledAddons()
+            launch {
+                addonRepository.getInstalledAddons().collect { addons -> catalogAddons = addons }
+            }
+            addonRepository.getStoredAddons()
                 .catch { error ->
                     _uiState.update { it.copy(isLoading = false, error = error.message) }
                 }
@@ -911,6 +919,14 @@ class AddonManagerViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         stopServerInternal()
+    }
+
+    /** [installed] with the built-in addons the app adds to it, in the order the app uses. */
+    private fun catalogAddonsWith(installed: List<Addon>): List<Addon> {
+        val builtIns = catalogAddons.filter { com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isBuiltIn(it) }
+        if (builtIns.isEmpty()) return installed
+        val firstIsBuiltIn = catalogAddons.firstOrNull()?.let { com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isBuiltIn(it) } == true
+        return if (firstIsBuiltIn) builtIns + installed else installed + builtIns
     }
 
     private fun buildOrderedCatalogEntries(
