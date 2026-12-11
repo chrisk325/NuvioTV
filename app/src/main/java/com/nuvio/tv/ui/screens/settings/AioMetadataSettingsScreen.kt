@@ -158,6 +158,7 @@ fun AioMetadataSettingsContent(
                     catalogItems(settings)
                     streamingItems(settings)
                     customListItems(settings, dialogs, listDraft)
+                    catalogNameItems(settings, dialogs)
                 }
                 SettingsVerticalScrollIndicators(state = listState)
             }
@@ -781,6 +782,66 @@ private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
                 checked = checked,
                 enabled = settings.enabled && !unavailable,
                 onToggle = { AioMetadataRepository.setCatalogEnabled(catalog.key, !checked) }
+            )
+        }
+    }
+}
+
+/**
+ * Renaming, as AIOMetadata's catalog names: every catalog the addon offers now (its own, streaming
+ * services, lists and search) under the name it shows, which a blank name returns to its own.
+ */
+private fun LazyListScope.catalogNameItems(settings: AioMetadataSettings, dialogs: AioDialogs) {
+    sectionHeader("aio_section_catalog_names", R.string.settings_aiometadata_section_catalog_names)
+    item(key = "aio_catalog_names_note") {
+        AioNote(title = null, text = stringResource(R.string.settings_aiometadata_section_catalog_names_description))
+    }
+    val catalogs = com.nuvio.tv.core.aiometadata.AioMetadataAddon.defaultNamedCatalogs(settings)
+    if (catalogs.isEmpty()) {
+        item(key = "aio_catalog_names_empty") {
+            AioNote(title = null, text = stringResource(R.string.settings_aiometadata_catalog_names_empty))
+        }
+    }
+    catalogs.forEach { catalog ->
+        val key = AioCatalogs.nameKey(catalog.id, catalog.type)
+        item(key = "aio_catalog_name_$key") {
+            val custom = settings.catalogNames[key].orEmpty()
+            val kind = when (catalog.type) {
+                "movie" -> stringResource(R.string.settings_aiometadata_kind_movies)
+                "series" -> stringResource(R.string.settings_aiometadata_kind_series)
+                else -> stringResource(R.string.settings_aiometadata_kind_anime)
+            }
+            AioTextRow(
+                dialogs = dialogs,
+                title = custom.ifBlank { catalog.name },
+                subtitle = if (custom.isBlank()) {
+                    kind
+                } else {
+                    stringResource(R.string.settings_aiometadata_catalog_name_original, kind, catalog.name)
+                },
+                value = custom,
+                onCommit = { value ->
+                    aioUpdate { current ->
+                        val name = value.trim()
+                        current.copy(
+                            catalogNames = if (name.isEmpty() || name == catalog.name) {
+                                current.catalogNames - key
+                            } else {
+                                current.catalogNames + (key to name)
+                            }
+                        )
+                    }
+                }
+            )
+        }
+    }
+    if (settings.catalogNames.isNotEmpty()) {
+        item(key = "aio_catalog_names_reset") {
+            SettingsActionRow(
+                title = stringResource(R.string.settings_aiometadata_catalog_names_reset),
+                subtitle = null,
+                enabled = settings.enabled,
+                onClick = { aioUpdate { it.copy(catalogNames = emptyMap()) } }
             )
         }
     }

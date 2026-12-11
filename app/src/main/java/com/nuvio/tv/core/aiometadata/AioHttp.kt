@@ -180,17 +180,6 @@ internal object AioHttp {
         throw lastError ?: IllegalStateException("Jikan request failed")
     }
 
-    /** Whether the app has a Simkl client id, which every Simkl request needs. */
-    fun simklAvailable(): Boolean = com.nuvio.tv.data.simkl.defaultSimklApiConfiguration().clientId.isNotBlank()
-
-    /** A Simkl API GET with the app's client id, name and version, as the app's own Simkl calls send them. */
-    suspend fun simkl(path: String, query: Map<String, String> = emptyMap()): JsonElement {
-        val configuration = com.nuvio.tv.data.simkl.defaultSimklApiConfiguration()
-        check(configuration.clientId.isNotBlank()) { "Simkl needs a client id" }
-        val url = com.nuvio.tv.data.simkl.buildSimklApiUrl(configuration, path, query)
-        return getJson(url, com.nuvio.tv.data.simkl.simklRequestHeaders(configuration))
-    }
-
     suspend fun kitsu(path: String): JsonObject =
         getObject("$KITSU_BASE$path", mapOf("Accept" to "application/vnd.api+json"))
 

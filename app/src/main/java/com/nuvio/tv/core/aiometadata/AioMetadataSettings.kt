@@ -122,6 +122,11 @@ data class AioMetadataSettings(
     val streamingServices: List<String> = emptyList(),
     /** Lists the user added as catalogs. */
     val customLists: List<AioCustomList> = emptyList(),
+    /**
+     * Names the user gave catalogs, by [AioCatalogs.nameKey] (`id:type`). A catalog without one
+     * keeps its own name.
+     */
+    val catalogNames: Map<String, String> = emptyMap(),
 ) {
     /** Kept for older stored settings and the simple UI. */
     val animeMetadata: Boolean get() = animeProvider != AioAnimeProvider.OFF
@@ -258,6 +263,9 @@ object AioCatalogs {
     const val SEARCH = "aiom.search"
     const val SEARCH_ANIME = "aiom.search.anime"
     const val SEARCH_ANIME_MOVIE = "aiom.search.anime.movie"
+
+    /** The key a catalog's custom name is kept under in [AioMetadataSettings.catalogNames]. */
+    fun nameKey(id: String, type: String): String = "$id:$type"
     const val SEARCH_PEOPLE = "aiom.search.people"
     const val SEARCH_AI = "aiom.search.ai"
 

@@ -12,6 +12,27 @@ import kotlin.test.assertTrue
 class AioMetadataAddonTest {
 
     @Test
+    fun `renamed catalogs show the user's names and keep their ids`() {
+        val base = AioMetadataSettings(enabled = true, showPrefix = false)
+        val renamed = base.copy(
+            catalogNames = mapOf(
+                AioCatalogs.nameKey("tmdb.top", "movie") to "Popular Films",
+                AioCatalogs.nameKey(AioCatalogs.SEARCH_ANIME_MOVIE, "anime") to "Anime Films",
+                AioCatalogs.nameKey("tmdb.top", "series") to "   ",
+            )
+        ).normalized()
+        assertEquals(2, renamed.catalogNames.size)
+        val catalogs = AioMetadataAddon.catalogs(renamed, AioOptionLists())
+        val defaults = AioMetadataAddon.catalogs(base, AioOptionLists())
+        assertEquals(defaults.map { it.id to it.type }, catalogs.map { it.id to it.type })
+        assertEquals("Popular Films", catalogs.single { it.id == "tmdb.top" && it.type == "movie" }.name)
+        assertEquals("TMDB Popular", catalogs.single { it.id == "tmdb.top" && it.type == "series" }.name)
+        assertEquals("Anime Films", catalogs.single { it.id == AioCatalogs.SEARCH_ANIME_MOVIE }.name)
+        assertEquals(defaults, AioMetadataAddon.defaultNamedCatalogs(renamed, AioOptionLists()))
+        assertNotEquals(AioMetadataAddon.manifestUrl(base), AioMetadataAddon.manifestUrl(renamed))
+    }
+
+    @Test
     fun `anime series and anime movies are searched in their own catalogs`() {
         val on = AioMetadataAddon.catalogs(AioMetadataSettings(enabled = true, animeProvider = AioAnimeProvider.MAL), AioOptionLists())
         val search = on.filter { it.id == AioCatalogs.SEARCH_ANIME || it.id == AioCatalogs.SEARCH_ANIME_MOVIE }
