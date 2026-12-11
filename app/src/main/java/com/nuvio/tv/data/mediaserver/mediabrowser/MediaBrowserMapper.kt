@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.mediaserver.mediabrowser
 
+import com.nuvio.tv.core.aiometadata.metadataLookupId
 import com.nuvio.tv.core.tracking.TrackingExternalIds
 import com.nuvio.tv.core.tracking.parseTrackingExternalIds
 import com.nuvio.tv.data.mediaserver.ServerCandidate
@@ -40,7 +41,8 @@ internal class MediaBrowserMapper(
             releaseInfo = item.productionYear?.toString(),
             imdbRating = item.communityRating?.formatRating(),
             genres = item.genres,
-            released = item.premiereDate?.take(10)
+            released = item.premiereDate?.take(10),
+            metadataId = item.externalIds().metadataLookupId()
         )
     }
 

@@ -113,6 +113,10 @@ fun metadataLookupId(imdb: String?, tmdb: String?, tvdb: String?): String? =
         ?: tmdb?.trim()?.takeIf { it.isNotBlank() }?.let { "tmdb:$it" }
         ?: tvdb?.trim()?.takeIf { it.isNotBlank() }?.let { "tvdb:$it" }
 
+/** [metadataLookupId] for a media server title's external ids. */
+fun com.nuvio.tv.core.tracking.TrackingExternalIds.metadataLookupId(): String? =
+    metadataLookupId(imdb, tmdb?.toString(), tvdb)
+
 /** Whether AIOMetadata is on and used everywhere, following changes to its settings. */
 @androidx.compose.runtime.Composable
 fun rememberAioMetadataEverywhere(): Boolean {

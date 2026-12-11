@@ -200,6 +200,17 @@ class AioMetadataAddonTest {
         assertFalse(AioCatalogEngine.isReleasedDigitally(future))
     }
 
+    @Test
+    fun `media server titles get the id AIOMetadata looks them up by`() {
+        val ids = com.nuvio.tv.core.tracking.TrackingExternalIds(imdb = "tt0903747", tmdb = 1396, tvdb = "81189")
+        assertEquals("tt0903747", ids.metadataLookupId())
+        assertEquals("tmdb:1396", ids.copy(imdb = null).metadataLookupId())
+        assertEquals("tvdb:81189", ids.copy(imdb = null, tmdb = null).metadataLookupId())
+        assertEquals(null, com.nuvio.tv.core.tracking.TrackingExternalIds().metadataLookupId())
+        // Not an IMDb id: skipped for the next one.
+        assertEquals("tmdb:1396", ids.copy(imdb = "12345").metadataLookupId())
+    }
+
     private fun Addon.coversMeta(type: String, id: String): Boolean {
         val meta = resources.firstOrNull { it.name == "meta" } ?: return false
         if (type !in meta.types.ifEmpty { rawTypes }) return false

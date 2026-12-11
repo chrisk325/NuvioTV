@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1020,6 +1022,8 @@ private fun CloudLibraryCard(
     onClick: () -> Unit
 ) {
     val fileLine = cloudLibraryFileLine(item)
+    // With AIOMetadata used everywhere, the release name is matched to a title for its name and poster.
+    val aioMatch = com.nuvio.tv.core.aiometadata.rememberAioReleaseMatch(item.name)
     Card(
         onClick = { if (!isResolving) onClick() },
         modifier = Modifier.fillMaxWidth(),
@@ -1034,45 +1038,72 @@ private fun CloudLibraryCard(
         ),
         scale = CardDefaults.scale(focusedScale = 1.02f)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = NuvioTheme.colors.TextPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
-            fileLine?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NuvioTheme.colors.TextSecondary
+            aioMatch?.poster?.let { poster ->
+                coil3.compose.AsyncImage(
+                    model = poster,
+                    contentDescription = aioMatch.name,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .padding(end = 14.dp)
+                        .width(56.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(6.dp))
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Text(
-                    modifier = Modifier.weight(1f),
-                    text = cloudLibraryMetadata(item),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NuvioTheme.colors.TextTertiary
+                    text = aioMatch?.let { match -> match.year?.let { "${match.name} ($it)" } ?: match.name } ?: item.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = NuvioTheme.colors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Text(
-                    text = if (isResolving) {
-                        stringResource(R.string.cloud_library_opening)
-                    } else {
-                        cloudLibraryPlayableLabel(item)
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (item.playableFiles.isEmpty()) NuvioTheme.colors.TextTertiary else NuvioTheme.colors.Primary
-                )
+                if (aioMatch != null) {
+                    // The release name stays visible under the title it was matched to.
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextTertiary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                fileLine?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NuvioTheme.colors.TextSecondary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text(
+                        modifier = Modifier.weight(1f),
+                        text = cloudLibraryMetadata(item),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextTertiary
+                    )
+                    Text(
+                        text = if (isResolving) {
+                            stringResource(R.string.cloud_library_opening)
+                        } else {
+                            cloudLibraryPlayableLabel(item)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (item.playableFiles.isEmpty()) NuvioTheme.colors.TextTertiary else NuvioTheme.colors.Primary
+                    )
+                }
             }
         }
     }

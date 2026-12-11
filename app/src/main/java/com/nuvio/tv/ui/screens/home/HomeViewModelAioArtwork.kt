@@ -73,12 +73,26 @@ internal fun CatalogRow.withAioRowArtwork(context: AioRowArtworkContext?): Catal
  * Looks AIOMetadata's artwork up for the rows' titles not yet asked about, and updates the rows
  * as batches arrive. Only the first titles of each row are asked about up front.
  */
-internal fun HomeViewModel.requestAioRowArtwork(rows: List<CatalogRow>) {
+internal fun HomeViewModel.requestAioRowArtwork(rows: List<CatalogRow>, itemsPerRow: Int = AIO_ROW_ITEMS_PER_ROW) {
     if (!AioMetadataIntegration.isActive()) return
+    requestAioItemArtwork(
+        rows
+            .filter { AioMetadataIntegration.takesAioArtwork(it.addonBaseUrl) }
+            .flatMap { it.items.take(itemsPerRow) }
+    )
+}
+
+/**
+ * Looks AIOMetadata's artwork up for every title [row] holds, not only its first ones: for a
+ * "see all" grid, which loads further pages as it scrolls.
+ */
+fun HomeViewModel.requestAioArtworkForWholeRow(row: CatalogRow) {
+    requestAioRowArtwork(listOf(row), itemsPerRow = Int.MAX_VALUE)
+}
+
+private fun HomeViewModel.requestAioItemArtwork(items: List<MetaPreview>) {
     val settingsKey = aioRowArtworkSettingsKey
-    val pending = rows
-        .filter { AioMetadataIntegration.takesAioArtwork(it.addonBaseUrl) }
-        .flatMap { it.items.take(AIO_ROW_ITEMS_PER_ROW) }
+    val pending = items
         .filter { item -> item.aioLookupId() != null && aioRowArtworkRequested.add(item.aioArtworkKey()) }
         .distinctBy { it.aioArtworkKey() }
     if (pending.isEmpty()) return

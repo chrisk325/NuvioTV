@@ -3,6 +3,10 @@ package com.nuvio.tv.ui.screens
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.aiometadata.AioPreviewArtwork
+import com.nuvio.tv.core.poster.CustomPosterScreen
+import com.nuvio.tv.core.poster.patternForScreen
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.mediaserver.ServerCatalog
 import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.domain.model.CatalogRow
@@ -14,13 +18,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @HiltViewModel
 class ServerCatalogViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val serverCatalog: ServerCatalog
+    private val serverCatalog: ServerCatalog,
+    private val layoutPreferenceDataStore: LayoutPreferenceDataStore
 ) : ViewModel() {
     private val collection = ServerItemRef.parse(savedStateHandle.get<String>("itemId"))
     private val connectionId = savedStateHandle.get<String>("addonId")?.let(ServerCatalog::connectionIdFromAddonId)
@@ -30,7 +37,11 @@ class ServerCatalogViewModel @Inject constructor(
     val row: StateFlow<CatalogRow?> = _row.asStateFlow()
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
+    /** AIOMetadata's artwork for the titles, while it is used everywhere. */
+    private val aioArtwork = AioPreviewArtwork()
+
     init {
+        aioArtwork.observe(viewModelScope, _row.map { it?.items.orEmpty() }) { applyAioArtwork() }
         viewModelScope.launch {
             _row.value = loadOrNull {
                 when {
@@ -54,6 +65,15 @@ class ServerCatalogViewModel @Inject constructor(
                 page?.let(row::mergeCatalogPage)?.copy(isLoading = false) ?: row.copy(isLoading = false, hasMore = false)
             }
         }
+    }
+
+    private suspend fun applyAioArtwork() {
+        val preserveCustomPoster = patternForScreen(
+            layoutPreferenceDataStore.customPosterUrlPattern.first(),
+            CustomPosterScreen.HOME,
+            layoutPreferenceDataStore.customPosterEnabledScreens.first()
+        ).isNotBlank()
+        _row.update { row -> row?.let { aioArtwork.apply(it, preserveCustomPoster) } }
     }
 
     private suspend fun loadOrNull(block: suspend () -> CatalogRow?): CatalogRow? =

@@ -36,6 +36,11 @@ data class MetaPreview(
     val seasonCount: Int? = null,
     val voteCount: Int? = null,
     val sourceAddonBaseUrl: String? = null,
+    /**
+     * An id metadata addons know (IMDb, or tmdb:/tvdb:) for an item whose own [id] is a media
+     * server's. AIOMetadata looks its artwork up by it.
+     */
+    val metadataId: String? = null,
     val mdbListRatings: MDBListRatings? = null,
     val mdbListRatingOrder: List<String> = MDBListSettings.DEFAULT_RATING_ORDER
 ) {

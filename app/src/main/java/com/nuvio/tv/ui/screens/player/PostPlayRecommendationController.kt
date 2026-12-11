@@ -721,7 +721,7 @@ internal class PostPlayRecommendationController(
         } catch (_: Exception) {
             null
         }
-        val enrichment = if (settings.enabled && tmdbId != null && candidateContentType != null) {
+        val enrichment = if (settings.enabled && !com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive() && tmdbId != null && candidateContentType != null) {
             try {
                 withTimeoutOrNull(12_000L) {
                     tmdbMetadataService.fetchEnrichment(

@@ -25,9 +25,11 @@ internal fun resolvePostPlayRecommendation(
         ?: candidate.landscapePoster
         ?: basePoster
     val baseLogo = meta?.logo ?: candidate.logo
-    val useArtwork = settings.enabled && settings.useArtwork
-    val useBasicInfo = settings.enabled && settings.useBasicInfo
-    val useDetails = settings.enabled && settings.useDetails
+    // AIOMetadata used everywhere: its metadata is kept, without TMDB rewriting it.
+    val tmdbEnabled = settings.enabled && !com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
+    val useArtwork = tmdbEnabled && settings.useArtwork
+    val useBasicInfo = tmdbEnabled && settings.useBasicInfo
+    val useDetails = tmdbEnabled && settings.useDetails
     val country = if (useDetails) enrichment?.countries?.joinToString(", ") ?: meta?.country ?: candidate.country
     else meta?.country ?: candidate.country
     val language = if (useDetails) enrichment?.language ?: meta?.language ?: candidate.language

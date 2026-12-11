@@ -25,6 +25,7 @@ import com.nuvio.tv.core.poster.AddonArtworkRequest
 import com.nuvio.tv.core.poster.AddonArtworkResolver
 import com.nuvio.tv.core.poster.addonArtworkKey
 import com.nuvio.tv.core.poster.withAddonArtwork
+import com.nuvio.tv.core.poster.withAioArtwork
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.data.local.DebridSettingsDataStore
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
@@ -62,6 +63,8 @@ import javax.inject.Inject
 
 private val YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
 private const val ADDON_ARTWORK_DEBOUNCE_MS = 300L
+/** Marks [LibraryViewModel]'s AIOMetadata artwork key as not read yet. */
+private const val UNSET_AIO_KEY = "\u0000unset"
 
 data class LibraryTypeTab(
     val key: String,
@@ -199,6 +202,8 @@ class LibraryViewModel @Inject constructor(
     private var messageClearJob: Job? = null
     private var cloudRefreshJob: Job? = null
     private var selectedSortOverride: Pair<Int, LibrarySortOption>? = null
+    /** The AIOMetadata state the library's artwork was looked up under. */
+    private var lastAioArtworkKey: String? = UNSET_AIO_KEY
 
     init {
         posterOptions.bind(viewModelScope)
@@ -796,14 +801,32 @@ class LibraryViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun observeAddonArtwork() {
         viewModelScope.launch {
-            _uiState
-                .map { state ->
+            // AIOMetadata's settings are part of the key: switching it on, off or changing it
+            // looks every poster up again, from it or from the addons.
+            val aioKey = kotlinx.coroutines.flow.combine(
+                com.nuvio.tv.core.aiometadata.AioMetadataIntegration.activeFlow,
+                com.nuvio.tv.core.aiometadata.AioMetadataRepository.addon
+            ) { active, addon -> if (active) addon?.baseUrl else null }
+            kotlinx.coroutines.flow.combine(
+                _uiState.map { state ->
                     // Only ids, so swapping in artwork does not restart the lookup.
                     state.visibleItems.map { AddonArtworkRequest(type = it.type, id = it.id, imdbId = it.imdbId) }
-                }
+                },
+                aioKey
+            ) { requests, key -> requests to key }
                 .distinctUntilChanged()
                 .debounce(ADDON_ARTWORK_DEBOUNCE_MS)
-                .collectLatest { requests ->
+                .collectLatest { (requests, key) ->
+                    if (key != lastAioArtworkKey) {
+                        val first = lastAioArtworkKey == UNSET_AIO_KEY
+                        lastAioArtworkKey = key
+                        if (!first) {
+                            _uiState.update { current ->
+                                if (current.addonArtwork.isEmpty()) current
+                                else current.copy(addonArtwork = emptyMap()).withVisibleItems()
+                            }
+                        }
+                    }
                     if (requests.isEmpty()) return@collectLatest
                     addonArtworkResolver.resolveInBatches(requests) { batch ->
                         _uiState.update { current ->
@@ -949,6 +972,7 @@ class LibraryViewModel @Inject constructor(
         releaseInfo?.let { YEAR_REGEX.find(it)?.value }
 
     private fun LibraryUiState.withVisibleItems(): LibraryUiState {
+        val aioActive = com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()
         val listFiltered = if (sourceMode.providerId != null) {
             val listKey = selectedListKey ?: ""
             allItems.filter { entry -> entry.listKeys.contains(listKey) }
@@ -1093,7 +1117,8 @@ class LibraryViewModel @Inject constructor(
 
         return copy(
             visibleItems = sorted.map { entry ->
-                entry.withAddonArtwork(addonArtwork[addonArtworkKey(entry.type, entry.id)])
+                val artwork = addonArtwork[addonArtworkKey(entry.type, entry.id)]
+                if (aioActive) entry.withAioArtwork(artwork) else entry.withAddonArtwork(artwork)
             }.withCustomPosterUrls(
                 com.nuvio.tv.core.poster.patternForScreen(customPosterUrlPattern, com.nuvio.tv.core.poster.CustomPosterScreen.LIBRARY, customPosterEnabledScreens)
             ),

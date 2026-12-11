@@ -2,6 +2,10 @@ package com.nuvio.tv.ui.screens.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.aiometadata.AioPreviewArtwork
+import com.nuvio.tv.core.poster.CustomPosterScreen
+import com.nuvio.tv.core.poster.patternForScreen
+import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.LibraryPreferences
 import com.nuvio.tv.data.mediaserver.ServerCatalog
 import com.nuvio.tv.data.mediaserver.ServerFailure
@@ -24,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,14 +47,19 @@ class LibraryServersViewModel @Inject constructor(
     private val favorites: ServerFavorites,
     private val store: LibraryServerShelfStore,
     libraryPreferences: LibraryPreferences,
-    repository: ServerRepository
+    repository: ServerRepository,
+    private val layoutPreferenceDataStore: LayoutPreferenceDataStore
 ) : ViewModel() {
     val shelvesAsGrid: StateFlow<Boolean> = libraryPreferences.serverShelvesAsGrid
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val servers: StateFlow<ServersUiState> = repository.uiState
     val favoritesState: StateFlow<ServerFavoritesState> = favorites.state
+    /** The shelves as loaded and kept on disk. */
     private val _shelves = MutableStateFlow<List<LibraryServerShelf>?>(null)
-    val shelves: StateFlow<List<LibraryServerShelf>?> = _shelves.asStateFlow()
+    /** The shelves on screen: [_shelves] with AIOMetadata's artwork while it is used everywhere. */
+    private val _displayShelves = MutableStateFlow<List<LibraryServerShelf>?>(null)
+    val shelves: StateFlow<List<LibraryServerShelf>?> = _displayShelves.asStateFlow()
+    private val aioArtwork = AioPreviewArtwork()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
     private var loadJob: Job? = null
@@ -58,6 +69,35 @@ class LibraryServersViewModel @Inject constructor(
     var focusedShelfKey: String? = null
         private set
     val focusedIndexes = mutableMapOf<String, Int>()
+
+    init {
+        viewModelScope.launch { _shelves.collect { refreshDisplayShelves() } }
+        aioArtwork.observe(
+            scope = viewModelScope,
+            previews = _shelves.map { shelves ->
+                shelves.orEmpty().flatMap { it.row?.items.orEmpty().take(AIO_ARTWORK_ITEMS_PER_SHELF) }
+            }
+        ) { refreshDisplayShelves() }
+    }
+
+    private suspend fun refreshDisplayShelves() {
+        val shelves = _shelves.value
+        if (shelves == null) {
+            _displayShelves.value = null
+            return
+        }
+        val preserveCustomPoster = patternForScreen(
+            layoutPreferenceDataStore.customPosterUrlPattern.first(),
+            CustomPosterScreen.LIBRARY,
+            layoutPreferenceDataStore.customPosterEnabledScreens.first()
+        ).isNotBlank()
+        // Read again: the shelves may have changed while the preferences were read.
+        _displayShelves.value = _shelves.value?.map { shelf ->
+            val row = shelf.row ?: return@map shelf
+            val updated = aioArtwork.apply(row, preserveCustomPoster)
+            if (updated === row) shelf else shelf.copy(row = updated)
+        }
+    }
 
     fun onItemFocused(shelfKey: String, index: Int) {
         focusedShelfKey = shelfKey
@@ -134,5 +174,9 @@ class LibraryServersViewModel @Inject constructor(
         } catch (error: Exception) {
             LibraryServerShelf(key, ref.title, failure = error.serverFailure())
         }
+    }
+
+    private companion object {
+        const val AIO_ARTWORK_ITEMS_PER_SHELF = 40
     }
 }
