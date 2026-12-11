@@ -25,6 +25,8 @@ private typealias MetaStep = suspend () -> JsonObject?
 
 internal object AioMetaEngine {
     private const val TVDB_PAGE_LIMIT = 30
+    /** Carries a TVDB season's poster on its raw episodes through season renumbering. */
+    private const val SEASON_POSTER_TAG = "_aioSeasonPoster"
     private const val JIKAN_EPISODE_PAGES = 40
     private val animeIdPrefixes = listOf("mal:", "kitsu:", "anilist:", "anidb:")
 
@@ -575,11 +577,20 @@ internal object AioMetaEngine {
         val language = settings.tvdbLanguage()
         val order = settings.episodeOrderFor(tvdbId)
         var episodes = if (order.readsBySeason) emptyList() else tvdbEpisodesByType(settings, tvdbId, order.apiValue, language)
+        var episodesOrder = order
         if (episodes.isEmpty() && order != AioTvdbSeasonType.OFFICIAL && order != AioTvdbSeasonType.DEFAULT) {
             episodes = tvdbEpisodesFromSeasons(settings, series, order.apiValue)
         }
         if (episodes.isEmpty() && order != AioTvdbSeasonType.OFFICIAL) {
             episodes = tvdbEpisodesByType(settings, tvdbId, AioTvdbSeasonType.OFFICIAL.apiValue, language)
+            episodesOrder = AioTvdbSeasonType.OFFICIAL
+        }
+        val seasonPosters = tvdbSeasonPosters(series, episodesOrder)
+        if (seasonPosters.isNotEmpty()) {
+            episodes = episodes.map { episode ->
+                val poster = episode.int("seasonNumber")?.let(seasonPosters::get) ?: return@map episode
+                JsonObject(episode + (SEASON_POSTER_TAG to JsonPrimitive(poster)))
+            }
         }
         episodes = normalizeTvdbYearSeasons(episodes, settings.seasonNumberingFor(tvdbId))
         val today = aioToday()
@@ -601,8 +612,23 @@ internal object AioMetaEngine {
                 episode.str("overview")?.let { put("overview", it) }
                 AioArt.episodeThumbnail(settings, "series", ids, season, number, thumbnail)?.let { put("thumbnail", it) }
                 episode.int("runtime")?.takeIf { it > 0 }?.let { put("runtime", formatRuntime(it)) }
+                episode.str(SEASON_POSTER_TAG)?.let { put("seasonPoster", it) }
             }
         }.sortedWith(compareBy({ it.int("season") ?: 0 }, { it.int("episode") ?: 0 }))
+    }
+
+    /**
+     * TVDB's season artwork by season number, from the seasons of the episode order in use
+     * (the aired order when that order has none).
+     */
+    private fun tvdbSeasonPosters(series: JsonObject, order: AioTvdbSeasonType): Map<Int, String> {
+        fun postersOf(type: String): Map<Int, String> = series.objects("seasons")
+            .filter { it.obj("type")?.str("type") == type }
+            .mapNotNull { season ->
+                val number = season.int("number") ?: return@mapNotNull null
+                season.str("image")?.takeIf { it.isNotBlank() }?.let { number to it.tvdbImageUrl() }
+            }.toMap()
+        return postersOf(order.apiValue).ifEmpty { postersOf(AioTvdbSeasonType.OFFICIAL.apiValue) }
     }
 
     private suspend fun tvdbEpisodesByType(settings: AioMetadataSettings, tvdbId: Int, seasonType: String, language: String): List<JsonObject> {
@@ -716,7 +742,7 @@ internal object AioMetaEngine {
     }
 
     suspend fun tvmazeSeries(settings: AioMetadataSettings, showId: Int, kind: AioContentKind, includeVideos: Boolean): JsonObject? {
-        val show = AioHttp.getOrNull("${AioHttp.TVMAZE_BASE}/shows/$showId?embed[]=episodes&embed[]=cast&embed[]=crew") as? JsonObject
+        val show = AioHttp.getOrNull("${AioHttp.TVMAZE_BASE}/shows/$showId?embed[]=episodes&embed[]=cast&embed[]=crew&embed[]=seasons") as? JsonObject
             ?: return null
         val externals = show.obj("externals")
         val imdbId = externals?.str("imdb")
@@ -733,6 +759,10 @@ internal object AioMetaEngine {
         val embedded = show.obj("_embedded")
         val cast = embedded?.objects("cast").orEmpty().take(settings.castCount.coerceAtLeast(0))
         val crew = embedded?.objects("crew").orEmpty()
+        val seasonPosters = embedded?.objects("seasons").orEmpty().mapNotNull { season ->
+            val number = season.int("number") ?: return@mapNotNull null
+            season.obj("image")?.let { it.str("original") ?: it.str("medium") }?.let { number to it }
+        }.toMap()
         val imdbRating = imdbRating(imdbId, "series")
         val today = aioToday()
         return buildJsonObject {
@@ -779,6 +809,7 @@ internal object AioMetaEngine {
                             episode.str("summary")?.stripHtml()?.let { put("overview", it) }
                             AioArt.episodeThumbnail(settings, "series", ids, season, number, thumbnail)?.let { put("thumbnail", it) }
                             episode.int("runtime")?.takeIf { it > 0 }?.let { put("runtime", formatRuntime(it)) }
+                            seasonPosters[season]?.let { put("seasonPoster", it) }
                         }
                     }
                 }
