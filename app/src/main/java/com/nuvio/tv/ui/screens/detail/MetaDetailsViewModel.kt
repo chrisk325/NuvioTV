@@ -57,6 +57,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -83,6 +84,7 @@ import javax.inject.Inject
 
 private const val TAG = "MetaDetailsViewModel"
 private const val MORE_LIKE_THIS_ARTWORK_TIMEOUT_MS = 4_000L
+private const val AIO_DETAIL_GAPS_TIMEOUT_MS = 5_000L
 
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
@@ -1063,7 +1065,11 @@ class MetaDetailsViewModel @Inject constructor(
         val id = listOf(metaLookupId, itemId).firstOrNull { AioMetadataIntegration.handlesMetaId(it) } ?: return false
         val result = metaRepository.getMeta(addonBaseUrl = baseUrl, type = itemType, id = id)
             .first { it !is NetworkResult.Loading }
-        val meta = (result as? NetworkResult.Success)?.data ?: return false
+        val aioMeta = (result as? NetworkResult.Success)?.data ?: return false
+        // Only what the details screen needs is added: season posters and cast members' TMDB ids.
+        val meta = withTimeoutOrNull(AIO_DETAIL_GAPS_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) { AioMetadataIntegration.fillDetailGaps(aioMeta, id) }
+        } ?: aioMeta
         applyMetaWithEnrichment(meta, keepAsIs = true)
         return true
     }
