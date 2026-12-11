@@ -12,8 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Simkl reads for the engine, through the app's own Simkl client. Nuvio's Simkl app is an
  * AUTH V2 app, which refuses requests that carry no user's token, so reads go as the connected
- * Simkl account (refreshing its token as the app's other Simkl calls do). With no account
- * connected they are tried with the client id alone.
+ * Simkl account (refreshing its token as the app's other Simkl calls do).
  */
 internal object AioSimkl {
     private const val CACHE_TTL_MS = 60L * 60L * 1000L

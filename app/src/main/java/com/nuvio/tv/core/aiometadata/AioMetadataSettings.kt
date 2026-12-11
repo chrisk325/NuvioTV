@@ -108,8 +108,11 @@ data class AioMetadataSettings(
     val seriesSearch: AioSearchProvider = AioSearchProvider.TMDB,
     /** Provider of the anime series search. */
     val animeSearch: AioAnimeSearchProvider = AioAnimeSearchProvider.MAL,
-    /** Provider of the anime movie search. */
-    val animeMovieSearch: AioAnimeSearchProvider = AioAnimeSearchProvider.MAL,
+    /**
+     * Provider of the anime movie search; until chosen it follows [animeSearch], so settings
+     * saved before the split keep their provider for both.
+     */
+    val animeMovieSearch: AioAnimeSearchProvider? = null,
     val peopleSearch: Boolean = false,
     /** Gemini turns a described plot or mood into titles; needs a Gemini key. */
     val aiSearch: Boolean = false,
@@ -128,6 +131,9 @@ data class AioMetadataSettings(
      */
     val catalogNames: Map<String, String> = emptyMap(),
 ) {
+    /** AIOMetadata's anime_movie search provider. */
+    val animeMovieSearchProvider: AioAnimeSearchProvider get() = animeMovieSearch ?: animeSearch
+
     /** Kept for older stored settings and the simple UI. */
     val animeMetadata: Boolean get() = animeProvider != AioAnimeProvider.OFF
 
@@ -266,6 +272,9 @@ object AioCatalogs {
 
     /** The key a catalog's custom name is kept under in [AioMetadataSettings.catalogNames]. */
     fun nameKey(id: String, type: String): String = "$id:$type"
+
+    /** The longest catalog name kept. */
+    const val MAX_NAME_LENGTH = 80
     const val SEARCH_PEOPLE = "aiom.search.people"
     const val SEARCH_AI = "aiom.search.ai"
 

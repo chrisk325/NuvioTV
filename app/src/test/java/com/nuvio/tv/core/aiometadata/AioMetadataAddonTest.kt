@@ -12,6 +12,23 @@ import kotlin.test.assertTrue
 class AioMetadataAddonTest {
 
     @Test
+    fun `anime movie search follows the earlier anime search until chosen`() {
+        val kitsu = AioMetadataSettings(enabled = true, animeSearch = AioAnimeSearchProvider.KITSU)
+        assertEquals(AioAnimeSearchProvider.KITSU, kitsu.animeMovieSearchProvider)
+        assertEquals(
+            AioAnimeSearchProvider.SIMKL,
+            kitsu.copy(animeMovieSearch = AioAnimeSearchProvider.SIMKL).animeMovieSearchProvider,
+        )
+    }
+
+    @Test
+    fun `anime search keeps the formats AIOMetadata keeps on every provider`() {
+        val settings = AioMetadataSettings(enabled = true)
+        assertEquals(setOf("tv", "ova", "ona", "tv special"), AioSearchEngine.animeFormatsFor(settings, movies = false, malNames = true))
+        assertEquals(setOf("movie"), AioSearchEngine.animeFormatsFor(settings, movies = true, malNames = true))
+    }
+
+    @Test
     fun `renamed catalogs show the user's names and keep their ids`() {
         val base = AioMetadataSettings(enabled = true, showPrefix = false)
         val renamed = base.copy(

@@ -103,13 +103,14 @@ internal object AioSearchEngine {
      * default provider.
      */
     suspend fun animeSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
-        val chosen = if (movies) settings.animeMovieSearch else settings.animeSearch
+        val chosen = if (movies) settings.animeMovieSearchProvider else settings.animeSearch
         return when (chosen) {
             AioAnimeSearchProvider.MAL -> malAnimeSearch(settings, query, skip, movies)
             AioAnimeSearchProvider.KITSU -> kitsuSearch(settings, query, skip, movies)
             AioAnimeSearchProvider.SIMKL -> {
-                if (!AioSimkl.available()) {
-                    InAppLogger.warn("AIOMetadata", "Simkl anime search needs a Simkl client id; using MyAnimeList")
+                // Nuvio's Simkl app is an AUTH V2 app: Simkl answers it only with a user's token.
+                if (!AioSimkl.available() || !AioSimkl.connected()) {
+                    InAppLogger.warn("AIOMetadata", "Simkl anime search needs a connected Simkl account; using MyAnimeList")
                     return malAnimeSearch(settings, query, skip, movies)
                 }
                 try {
@@ -117,10 +118,9 @@ internal object AioSearchEngine {
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
-                    val hint = if (AioSimkl.connected()) "" else " (connect Simkl in Settings so searches go as your account)"
                     InAppLogger.warn(
                         "AIOMetadata",
-                        "Simkl anime search failed$hint; using MyAnimeList: ${InAppLogger.throwableSummary(error)}"
+                        "Simkl anime search failed; using MyAnimeList: ${InAppLogger.throwableSummary(error)}"
                     )
                     malAnimeSearch(settings, query, skip, movies)
                 }
@@ -145,14 +145,15 @@ internal object AioSearchEngine {
         } else {
             null
         }
+        val formats = animeFormatsFor(settings, movies = false, malNames = true)
         val anime = (first.objects("data") + second?.objects("data").orEmpty())
-            .filter { AioMetaEngine.malStremioType(it) == "series" }
+            .filter { it.str("type")?.lowercase() in formats }
         return AioCatalogEngine.malPreviews(settings, anime)
     }
 
     private suspend fun kitsuSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
         // Kitsu filters subtypes itself (several at once), so pages line up with the app's skip.
-        val subtypes = if (movies) "movie" else "TV,ONA,OVA,special"
+        val subtypes = animeFormatsFor(settings, movies).joinToString(",") { if (it == "tv" || it == "ona" || it == "ova") it.uppercase() else it }
         val response = AioHttp.kitsu(
             "/anime?filter[text]=${query.aioPercentEncode()}&filter[subtype]=$subtypes&page[limit]=20&page[offset]=$skip"
         )
@@ -227,10 +228,17 @@ internal object AioSearchEngine {
         }
     }
 
-    internal fun simklAnimeTypes(settings: AioMetadataSettings, movies: Boolean): Set<String> = when {
+    internal fun simklAnimeTypes(settings: AioMetadataSettings, movies: Boolean): Set<String> = animeFormatsFor(settings, movies)
+
+    /**
+     * The anime formats AIOMetadata's getSearch keeps: movies; or TV, OVA, ONA and specials, only
+     * TV and ONA while series use their IMDb id. MyAnimeList names specials "tv special", Kitsu
+     * and Simkl "special".
+     */
+    internal fun animeFormatsFor(settings: AioMetadataSettings, movies: Boolean, malNames: Boolean = false): Set<String> = when {
         movies -> setOf("movie")
         settings.animeUseImdbIdForCatalogAndSearch -> setOf("tv", "ona")
-        else -> setOf("tv", "ova", "ona", "special")
+        else -> setOf("tv", "ova", "ona", if (malNames) "tv special" else "special")
     }
 
     private suspend fun simklPreview(settings: AioMetadataSettings, item: JsonObject, movie: Boolean): JsonObject? {
@@ -295,7 +303,7 @@ internal object AioSearchEngine {
                 put("description", kotlinx.serialization.json.JsonPrimitive(AioMetaEngine.describe(settings, it, "SIMKL", null)))
             }
             year?.let { put("releaseInfo", kotlinx.serialization.json.JsonPrimitive(it)) }
-            item.obj("ratings")?.obj("simkl")?.double("rating")?.let {
+            item.obj("ratings")?.let { it.obj("mal")?.double("rating") ?: it.obj("simkl")?.double("rating") }?.let {
                 put("imdbRating", kotlinx.serialization.json.JsonPrimitive(it.oneDecimal()))
             }
         }
