@@ -3729,6 +3729,11 @@
     <string name="settings_aiometadata_rpdb_key">RPDB API key</string>
     <string name="settings_aiometadata_rpdb_key_description">Optional. Enables posters with ratings from RatingPosterDB.</string>
     <string name="settings_aiometadata_section_catalogs">Catalogs</string>
+    <string name="settings_aiometadata_section_catalog_names">Catalog names</string>
+    <string name="settings_aiometadata_section_catalog_names_description">Rename any catalog AIOMetadata adds, its search catalogs included. Leave a name empty to use the catalog\'s own.</string>
+    <string name="settings_aiometadata_catalog_names_empty">No catalogs are on. Switch some on above to rename them.</string>
+    <string name="settings_aiometadata_catalog_name_original">%1$s · was %2$s</string>
+    <string name="settings_aiometadata_catalog_names_reset">Reset all catalog names</string>
     <string name="settings_aiometadata_section_catalogs_description">Catalogs AIOMetadata adds. Arrange them on the home screen like any addon catalog.</string>
     <string name="settings_aiometadata_movie_provider">Movie metadata</string>
     <string name="settings_aiometadata_movie_provider_description">Where movie details come from. TVDB needs a TVDB API key; TMDB fills in whatever another provider lacks.</string>
@@ -3832,7 +3837,7 @@
     <string name="settings_aiometadata_series_search">Series search</string>
     <string name="settings_aiometadata_anime_search">Anime series search</string>
     <string name="settings_aiometadata_anime_movie_search">Anime movie search</string>
-    <string name="settings_aiometadata_anime_search_provider_description">Where anime titles are searched. Simkl falls back to MyAnimeList when this build has no Simkl client ID.</string>
+    <string name="settings_aiometadata_anime_search_provider_description">Where anime titles are searched. Simkl searches as your connected Simkl account; when Simkl can\'t answer, MyAnimeList does.</string>
     <string name="settings_aiometadata_search_provider_description">Where search results come from.</string>
     <string name="settings_aiometadata_people_search">People search</string>
     <string name="settings_aiometadata_people_search_description">Adds a search that finds an actor\'s or director\'s work.</string>

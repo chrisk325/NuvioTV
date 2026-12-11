@@ -116,7 +116,18 @@ object AioMetadataAddon {
         }
     }
 
+    /** The manifest's catalogs, under the names the user gave them where they gave one. */
     internal fun catalogs(settings: AioMetadataSettings, options: AioOptionLists = AioOptions.lists.value): List<AioManifestCatalog> =
+        defaultNamedCatalogs(settings, options).map { catalog ->
+            settings.catalogNames[AioCatalogs.nameKey(catalog.id, catalog.type)]
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { catalog.copy(name = it) }
+                ?: catalog
+        }
+
+    /** The manifest's catalogs under their own names, as the rename list offers them. */
+    internal fun defaultNamedCatalogs(settings: AioMetadataSettings, options: AioOptionLists = AioOptions.lists.value): List<AioManifestCatalog> =
         buildList<AioManifestCatalog> {
             val skip = AioManifestExtra(name = "skip")
             AioCatalogs.all

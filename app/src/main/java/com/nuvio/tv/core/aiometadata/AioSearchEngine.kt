@@ -10,8 +10,11 @@ import kotlinx.serialization.json.JsonObject
 /** AIOMetadata's getSearch: title search per provider, anime search, people search and AI search. */
 internal object AioSearchEngine {
     private const val PAGE_SIZE = 20
-    /** Simkl's anime search page; Simkl caps a page at 50. */
-    private const val SIMKL_SEARCH_LIMIT = 50
+    /**
+     * Titles asked of Simkl's anime search, AIOMetadata's default. Titles whose search row has
+     * only Simkl's id need one detail request each, so this also bounds the requests a search makes.
+     */
+    private const val SIMKL_SEARCH_LIMIT = 20
     private const val SIMKL_CONCURRENCY = 4
 
     suspend fun search(settings: AioMetadataSettings, type: String, query: String, skip: Int): List<JsonObject> {
@@ -95,21 +98,33 @@ internal object AioSearchEngine {
 
     /**
      * Anime search, as AIOMetadata's "Anime Series Search" ([movies] false) and "Anime Movies
-     * Search" ([movies] true), each from its own provider. Simkl without a client id falls back to
-     * MyAnimeList, as AIOMetadata falls back to its default provider.
+     * Search" ([movies] true), each from its own provider. When Simkl cannot be asked (no client
+     * id) or its request fails, MyAnimeList answers instead, as AIOMetadata falls back to its
+     * default provider.
      */
     suspend fun animeSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
         val chosen = if (movies) settings.animeMovieSearch else settings.animeSearch
-        val provider = if (chosen == AioAnimeSearchProvider.SIMKL && !AioHttp.simklAvailable()) {
-            InAppLogger.warn("AIOMetadata", "Simkl anime search needs a Simkl client id; using MyAnimeList")
-            AioAnimeSearchProvider.MAL
-        } else {
-            chosen
-        }
-        return when (provider) {
+        return when (chosen) {
             AioAnimeSearchProvider.MAL -> malAnimeSearch(settings, query, skip, movies)
             AioAnimeSearchProvider.KITSU -> kitsuSearch(settings, query, skip, movies)
-            AioAnimeSearchProvider.SIMKL -> simklAnimeSearch(settings, query, skip, movies)
+            AioAnimeSearchProvider.SIMKL -> {
+                if (!AioSimkl.available()) {
+                    InAppLogger.warn("AIOMetadata", "Simkl anime search needs a Simkl client id; using MyAnimeList")
+                    return malAnimeSearch(settings, query, skip, movies)
+                }
+                try {
+                    simklAnimeSearch(settings, query, skip, movies)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    val hint = if (AioSimkl.connected()) "" else " (connect Simkl in Settings so searches go as your account)"
+                    InAppLogger.warn(
+                        "AIOMetadata",
+                        "Simkl anime search failed$hint; using MyAnimeList: ${InAppLogger.throwableSummary(error)}"
+                    )
+                    malAnimeSearch(settings, query, skip, movies)
+                }
+            }
         }
     }
 
@@ -186,7 +201,7 @@ internal object AioSearchEngine {
     private suspend fun simklAnimeSearch(settings: AioMetadataSettings, query: String, skip: Int, movies: Boolean): List<JsonObject> {
         // Results are kept by format after they are fetched, so they come as one page.
         if (skip > 0) return emptyList()
-        val response = AioHttp.simkl(
+        val response = AioSimkl.get(
             "/search/anime",
             mapOf("q" to query, "limit" to SIMKL_SEARCH_LIMIT.toString(), "page" to "1", "extended" to "full"),
         ) as? JsonArray ?: return emptyList()
@@ -224,7 +239,13 @@ internal object AioSearchEngine {
         val simklId = item.obj("ids")?.let { it.str("simkl_id") ?: it.str("simkl") }
         // The search answer can carry only Simkl's own id; its title details have the rest.
         if (ids.malId == null && ids.kitsuId == null && ids.anilistId == null && ids.anidbId == null && simklId != null) {
-            val details = AioHttp.simkl("/anime/$simklId", mapOf("extended" to "full")) as? JsonObject
+            val details = try {
+                AioSimkl.get("/anime/$simklId", mapOf("extended" to "full")) as? JsonObject
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                null
+            }
             ids = ids.merge(simklIds(details?.obj("ids")))
         }
         // ARM fills in the provider ids the anime provider or the artwork may need.
@@ -240,7 +261,7 @@ internal object AioSearchEngine {
         }
         val id = animeItemId(settings, type, ids) ?: return null
         val withId = ids.copy(id = id)
-        val simklPoster = item.str("poster")?.let { "https://wsrv.nl/?url=https://simkl.in/posters/${it}_m.jpg" }
+        val simklPoster = item.str("poster")?.let { "https://wsrv.nl/?url=https://simkl.in/posters/${it}_m.webp&q=90" }
         val simklFanart = item.str("fanart")?.let { "https://wsrv.nl/?url=https://simkl.in/fanart/${it}_medium.jpg" }
         val art = try {
             AioArt.applyPatterns(

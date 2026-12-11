@@ -27,6 +27,8 @@ class AioMetadataBootstrap @Inject constructor(
     private val profileManager: ProfileManager,
     private val metaRepository: Lazy<MetaRepository>,
     private val addonArtworkResolver: Lazy<AddonArtworkResolver>,
+    private val simklApiClient: com.nuvio.tv.data.simkl.SimklApiClient,
+    private val simklAuthStorage: com.nuvio.tv.data.simkl.SimklAuthStorage,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
@@ -36,6 +38,7 @@ class AioMetadataBootstrap @Inject constructor(
         if (started) return
         started = true
         AioNet.initialize(okHttpClient)
+        AioSimkl.initialize(simklApiClient, simklAuthStorage)
         AioMetadataStorage.initialize(context) { profileManager.activeProfileId.value }
         // Anything read before the store was ready saw defaults: load the active profile's now.
         AioMetadataRepository.onProfileChanged()
