@@ -18,4 +18,22 @@ interface CatalogRepository {
         supportsSkip: Boolean = false,
         posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen = com.nuvio.tv.core.poster.CustomPosterScreen.HOME
     ): Flow<NetworkResult<CatalogRow>>
+
+    /** [getCatalog], fetched again past every cache (a refresh the user asked for). */
+    fun refreshCatalog(
+        addonBaseUrl: String,
+        addonId: String,
+        addonName: String,
+        catalogId: String,
+        catalogName: String,
+        type: String,
+        skip: Int = 0,
+        skipStep: Int = 100,
+        extraArgs: Map<String, String> = emptyMap(),
+        supportsSkip: Boolean = false,
+        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen = com.nuvio.tv.core.poster.CustomPosterScreen.HOME
+    ): Flow<NetworkResult<CatalogRow>> = getCatalog(
+        addonBaseUrl, addonId, addonName, catalogId, catalogName, type,
+        skip, skipStep, extraArgs, supportsSkip, posterScreen
+    )
 }

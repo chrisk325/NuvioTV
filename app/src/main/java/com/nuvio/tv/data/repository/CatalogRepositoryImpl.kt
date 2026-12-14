@@ -46,6 +46,41 @@ class CatalogRepositoryImpl @Inject constructor(
         extraArgs: Map<String, String>,
         supportsSkip: Boolean,
         posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen
+    ): Flow<NetworkResult<CatalogRow>> = fetchCatalog(
+        addonBaseUrl, addonId, addonName, catalogId, catalogName, type,
+        skip, skipStep, extraArgs, supportsSkip, posterScreen, forceRefresh = false
+    )
+
+    override fun refreshCatalog(
+        addonBaseUrl: String,
+        addonId: String,
+        addonName: String,
+        catalogId: String,
+        catalogName: String,
+        type: String,
+        skip: Int,
+        skipStep: Int,
+        extraArgs: Map<String, String>,
+        supportsSkip: Boolean,
+        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen
+    ): Flow<NetworkResult<CatalogRow>> = fetchCatalog(
+        addonBaseUrl, addonId, addonName, catalogId, catalogName, type,
+        skip, skipStep, extraArgs, supportsSkip, posterScreen, forceRefresh = true
+    )
+
+    private fun fetchCatalog(
+        addonBaseUrl: String,
+        addonId: String,
+        addonName: String,
+        catalogId: String,
+        catalogName: String,
+        type: String,
+        skip: Int,
+        skipStep: Int,
+        extraArgs: Map<String, String>,
+        supportsSkip: Boolean,
+        posterScreen: com.nuvio.tv.core.poster.CustomPosterScreen,
+        forceRefresh: Boolean
     ): Flow<NetworkResult<CatalogRow>> = flow {
         emit(NetworkResult.Loading)
 
@@ -68,7 +103,7 @@ class CatalogRepositoryImpl @Inject constructor(
             "Fetching catalog addonId=$addonId addonName=$addonName type=$type catalogId=$catalogId skip=$skip skipStep=$skipStep supportsSkip=$supportsSkip url=$url"
         )
 
-        when (val result = safeApiCall(context) { api.getCatalog(url) }) {
+        when (val result = safeApiCall(context) { if (forceRefresh) api.getCatalogFresh(url) else api.getCatalog(url) }) {
             is NetworkResult.Success -> {
                 val rawItemCount = result.data.metas.size
                 val posterPattern = layoutPreferenceDataStore.customPosterUrlPattern

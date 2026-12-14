@@ -17,7 +17,8 @@ import java.io.IOException
  * Answers requests to the built-in AIOMetadata addon's URLs on the device. It sits first in the
  * addon HTTP client, so every manifest, catalog and meta request the app makes to that addon is
  * served by [AioMetadataAddon.respond] and never reaches the network, the HTTP cache or the
- * content cache. Other URLs pass through untouched.
+ * content cache interceptor; catalog pages are kept by [AioCatalogCache] instead, for the addon's
+ * own refresh interval. Other URLs pass through untouched.
  */
 class AioMetadataInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -26,9 +27,18 @@ class AioMetadataInterceptor : Interceptor {
         if (!AioMetadataAddon.isBuiltInUrl(url)) return chain.proceed(request)
 
         val call = chain.call()
+        // Catalog pages are kept for the addon's own refresh interval; a forced request skips that.
+        val cachedCatalog = AioCatalogCache.isCachedCatalogUrl(url)
+        val forceRefresh = request.cacheControl.noCache
         val result = runCatching {
             runBlocking {
-                val answer = async(Dispatchers.IO) { AioMetadataAddon.respond(url) }
+                val answer = async(Dispatchers.IO) {
+                    if (cachedCatalog) {
+                        AioCatalogCache.respond(url, forceRefresh) { AioMetadataAddon.respond(url) }
+                    } else {
+                        AioMetadataAddon.respond(url)
+                    }
+                }
                 // A canceled call (the screen asking went away) stops the engine's work too.
                 val watcher = launch {
                     while (answer.isActive) {

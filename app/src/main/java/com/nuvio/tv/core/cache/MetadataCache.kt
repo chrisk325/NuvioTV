@@ -23,7 +23,8 @@ import java.io.IOException
  *
  * While enabled:
  * - A cached response is returned without a network request until it is older than the refresh
- *   interval (12/24/36/48 hours); then it is fetched again and the cache is updated.
+ *   interval (12/24/36/48 hours), or the max age a caller gives (the built-in AIOMetadata
+ *   catalogs have their own); then it is fetched again and the cache is updated.
  * - A forced refresh (a request sent with `Cache-Control: no-cache`) always goes to the network
  *   and updates the cache.
  * - If the network request fails, the last cached response is used even if it is stale, so
@@ -48,9 +49,10 @@ object MetadataCache {
         get() = CacheSettingsRepository.isEnabled(CacheType.Metadata)
 
     internal class CachedPayload(val cachedAt: Long, val mediaType: String, val body: ByteArray) {
-        fun isFresh(): Boolean {
+        /** [maxAgeMillis] replaces the general refresh interval for responses that have their own. */
+        fun isFresh(maxAgeMillis: Long? = null): Boolean {
             val age = cacheNowMillis() - cachedAt
-            return age in 0L until CacheSettingsRepository.refreshIntervalMillis
+            return age in 0L until (maxAgeMillis ?: CacheSettingsRepository.refreshIntervalMillis)
         }
     }
 

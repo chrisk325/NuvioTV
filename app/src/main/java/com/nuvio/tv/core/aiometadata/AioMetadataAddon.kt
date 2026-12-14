@@ -108,6 +108,8 @@ object AioMetadataAddon {
         add("tmdb:")
         add("tvdb:")
         add("tvmaze:")
+        // TVDB Collections rows open as one title listing the collection's movies.
+        if (settings.tvdbApiKey.isNotBlank()) add("tvdbc:")
         if (settings.animeMetadata) {
             add("mal:")
             add("kitsu:")
@@ -133,7 +135,7 @@ object AioMetadataAddon {
             AioCatalogs.all
                 .filter { it.key in settings.enabledCatalogs }
                 .filter { settings.animeMetadata || it.type != "anime" }
-                .filter { it.needsKey != AioKeyKind.TVDB || settings.tvdbApiKey.isNotBlank() }
+                .filter { settings.hasKeyFor(it.needsKey) }
                 .forEach { definition ->
                     val genreOptions = definition.genreKind?.let { genreOptions(it, definition.type, options) }.orEmpty()
                     val extras = buildList<AioManifestExtra> {
@@ -228,6 +230,7 @@ object AioMetadataAddon {
         AioGenreKind.MAL_STUDIO -> options.malStudios.map { it.name }
         AioGenreKind.WEEKDAY -> AioOptions.weekdays
         AioGenreKind.MAL_SEASON -> options.malSeasons.ifEmpty { listOf(AioOptions.currentMalSeason()) }
+        AioGenreKind.LUMIERE_GENRE -> if (type == "movie") options.lumiereMovieGenres else options.lumiereSeriesGenres
     }
 
     /** Answers a request to one of the built-in addon's URLs with the JSON a Stremio addon would send. */
@@ -266,7 +269,10 @@ object AioMetadataAddon {
 
     private fun settingsFingerprint(settings: AioMetadataSettings): String {
         // The whole settings plus how much of the option lists is loaded: either changing gives a new URL.
-        val text = fingerprintJson.encodeToString(AioMetadataSettings.serializer(), settings) +
+        // The refresh interval only says when catalogs are fetched again: changing it must not
+        // throw away every cached catalog by giving the addon a new URL.
+        val fingerprinted = settings.copy(catalogRefreshHours = AioCatalogs.DEFAULT_REFRESH_HOURS)
+        val text = fingerprintJson.encodeToString(AioMetadataSettings.serializer(), fingerprinted) +
             "|" + AioOptions.lists.value.loadedCount
         return text.hashCode().toUInt().toString(16)
     }

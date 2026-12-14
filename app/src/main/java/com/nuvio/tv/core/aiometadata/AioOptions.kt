@@ -29,10 +29,13 @@ internal data class AioOptionLists(
     val malGenres: List<AioOption> = emptyList(),
     val malStudios: List<AioOption> = emptyList(),
     val malSeasons: List<String> = emptyList(),
+    /** LumiereDB's genres, labelled as AIOMetadata shows them ("Sci-Fi"); lowercased they are its slugs. */
+    val lumiereMovieGenres: List<String> = emptyList(),
+    val lumiereSeriesGenres: List<String> = emptyList(),
 ) {
     val loadedCount: Int
         get() = tmdbMovieGenres.size + tmdbSeriesGenres.size + tmdbLanguages.size + tvdbGenres.size +
-            malGenres.size + malStudios.size + malSeasons.size
+            malGenres.size + malStudios.size + malSeasons.size + lumiereMovieGenres.size + lumiereSeriesGenres.size
 }
 
 internal object AioOptions {
@@ -42,7 +45,7 @@ internal object AioOptions {
     private var job: Job? = null
 
     private fun signature(settings: AioMetadataSettings): String =
-        listOf(settings.language, settings.tmdbApiKey, settings.tvdbApiKey, settings.sfw.toString()).joinToString("|")
+        listOf(settings.language, settings.tmdbApiKey, settings.tvdbApiKey, settings.sfw.toString(), settings.lumiereApiBase).joinToString("|")
 
     /** Fetches the lists for [settings] unless they are loaded or loading; [onLoaded] runs after. */
     fun prefetch(settings: AioMetadataSettings, onLoaded: () -> Unit) {
@@ -76,6 +79,9 @@ internal object AioOptions {
         val malGenres = async { attempt { malGenres(settings) } }
         val malStudios = async { attempt { malStudios() } }
         val malSeasons = async { attempt { malSeasons() } }
+        val lumiereGenres = async {
+            if (settings.lumiereApiBase.isBlank()) emptyMap() else attemptMap { lumiereGenres(settings) }
+        }
         AioOptionLists(
             signature = signature,
             tmdbMovieGenres = movieGenres.await(),
@@ -85,7 +91,28 @@ internal object AioOptions {
             malGenres = malGenres.await(),
             malStudios = malStudios.await(),
             malSeasons = malSeasons.await(),
+            lumiereMovieGenres = lumiereGenres.await()["movie"].orEmpty(),
+            lumiereSeriesGenres = lumiereGenres.await()["series"].orEmpty(),
         )
+    }
+
+    private suspend fun attemptMap(block: suspend () -> Map<String, List<String>>): Map<String, List<String>> = try {
+        block()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        InAppLogger.warn("AIOMetadata", "LumiereDB genres failed: ${InAppLogger.throwableSummary(error)}")
+        emptyMap()
+    }
+
+    /** AIOMetadata's fetchLumiereGenres: each type's genre slugs, sorted, as labels. */
+    private suspend fun lumiereGenres(settings: AioMetadataSettings): Map<String, List<String>> {
+        val types = AioHttp.getObject("${AioLumiere.base(settings)}/discover/options").obj("types")
+            ?: error("LumiereDB returned no discover options")
+        fun values(key: String): List<String> =
+            types.obj(key)?.objects("genres").orEmpty().mapNotNull { it.str("value")?.takeIf(String::isNotEmpty) }
+                .sorted().map(AioLumiere::genreLabel)
+        return mapOf("movie" to values("movies"), "series" to values("series"))
     }
 
     private suspend fun <T> attempt(block: suspend () -> List<T>): List<T> = try {

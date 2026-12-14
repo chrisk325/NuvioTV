@@ -25,6 +25,8 @@ internal object AioSearchEngine {
             AioSearchProvider.TVDB -> if (settings.tvdbApiKey.isBlank()) tmdbSearch(settings, type, query, skip) else tvdbSearch(settings, type, query, skip)
             AioSearchProvider.TVMAZE -> if (isMovie) tmdbSearch(settings, type, query, skip) else tvmazeSearch(query, skip)
             AioSearchProvider.IMDB -> imdbSearch(type, query, skip)
+            // Without a LumiereDB address AIOMetadata falls back to the default provider, TMDB.
+            AioSearchProvider.LUMIERE -> if (settings.lumiereApiBase.isBlank()) tmdbSearch(settings, type, query, skip) else lumiereSearch(settings, type, query, skip)
         }
         return AioCatalogEngine.tmdbPreviews(settings, items)
     }
@@ -56,6 +58,12 @@ internal object AioSearchEngine {
                 year = row.str("year"),
             )
         }
+    }
+
+    /** AIOMetadata's performLumiereSearch: LumiereDB's ranking, built with the usual providers. One page. */
+    private suspend fun lumiereSearch(settings: AioMetadataSettings, type: String, query: String, skip: Int): List<AioListItem> {
+        if (skip > 0) return emptyList()
+        return AioLumiere.search(settings, type, query).map { AioListItem(type, imdbId = it) }
     }
 
     private suspend fun tvmazeSearch(query: String, skip: Int): List<AioListItem> {
@@ -349,6 +357,11 @@ internal object AioSearchEngine {
 
     /** The best matching person's work of the asked type, most popular first. */
     suspend fun peopleSearch(settings: AioMetadataSettings, type: String, query: String, skip: Int): List<JsonObject> {
+        if (settings.peopleSearchProvider == AioPeopleSearchProvider.LUMIERE && settings.lumiereApiBase.isNotBlank()) {
+            // AIOMetadata's performLumierePeopleSearch: the person's titles in LumiereDB's order, a page at a time.
+            val titles = AioLumiere.peopleSearch(settings, type, query).drop(skip).take(PAGE_SIZE)
+            return AioCatalogEngine.tmdbPreviews(settings, titles.map { AioListItem(type, imdbId = it) })
+        }
         val person = AioHttp.tmdb(settings, "/search/person", mapOf("query" to query, "include_adult" to settings.includeAdult.toString()))
             .objects("results").firstOrNull() ?: return emptyList()
         val personId = person.int("id") ?: return emptyList()
