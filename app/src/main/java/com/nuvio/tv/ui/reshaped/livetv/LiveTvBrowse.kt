@@ -209,6 +209,7 @@ internal fun LiveTvBrowseLayout(
     onEditList: (String) -> Unit,
     onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSection: (LiveTvSection) -> Unit,
     onAddQuickFilter: () -> Unit,
     onHiddenCategories: () -> Unit,
     modifier: Modifier = Modifier,
@@ -281,6 +282,7 @@ internal fun LiveTvBrowseLayout(
             onEditList = onEditList,
             onOpenGuide = onOpenGuide,
             onOpenSettings = onOpenSettings,
+            onOpenSection = onOpenSection,
             onAddQuickFilter = onAddQuickFilter,
             onHiddenCategories = onHiddenCategories,
             onRight = toChannels,
@@ -349,6 +351,7 @@ private fun LiveTvBrowseCategories(
     onEditList: (String) -> Unit,
     onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSection: (LiveTvSection) -> Unit,
     onAddQuickFilter: () -> Unit,
     onHiddenCategories: () -> Unit,
     onRight: () -> Boolean,
@@ -388,6 +391,22 @@ private fun LiveTvBrowseCategories(
                 icon = Icons.Filled.Settings,
                 iconDescription = stringResource(R.string.live_tv_settings),
                 onClick = onOpenSettings,
+            )
+        }
+        // Sports and On Demand: pages of their own beside the channels.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LiveTvPillButton(
+                text = stringResource(R.string.live_tv_section_sports),
+                onClick = { onOpenSection(LiveTvSection.Sports) },
+                modifier = Modifier.weight(1f),
+            )
+            LiveTvPillButton(
+                text = stringResource(R.string.live_tv_section_on_demand),
+                onClick = { onOpenSection(LiveTvSection.OnDemand) },
+                modifier = Modifier.weight(1f),
             )
         }
         LiveTvTextField(
