@@ -746,8 +746,12 @@ class UsenetSidecar private constructor(private val context: Context) {
         const val PAR2_REPAIR_FEATURE = "par2Repair"
         private const val REPAIR_POLL_MS = 30_000L
         private const val REPAIR_PROGRESS_POLL_MS = 2_000L
-        /** How many repairs one open waits for before it gives up waiting. */
-        private const val MAX_REPAIR_WAITS = 2
+        /**
+         * How many repairs one open waits for before it gives up waiting. Each repair rebuilds what
+         * was found missing and what it reads past, not every lost article of the release, so an
+         * open that reaches more of the release can meet another one.
+         */
+        private const val MAX_REPAIR_WAITS = 4
         /** The engine's X-Usenet-Failure for a read that waits for a PAR2 repair. */
         const val REPAIRING = "repairing"
         private fun isRunning(child: Process): Boolean = try { child.exitValue(); false } catch (_: IllegalThreadStateException) { true }
