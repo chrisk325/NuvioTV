@@ -223,8 +223,25 @@ fun CatalogSeeAllScreen(
             Text(
                 text = catalogRow?.catalogName ?: stringResource(R.string.catalog_see_all_title_fallback),
                 style = MaterialTheme.typography.headlineLarge,
-                color = NuvioTheme.colors.TextPrimary
+                color = NuvioTheme.colors.TextPrimary,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            // The built-in AIOMetadata catalogs can be fetched again past every cache.
+            val isBuiltInAio = !isSearchMode && serverCatalog == null &&
+                catalogRow?.addonBaseUrl?.let { com.nuvio.tv.core.aiometadata.AioMetadataAddon.isBuiltInUrl(it) } == true
+            if (isBuiltInAio) {
+                val refreshingKeys by com.nuvio.tv.core.aiometadata.AioCatalogRefresh.refreshing.collectAsState()
+                val refreshKey = com.nuvio.tv.core.aiometadata.AioCatalogs.nameKey(catalogId, type)
+                Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
+                com.nuvio.tv.ui.components.RefreshFilterChip(
+                    onClick = {
+                        if (refreshKey !in refreshingKeys) {
+                            com.nuvio.tv.core.aiometadata.AioCatalogRefresh.refresh(type, catalogId)
+                        }
+                    },
+                    isLoading = refreshKey in refreshingKeys
+                )
+            }
         }
 
         if (uiState.catalogAddonNameEnabled) {

@@ -339,6 +339,8 @@ class HomeViewModel @Inject constructor(
     internal var externalMetaPrefetchEnabled: Boolean = false
     /** Whether AIOMetadata was used everywhere when last seen; null before the first look. */
     internal var lastAioMetadataActive: Boolean? = null
+    /** When the built-in AIOMetadata rows were last refreshed by their own interval. */
+    internal var lastAioAutoRefreshAtMs: Long = android.os.SystemClock.elapsedRealtime()
     /** AIOMetadata artwork for home row titles from other sources, by addon artwork key. */
     internal val aioRowArtwork = java.util.concurrent.ConcurrentHashMap<String, com.nuvio.tv.core.poster.AddonArtwork>()
     /** Keys already looked up (found or not) for [aioRowArtworkSettingsKey]. */
@@ -431,6 +433,7 @@ class HomeViewModel @Inject constructor(
             observeCollections()
             observeInstalledAddons()
             observeManualAddonRefresh()
+            observeAioCatalogRefresh()
 
             // Clear CW state when profile changes so items don't leak between profiles.
             var previousProfileId = profileManager.activeProfileId.value

@@ -45,6 +45,8 @@ internal object AioCatalogEngine {
             catalogId.startsWith(AioStreamingServices.CATALOG_PREFIX) -> streamingCatalog(settings, type, catalogId, genre, skip)
             catalogId.startsWith(CUSTOM_LIST_PREFIX) -> customListCatalog(settings, type, catalogId.removePrefix(CUSTOM_LIST_PREFIX), skip)
             catalogId == "tmdb.trending" -> tmdbTrending(settings, type, genre, skip)
+            catalogId == "tvdb.collections" -> tvdbCollections(settings, skip)
+            catalogId.startsWith("lumiere.") -> lumiereCatalog(settings, type, catalogId, genre, skip)
             catalogId.startsWith("tmdb.") -> tmdbDiscoverCatalog(settings, type, catalogId, genre, skip)
             catalogId.startsWith("tvdb.") -> tvdbCatalog(settings, type, catalogId, genre, skip)
             catalogId == "tvmaze.schedule" -> tvmazeSchedule(settings, genre, skip)
@@ -318,6 +320,97 @@ internal object AioCatalogEngine {
         "SE" -> "swe"
         "TR" -> "tur"
         else -> "usa"
+    }
+
+    /**
+     * AIOMetadata's getTvdbCollectionsCatalog: TVDB's lists that are movie collections, in TVDB's
+     * order, as `tvdbc:` titles. Lists are checked a few at a time until the page is filled.
+     */
+    private suspend fun tvdbCollections(settings: AioMetadataSettings, skip: Int): List<JsonObject> {
+        if (settings.tvdbApiKey.isBlank()) return emptyList()
+        val wanted = skip + TVDB_PAGE_SIZE
+        val served = mutableListOf<JsonObject>()
+        var tvdbPage = 0
+        while (served.size < wanted && tvdbPage < MAX_COLLECTION_LIST_PAGES) {
+            val lists = AioHttp.tvdb(settings, "/lists?page=$tvdbPage").objects("data")
+            if (lists.isEmpty()) break
+            for (batch in lists.chunked(PREVIEW_CONCURRENCY * 2)) {
+                val semaphore = Semaphore(PREVIEW_CONCURRENCY)
+                val details = coroutineScope {
+                    batch.map { list ->
+                        async {
+                            val id = list.int("id") ?: return@async null
+                            semaphore.withPermit { collectionDetails(settings, id) }
+                        }
+                    }.awaitAll()
+                }
+                served += details.filterNotNull().filter(::servesAsCollection)
+                if (served.size >= wanted) break
+            }
+            tvdbPage++
+        }
+        val page = served.drop(skip).take(TVDB_PAGE_SIZE)
+        val semaphore = Semaphore(PREVIEW_CONCURRENCY)
+        return coroutineScope {
+            page.map { extended ->
+                async {
+                    semaphore.withPermit {
+                        val id = extended.int("id") ?: return@withPermit null
+                        val translation = collectionTranslation(settings, id)
+                        buildJsonObject {
+                            put("id", "tvdbc:$id")
+                            put("type", "movie")
+                            put("name", translation?.str("name") ?: extended.str("name") ?: return@withPermit null)
+                            extended.str("image")?.takeIf(String::isNotBlank)?.let { put("poster", it.tvdbImageUrl()) }
+                            put("posterShape", "poster")
+                            (translation?.str("overview") ?: extended.str("overview"))?.let { put("description", it) }
+                            extended.int("year")?.let { put("releaseInfo", it.toString()) }
+                        }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    private const val MAX_COLLECTION_LIST_PAGES = 5
+
+    suspend fun collectionDetails(settings: AioMetadataSettings, id: Int): JsonObject? = try {
+        AioHttp.tvdb(settings, "/lists/$id/extended").obj("data")
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** The collection's name and overview in the user's language, else English. */
+    suspend fun collectionTranslation(settings: AioMetadataSettings, id: Int): JsonObject? {
+        for (language in listOf(settings.tvdbLanguage(), "eng").distinct()) {
+            val translation = try {
+                AioHttp.tvdbOrNull(settings, "/lists/$id/translations/$language")?.obj("data")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                null
+            }
+            if (translation?.str("name") != null) return translation
+        }
+        return null
+    }
+
+    fun servesAsCollection(extended: JsonObject): Boolean =
+        extended.str("name") != null && extended.objects("entities").any { it.int("movieId") != null }
+
+    // endregion
+
+    // region LumiereDB
+
+    /** AIOMetadata's getLumiereCatalog: LumiereDB's list, a page of IMDb ids built into rows. */
+    private suspend fun lumiereCatalog(settings: AioMetadataSettings, type: String, catalogId: String, genre: String?, skip: Int): List<JsonObject> {
+        val list = AioLumiere.listFor(catalogId) ?: return emptyList()
+        if (settings.lumiereApiBase.isBlank() || (type != "movie" && type != "series")) return emptyList()
+        val ids = AioLumiere.listIds(settings, list, type, genre?.lowercase())
+        val page = ids.drop(skip).take(LIST_PAGE_SIZE)
+        return tmdbPreviews(settings, page.map { AioListItem(type, imdbId = it) })
     }
 
     // endregion

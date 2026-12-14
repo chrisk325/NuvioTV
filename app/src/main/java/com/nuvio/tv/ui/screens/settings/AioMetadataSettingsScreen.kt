@@ -72,6 +72,10 @@ import com.nuvio.tv.core.aiometadata.AioMovieProvider
 import com.nuvio.tv.core.aiometadata.AioPlacement
 import com.nuvio.tv.core.aiometadata.AioPosterRatingProvider
 import com.nuvio.tv.core.aiometadata.AioSearchProvider
+import com.nuvio.tv.core.aiometadata.AioPeopleSearchProvider
+import com.nuvio.tv.core.aiometadata.AioKeyKind
+import com.nuvio.tv.core.aiometadata.AioCatalogRefresh
+import com.nuvio.tv.core.aiometadata.hasKeyFor
 import com.nuvio.tv.core.aiometadata.AioSeasonNumbering
 import com.nuvio.tv.core.aiometadata.AioSeriesProvider
 import com.nuvio.tv.core.aiometadata.AioStreamingServices
@@ -156,6 +160,7 @@ fun AioMetadataSettingsContent(
                     searchItems(settings, dialogs)
                     apiKeyItems(settings, dialogs)
                     catalogItems(settings)
+                    catalogRefreshItems(settings, dialogs)
                     streamingItems(settings)
                     customListItems(settings, dialogs, listDraft)
                     catalogNameItems(settings, dialogs)
@@ -693,8 +698,8 @@ private fun LazyListScope.searchItems(settings: AioMetadataSettings, dialogs: Ai
             dialogs = dialogs,
             title = stringResource(R.string.settings_aiometadata_movie_search),
             subtitle = stringResource(R.string.settings_aiometadata_search_provider_description),
-            options = AioSearchProvider.entries.filter { it != AioSearchProvider.TVMAZE },
-            selected = settings.movieSearch,
+            options = settings.searchProviderOptions().filter { it != AioSearchProvider.TVMAZE },
+            selected = settings.movieSearch.takeIf { it in settings.searchProviderOptions() } ?: AioSearchProvider.TMDB,
             enabled = settings.searchEnabled,
             label = { providerLabel(it.name) },
             onSelect = { value -> aioUpdate { it.copy(movieSearch = value) } }
@@ -705,8 +710,8 @@ private fun LazyListScope.searchItems(settings: AioMetadataSettings, dialogs: Ai
             dialogs = dialogs,
             title = stringResource(R.string.settings_aiometadata_series_search),
             subtitle = stringResource(R.string.settings_aiometadata_search_provider_description),
-            options = AioSearchProvider.entries,
-            selected = settings.seriesSearch,
+            options = settings.searchProviderOptions(),
+            selected = settings.seriesSearch.takeIf { it in settings.searchProviderOptions() } ?: AioSearchProvider.TMDB,
             enabled = settings.searchEnabled,
             label = { providerLabel(it.name) },
             onSelect = { value -> aioUpdate { it.copy(seriesSearch = value) } }
@@ -738,6 +743,20 @@ private fun LazyListScope.searchItems(settings: AioMetadataSettings, dialogs: Ai
     }
     aioToggle("aio_people_search", R.string.settings_aiometadata_people_search, R.string.settings_aiometadata_people_search_description,
         settings.peopleSearch, settings.searchEnabled) { v -> aioUpdate { it.copy(peopleSearch = v) } }
+    if (settings.lumiereApiBase.isNotBlank()) {
+        item(key = "aio_people_search_provider") {
+            AioChoiceRow(
+                dialogs = dialogs,
+                title = stringResource(R.string.settings_aiometadata_people_search_provider),
+                subtitle = stringResource(R.string.settings_aiometadata_people_search_provider_description),
+                options = AioPeopleSearchProvider.entries,
+                selected = settings.peopleSearchProvider,
+                enabled = settings.searchEnabled && settings.peopleSearch,
+                label = { providerLabel(it.name) },
+                onSelect = { value -> aioUpdate { it.copy(peopleSearchProvider = value) } }
+            )
+        }
+    }
     aioToggle("aio_ai_search", R.string.settings_aiometadata_ai_search, R.string.settings_aiometadata_ai_search_description,
         settings.aiSearch, settings.searchEnabled) { v -> aioUpdate { it.copy(aiSearch = v) } }
     item(key = "aio_ai_model") {
@@ -760,6 +779,15 @@ private fun LazyListScope.apiKeyItems(settings: AioMetadataSettings, dialogs: Ai
     aioKey("aio_key_top", R.string.settings_aiometadata_top_key, R.string.settings_aiometadata_top_key_description, settings.topPosterApiKey, dialogs) { v -> aioUpdate { it.copy(topPosterApiKey = v) } }
     aioKey("aio_key_mdblist", R.string.settings_aiometadata_mdblist_key, R.string.settings_aiometadata_mdblist_key_description, settings.mdblistApiKey, dialogs) { v -> aioUpdate { it.copy(mdblistApiKey = v) } }
     aioKey("aio_key_gemini", R.string.settings_aiometadata_gemini_key, R.string.settings_aiometadata_gemini_key_description, settings.geminiApiKey, dialogs) { v -> aioUpdate { it.copy(geminiApiKey = v) } }
+    item(key = "aio_lumiere_url") {
+        AioTextRow(
+            dialogs = dialogs,
+            title = stringResource(R.string.settings_aiometadata_lumiere_url),
+            subtitle = stringResource(R.string.settings_aiometadata_lumiere_url_description),
+            value = settings.lumiereApiBase,
+            onCommit = { value -> aioUpdate { it.copy(lumiereApiBase = value) } }
+        )
+    }
 }
 
 private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
@@ -769,15 +797,23 @@ private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
     }
     AioCatalogs.all.forEach { catalog ->
         item(key = "aio_catalog_${catalog.key}") {
-            val unavailable = (catalog.type == "anime" && !settings.animeMetadata) ||
-                (catalog.needsKey != null && settings.tvdbApiKey.isBlank())
+            val missingKey = !settings.hasKeyFor(catalog.needsKey)
+            val unavailable = (catalog.type == "anime" && !settings.animeMetadata) || missingKey
             val checked = catalog.key in settings.enabledCatalogs
+            val kind = when (catalog.type) {
+                "movie" -> stringResource(R.string.settings_aiometadata_kind_movies)
+                "series" -> stringResource(R.string.settings_aiometadata_kind_series)
+                else -> stringResource(R.string.settings_aiometadata_kind_anime)
+            }
             SettingsToggleRow(
                 title = settings.catalogNames[AioCatalogs.nameKey(catalog.id, catalog.type)] ?: catalog.name,
-                subtitle = when (catalog.type) {
-                    "movie" -> stringResource(R.string.settings_aiometadata_kind_movies)
-                    "series" -> stringResource(R.string.settings_aiometadata_kind_series)
-                    else -> stringResource(R.string.settings_aiometadata_kind_anime)
+                subtitle = if (missingKey) {
+                    "$kind · " + when (catalog.needsKey) {
+                        AioKeyKind.LUMIERE -> stringResource(R.string.settings_aiometadata_needs_lumiere)
+                        else -> stringResource(R.string.settings_aiometadata_needs_tvdb)
+                    }
+                } else {
+                    kind
                 },
                 checked = checked,
                 enabled = settings.enabled && !unavailable,
@@ -786,6 +822,64 @@ private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
         }
     }
 }
+
+/**
+ * When the built-in catalogs are fetched again on their own, and refreshing them by hand: all of
+ * them, or one at a time from the list of catalogs the addon offers.
+ */
+private fun LazyListScope.catalogRefreshItems(settings: AioMetadataSettings, dialogs: AioDialogs) {
+    sectionHeader("aio_section_catalog_refresh", R.string.settings_aiometadata_section_catalog_refresh)
+    item(key = "aio_catalog_refresh_note") {
+        AioNote(title = null, text = stringResource(R.string.settings_aiometadata_section_catalog_refresh_description))
+    }
+    item(key = "aio_catalog_refresh_interval") {
+        AioChoiceRow(
+            dialogs = dialogs,
+            title = stringResource(R.string.settings_aiometadata_catalog_refresh_interval),
+            subtitle = stringResource(R.string.settings_aiometadata_catalog_refresh_interval_description),
+            options = AioCatalogs.refreshHourOptions,
+            selected = settings.catalogRefreshHours,
+            enabled = settings.enabled,
+            label = { hours -> stringResource(R.string.settings_aiometadata_catalog_refresh_hours, hours) },
+            onSelect = { value -> aioUpdate { it.copy(catalogRefreshHours = value) } }
+        )
+    }
+    item(key = "aio_catalog_refresh_all") {
+        val refreshing by AioCatalogRefresh.refreshing.collectAsStateWithLifecycle()
+        SettingsActionRow(
+            title = stringResource(R.string.settings_aiometadata_catalog_refresh_all),
+            subtitle = stringResource(R.string.settings_aiometadata_catalog_refresh_all_description),
+            value = if (refreshing.isNotEmpty()) stringResource(R.string.settings_aiometadata_catalog_refreshing) else null,
+            enabled = settings.enabled && refreshing.isEmpty(),
+            onClick = { AioCatalogRefresh.refreshAll() }
+        )
+    }
+    // Search catalogs answer a query; there is nothing to refresh.
+    val catalogs = com.nuvio.tv.core.aiometadata.AioMetadataAddon.catalogs(settings)
+        .filterNot { catalog -> catalog.extra.any { it.name == "search" && it.isRequired } }
+    catalogs.forEach { catalog ->
+        val key = AioCatalogs.nameKey(catalog.id, catalog.type)
+        item(key = "aio_catalog_refresh_$key") {
+            val refreshing by AioCatalogRefresh.refreshing.collectAsStateWithLifecycle()
+            val isRefreshing = key in refreshing
+            SettingsActionRow(
+                title = stringResource(R.string.settings_aiometadata_catalog_refresh_one, catalog.name),
+                subtitle = when (catalog.type) {
+                    "movie" -> stringResource(R.string.settings_aiometadata_kind_movies)
+                    "series" -> stringResource(R.string.settings_aiometadata_kind_series)
+                    else -> stringResource(R.string.settings_aiometadata_kind_anime)
+                },
+                value = if (isRefreshing) stringResource(R.string.settings_aiometadata_catalog_refreshing) else null,
+                enabled = settings.enabled && !isRefreshing,
+                onClick = { AioCatalogRefresh.refresh(catalog.type, catalog.id) }
+            )
+        }
+    }
+}
+
+/** Search providers offered: LumiereDB once its address is set, as AIOMetadata hides it without one. */
+private fun AioMetadataSettings.searchProviderOptions(): List<AioSearchProvider> =
+    AioSearchProvider.entries.filter { it != AioSearchProvider.LUMIERE || lumiereApiBase.isNotBlank() }
 
 /**
  * Renaming, as AIOMetadata's catalog names: every catalog the addon offers now (its own, streaming
@@ -1265,6 +1359,7 @@ private fun providerLabel(name: String): String = when (name) {
     "MAL" -> "MyAnimeList"
     "KITSU" -> "Kitsu"
     "SIMKL" -> "Simkl"
+    "LUMIERE" -> "LumiereDB"
     else -> name
 }
 

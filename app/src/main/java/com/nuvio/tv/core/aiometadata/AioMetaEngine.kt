@@ -35,6 +35,7 @@ internal object AioMetaEngine {
         val settings = requestSettings.copy(animeIdProvider = requestSettings.animeIdProvider.resolveFor(id))
         val isMovie = type == "movie"
         if (animeIdPrefixes.any { id.startsWith(it) }) return animeMeta(settings, id, type, includeVideos)
+        if (id.startsWith("tvdbc:")) return tvdbCollectionMeta(settings, id)
 
         if (settings.forceAnimeForDetectedImdb && settings.animeProvider != AioAnimeProvider.OFF) {
             detectedAnimeMalId(settings, isMovie, id)?.let { malId ->
@@ -456,6 +457,70 @@ internal object AioMetaEngine {
 
     private fun tvdbRemoteId(data: JsonObject, source: String): String? =
         data.objects("remoteIds").firstOrNull { it.str("sourceName")?.contains(source, ignoreCase = true) == true }?.str("id")
+
+    /**
+     * AIOMetadata's handleTvdbCollection: a TVDB collection as one movie-typed title whose videos
+     * are its movies, numbered in the collection's order, each with the id streams are found by.
+     */
+    private suspend fun tvdbCollectionMeta(settings: AioMetadataSettings, id: String): JsonObject? {
+        if (settings.tvdbApiKey.isBlank()) return null
+        val collectionId = id.removePrefix("tvdbc:").toIntOrNull() ?: return null
+        val details = AioCatalogEngine.collectionDetails(settings, collectionId) ?: return null
+        val translation = AioCatalogEngine.collectionTranslation(settings, collectionId)
+        val movieIds = details.objects("entities")
+            .sortedBy { it.int("order") ?: 0 }
+            .mapNotNull { it.int("movieId") }
+        val semaphore = Semaphore(6)
+        val movies = coroutineScope {
+            movieIds.map { movieId ->
+                async {
+                    semaphore.withPermit {
+                        try {
+                            AioHttp.tvdb(settings, "/movies/$movieId/extended?meta=translations").obj("data")?.let { movieId to it }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        val today = aioToday()
+        val tagGenres = details.objects("tags").filter { it.str("tagName") == "Genre" }.mapNotNull { it.str("name") }
+        val genres = tagGenres.ifEmpty { movies.flatMap { (_, data) -> data.objects("genres").mapNotNull { it.str("name") } }.distinct() }
+        val background = movies.firstOrNull()?.let { (_, data) -> AioArt.tvdbArtFrom(settings, data, isMovie = true).background }
+        return buildJsonObject {
+            put("id", id)
+            put("type", "movie")
+            put("_metaProvider", "tvdb")
+            put("name", translation?.str("name") ?: details.str("name") ?: id)
+            put("description", describe(settings, translation?.str("overview") ?: details.str("overview"), "TVDB", null))
+            details.str("image")?.takeIf(String::isNotBlank)?.let { put("poster", it.tvdbImageUrl()) }
+            background?.let { put("background", it) }
+            putStrings("genres", genres)
+            putJsonArray("videos") {
+                movies.forEachIndexed { index, (movieId, data) ->
+                    val imdbId = tvdbRemoteId(data, "IMDB")
+                    val released = data.str("first_release")?.takeIf { it.length >= 10 }
+                        ?: data.obj("first_release")?.str("Date")
+                        ?: data.objects("releases").mapNotNull { it.str("date") }.minOrNull()
+                    addJsonObject {
+                        put("id", imdbId ?: "tvdb:$movieId")
+                        put("title", tvdbTranslation(settings, data, "name") ?: data.str("name") ?: "Movie ${index + 1}")
+                        put("season", 1)
+                        put("episode", index + 1)
+                        (tvdbTranslation(settings, data, "overview") ?: data.str("overview"))?.let { put("overview", it) }
+                        data.str("image")?.takeIf(String::isNotBlank)?.let { put("thumbnail", it.tvdbImageUrl()) }
+                        released?.let {
+                            put("released", it.take(10).toIsoDate())
+                            put("available", it.take(10) <= today)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private suspend fun tvdbMovieById(settings: AioMetadataSettings, id: String, kind: AioContentKind): JsonObject? {
         if (settings.tvdbApiKey.isBlank()) return null

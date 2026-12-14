@@ -19,6 +19,11 @@ interface AddonApi {
     @GET
     suspend fun getCatalog(@Url catalogUrl: String): Response<CatalogResponseDto>
 
+    /** [getCatalog] past every cache: the content cache and the built-in addon's catalog cache. */
+    @GET
+    @Headers("Cache-Control: no-cache")
+    suspend fun getCatalogFresh(@Url catalogUrl: String): Response<CatalogResponseDto>
+
     @GET
     suspend fun getMeta(@Url metaUrl: String): Response<MetaResponseDto>
 
