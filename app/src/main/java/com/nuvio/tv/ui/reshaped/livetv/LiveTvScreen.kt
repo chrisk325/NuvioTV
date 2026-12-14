@@ -235,6 +235,8 @@ fun LiveTvScreen(
     }
     val scope = rememberCoroutineScope()
     var filterKey by rememberSaveable { mutableStateOf(FILTER_ALL) }
+    // Channels, Sports or On Demand.
+    var section by rememberSaveable { mutableStateOf(LiveTvSection.Channels) }
     var query by rememberSaveable { mutableStateOf("") }
     var showSourceDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
@@ -367,6 +369,30 @@ fun LiveTvScreen(
     }
     val currentLaunchPlay by rememberUpdatedState(launchPlay)
 
+    /** Plays an On Demand title in the regular, seekable player. */
+    val launchVod: (com.nuvio.tv.reshaped.livetv.LiveTvVodPlayback) -> Unit = { vod ->
+        if (!launching) {
+            launching = true
+            preview.stop()
+            onPlay(
+                com.nuvio.tv.ui.navigation.Screen.Player.createRoute(
+                    streamUrl = vod.streamUrl,
+                    title = vod.title,
+                    streamName = vod.episodeTitle ?: vod.title,
+                    year = vod.year,
+                    headers = vod.headers,
+                    poster = vod.posterUrl,
+                    backdrop = vod.episodeThumbnail ?: vod.posterUrl,
+                    season = vod.seasonNumber,
+                    episode = vod.episodeNumber,
+                    episodeTitle = vod.episodeTitle,
+                    addonName = LIVE_TV_ADDON_NAME,
+                    profileId = viewModel.profileId,
+                ),
+            )
+        }
+    }
+
     val categoryList = rememberLazyListState()
     // Focus put on a category by the guide (Back, ◀) does not pick it: only the viewer's moves do.
     val holdCategory = remember { mutableStateOf(false) }
@@ -492,7 +518,9 @@ fun LiveTvScreen(
     LaunchedEffect(started) { if (started) guide.backToNow() }
 
     // Back from the player: the guide on the channel last watched, focused.
-    LaunchedEffect(visibleChannels, filtering) {
+    LaunchedEffect(visibleChannels, filtering, section) {
+        // Played from Sports: the focus comes back there, and here once the channels are shown again.
+        if (section != LiveTvSection.Channels) return@LaunchedEffect
         if (!viewModel.restoreFocusOnReturn || filtering || visibleChannels.isEmpty()) return@LaunchedEffect
         viewModel.restoreFocusOnReturn = false
         if (listView) {
@@ -538,6 +566,27 @@ fun LiveTvScreen(
             }
         }
     }
+    /** Shows Channels, Sports or On Demand; the channel preview stops while another page is shown. */
+    val openSection: (LiveTvSection) -> Unit = { next ->
+        if (next != section) {
+            if (next != LiveTvSection.Channels) {
+                preview.stop()
+                categoriesOpen = false
+                guide.stopSelecting()
+                browse.stopPicking()
+            } else {
+                // Back on the channels: the focus goes where it was (see restoreFocusOnReturn).
+                viewModel.restoreFocusOnReturn = true
+            }
+            section = next
+        }
+    }
+    // Back on the channels from Sports or On Demand with nothing to focus there: the categories.
+    LaunchedEffect(section) {
+        if (section != LiveTvSection.Channels || !viewModel.restoreFocusOnReturn || visibleChannels.isNotEmpty()) return@LaunchedEffect
+        viewModel.restoreFocusOnReturn = false
+        if (listView) browse.focusCategory(browse.categoryKeys, filterKey) else openCategories(categoryFocus)
+    }
     val showInGuide: (LiveTvChannel) -> Unit = { channel ->
         browse.focusedUrl = channel.streamUrl
         setListView(false)
@@ -553,7 +602,26 @@ fun LiveTvScreen(
                 true
             },
     ) {
-        if (!uiState.isLoaded && !uiState.isLoading && !uiState.hasSource) {
+        if (section != LiveTvSection.Channels) {
+            val pageModifier = Modifier.fillMaxSize()
+                .padding(start = NuvioTheme.spacing.xxl, end = NuvioTheme.spacing.xl, top = topPadding, bottom = NuvioTheme.spacing.lg)
+            if (section == LiveTvSection.Sports) {
+                LiveTvSportsPage(
+                    uiState = uiState,
+                    onSection = openSection,
+                    onPlay = { channel -> launchPlay(channel, null) },
+                    modifier = pageModifier,
+                )
+            } else {
+                LiveTvOnDemandPage(
+                    uiState = uiState,
+                    onSection = openSection,
+                    onPlay = launchVod,
+                    onAddSource = { showSourceDialog = true },
+                    modifier = pageModifier,
+                )
+            }
+        } else if (!uiState.isLoaded && !uiState.isLoading && !uiState.hasSource) {
             LiveTvEmptyState(onAddSource = { showSourceDialog = true })
         } else if (listView) {
             val failedSource = uiState.sources.firstOrNull { it.id in uiState.sourceErrors }
@@ -590,6 +658,7 @@ fun LiveTvScreen(
                 onEditList = { editingList = it },
                 onOpenGuide = { setListView(false) },
                 onOpenSettings = { showMenu = true },
+                onOpenSection = openSection,
                 onAddQuickFilter = { addingQuickFilter = true },
                 onHiddenCategories = { showCategoryDialog = true },
                 modifier = Modifier.padding(start = NuvioTheme.spacing.xxl, end = NuvioTheme.spacing.xl, top = topPadding, bottom = NuvioTheme.spacing.lg),
@@ -686,6 +755,18 @@ fun LiveTvScreen(
                             picked = guide.picked.keys,
                             onChoose = choosePlaylist,
                             settingsFocus = settingsFocus,
+                            sectionButtons = {
+                                LiveTvPillButton(
+                                    text = stringResource(R.string.live_tv_section_sports),
+                                    onClick = { openSection(LiveTvSection.Sports) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                LiveTvPillButton(
+                                    text = stringResource(R.string.live_tv_section_on_demand),
+                                    onClick = { openSection(LiveTvSection.OnDemand) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            },
                             settingsButton = {
                                 LiveTvPillButton(
                                     text = "",
@@ -825,6 +906,8 @@ fun LiveTvScreen(
         }
         if (!hadDialog) return@LaunchedEffect
         hadDialog = false
+        // Sports and On Demand focus their own page.
+        if (section != LiveTvSection.Channels) return@LaunchedEffect
         if (listView) {
             if (browse.lastAreaChannels && visibleChannels.isNotEmpty()) {
                 browse.focusChannel(visibleChannels, browse.focusedUrl)
@@ -863,6 +946,10 @@ fun LiveTvScreen(
             onPlaylists = {
                 showMenu = false
                 showPlaylists = true
+            },
+            onSection = {
+                showMenu = false
+                openSection(it)
             },
             onDismiss = { showMenu = false },
         )
@@ -915,6 +1002,7 @@ private fun LiveTvMenuDialog(
     onEditCategories: () -> Unit,
     onSources: () -> Unit,
     onPlaylists: () -> Unit,
+    onSection: (LiveTvSection) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -947,6 +1035,16 @@ private fun LiveTvMenuDialog(
                 description = stringResource(R.string.live_tv_menu_sources_description),
                 onClick = onSources,
                 modifier = Modifier.focusRequester(first),
+            )
+            LiveTvMenuRow(
+                title = stringResource(R.string.live_tv_section_sports),
+                description = stringResource(R.string.live_tv_sports_description),
+                onClick = { onSection(LiveTvSection.Sports) },
+            )
+            LiveTvMenuRow(
+                title = stringResource(R.string.live_tv_section_on_demand),
+                description = stringResource(R.string.live_tv_on_demand_description),
+                onClick = { onSection(LiveTvSection.OnDemand) },
             )
             LiveTvMenuRow(
                 title = stringResource(R.string.live_tv_menu_layout),
@@ -1345,6 +1443,8 @@ private fun LiveTvCategoryColumn(
     onEditList: (String) -> Unit,
     settingsButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    /** Sports and On Demand, under the search. */
+    sectionButtons: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     /** The settings button beside the search, which ◀ and ▶ on the search reach. */
     settingsFocus: FocusRequester? = null,
     /** Channels are being picked: only Favorites and the playlists, to choose where they go. */
@@ -1444,6 +1544,14 @@ private fun LiveTvCategoryColumn(
                     sideFocus = settingsFocus,
                 )
                 settingsButton()
+            }
+        }
+        item(key = "\u0000sections") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                sectionButtons()
             }
         }
         items(entries, key = { it.key }, contentType = { if (it.heading) "heading" else "category" }) { entry ->

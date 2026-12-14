@@ -722,7 +722,7 @@ private fun InputStream.withoutBom(): InputStream {
 }
 
 /** Reads a top-level array of objects (or `{"data":[...]}`), mapping each object's plain fields. */
-private fun <T : Any> readObjects(input: InputStream, arrayName: String = "data", map: (Map<String, String>) -> T?): List<T> =
+internal fun <T : Any> readObjects(input: InputStream, arrayName: String = "data", map: (Map<String, String>) -> T?): List<T> =
     JsonReader(InputStreamReader(input.withoutBom(), Charsets.UTF_8)).use { reader ->
         reader.isLenient = true
         when (reader.peek()) {
