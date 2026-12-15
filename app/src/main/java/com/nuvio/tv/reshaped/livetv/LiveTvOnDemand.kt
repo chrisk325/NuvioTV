@@ -4,9 +4,13 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -138,26 +142,61 @@ object LiveTvOnDemandRepository {
 
     fun refresh(kind: LiveTvVodKind) {
         val source = current ?: return
+        // Pressing reload again while a big list is still coming would only start it over.
+        if (_uiState.value.catalog(kind).isLoading && catalogJobs[kind]?.isActive == true) return
         load(kind, source)
     }
 
     private fun load(kind: LiveTvVodKind, source: LiveTvSource) {
         catalogJobs[kind]?.cancel()
         updateCatalog(kind) { it.copy(isLoading = true, errorMessage = null) }
-        catalogJobs[kind] = scope.launch {
+        val sourceId = source.id
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            var catalog: LiveTvVodCatalog? = null
+            var failure: String? = null
             try {
-                val catalog = withContext(Dispatchers.IO) { fetchCatalog(source, kind) }
-                updateCatalog(kind) { LiveTvVodCatalogState(isLoading = false, hasLoaded = true, catalog = catalog) }
+                catalog = withContext(Dispatchers.IO) { fetchCatalogRetrying(source, kind) }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
                 Log.w(TAG, "Could not read the ${kind.name.lowercase()}", error)
-                updateCatalog(kind) {
-                    it.copy(isLoading = false, hasLoaded = true, errorMessage = error.message ?: error.toString())
+                failure = error.message ?: error.toString()
+            }
+            // A load replaced meanwhile (reload, another account) must not overwrite the newer one.
+            if (catalogJobs[kind] !== job || _uiState.value.sourceId != sourceId) return@launch
+            val loaded = catalog
+            val message = failure
+            updateCatalog(kind) { state ->
+                if (loaded != null) {
+                    LiveTvVodCatalogState(isLoading = false, hasLoaded = true, catalog = loaded)
+                } else {
+                    // A failed reload keeps the titles it had.
+                    state.copy(isLoading = false, hasLoaded = true, errorMessage = message)
                 }
             }
         }
+        catalogJobs[kind] = job
+        job.start()
     }
+
+    /** Big panels often drop the connection partway through a long title list: a second try usually gets it. */
+    private suspend fun fetchCatalogRetrying(source: LiveTvSource, kind: LiveTvVodKind): LiveTvVodCatalog {
+        var attempt = 0
+        while (true) {
+            try {
+                return fetchCatalog(source, kind)
+            } catch (error: java.io.IOException) {
+                currentCoroutineContext().ensureActive()
+                // A refused login or missing page will not change on a second try.
+                if (++attempt >= CATALOG_ATTEMPTS || error.message.orEmpty().startsWith("HTTP 4")) throw error
+                Log.w(TAG, "Retrying the ${kind.name.lowercase()} after: ${error.message}")
+                delay(1_500L * attempt)
+            }
+        }
+    }
+
+    private const val CATALOG_ATTEMPTS = 3
 
     fun ensureEpisodes(seriesId: String) {
         val source = current ?: return
