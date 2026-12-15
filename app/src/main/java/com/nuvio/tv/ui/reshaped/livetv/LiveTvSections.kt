@@ -784,7 +784,8 @@ internal fun LiveTvOnDemandPage(
             }
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 when {
-                    catalogState == null || !catalogState.hasLoaded ->
+                    catalogState == null || !catalogState.hasLoaded ||
+                        (catalogState.isLoading && catalogState.catalog.items.isEmpty()) ->
                         LiveTvSectionMessage(title = stringResource(R.string.live_tv_loading), message = null)
                     catalogState.errorMessage != null && catalogState.catalog.items.isEmpty() -> LiveTvSectionMessage(
                         title = stringResource(R.string.live_tv_on_demand_load_failed),

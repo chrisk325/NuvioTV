@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import okhttp3.Call
@@ -164,6 +165,11 @@ internal object LiveTvHttp {
         }
         try {
             runInterruptible(Dispatchers.IO) { block { call -> call.also(current::set) } }
+        } catch (error: IOException) {
+            // Cancelling closes the socket under the read ("Socket closed", "Canceled"): that is
+            // the cancellation, not a failure the caller should show.
+            ensureActive()
+            throw error
         } finally {
             closer.cancel()
         }
