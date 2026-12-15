@@ -3,8 +3,19 @@
 
     <!-- Lets the in-app updater install its own updates without a confirmation screen on Android 12+. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- AIOStreams on this device keeps running in the background, as a server does. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application>
+        <service
+            android:name="com.nuvio.tv.core.aiostreams.local.LocalAioStreamsService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local media server (AIOStreams) that other apps and devices stream from" />
+        </service>
+
         <service
             android:name=".updater.UpdateJobService"
             android:exported="false"

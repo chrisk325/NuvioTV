@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.nuvio.tv.core.aiometadata.AioMetadataAddon
+import com.nuvio.tv.core.aiostreams.local.LocalAioStreams
 import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import com.nuvio.tv.core.aiometadata.AioMetadataRepository
 import com.nuvio.tv.core.aiometadata.AioMetadataSettings
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -308,10 +310,32 @@ class AddonRepositoryImpl(
             .map { it.orEmpty() }
             .stateIn(syncScope, SharingStarted.Eagerly, emptyList())
 
-    /** The installed addons with the built-in AIOMetadata addon added while it is on. */
+    /**
+     * AIOStreams running on this device, while it runs: its manifest is read again when the
+     * server restarts or its configuration changes, and the last one is kept if that fails.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val localAioStreamsAddon: kotlinx.coroutines.flow.StateFlow<Addon?> =
+        combine(LocalAioStreams.addonBaseUrl, LocalAioStreams.addonRevision) { url, _ -> url }
+            .mapLatest { url ->
+                url?.let { baseUrl ->
+                    val canonical = canonicalizeUrl(baseUrl)
+                    val addon = (fetchAddon(canonical) as? NetworkResult.Success)?.data ?: getCachedManifest(canonical)
+                    addon?.copy(displayName = LocalAioStreams.ADDON_NAME)
+                }
+            }
+            .flowOn(dispatcher)
+            .stateIn(syncScope, SharingStarted.Eagerly, null)
+
+    /** The installed addons with the built-in addons added while they are on. */
     private val installedAddonsFlow: kotlinx.coroutines.flow.StateFlow<List<Addon>> =
-        combine(storedAddonsState, AioMetadataRepository.addon, AioMetadataRepository.settings) { stored, builtIn, settings ->
-            mergeBuiltInAddons(stored, builtIn, settings)
+        combine(
+            storedAddonsState,
+            AioMetadataRepository.addon,
+            AioMetadataRepository.settings,
+            localAioStreamsAddon
+        ) { stored, builtIn, settings, local ->
+            mergeBuiltInAddons(stored, builtIn, settings, local)
         }
             .distinctUntilChanged()
             .stateIn(syncScope, SharingStarted.Eagerly, emptyList())
@@ -435,13 +459,17 @@ class AddonRepositoryImpl(
     private fun mergeBuiltInAddons(
         stored: List<Addon>?,
         builtIn: Addon?,
-        settings: AioMetadataSettings
+        settings: AioMetadataSettings,
+        localAioStreams: Addon? = null
     ): List<Addon> {
         // Until the installed list is read the seed stays empty, as it always was: callers that
         // wait for a non-empty list then wait for the real one.
         if (stored == null) return emptyList()
-        if (builtIn == null) return stored
-        val installed = stored.filterNot { AioMetadataAddon.isBuiltInUrl(it.baseUrl) }
+        // AIOStreams on this device comes after everything the user installed.
+        val withLocal = if (localAioStreams == null) stored
+            else stored.filterNot { LocalAioStreams.isLocalUrl(it.baseUrl) } + localAioStreams
+        if (builtIn == null) return withLocal
+        val installed = withLocal.filterNot { AioMetadataAddon.isBuiltInUrl(it.baseUrl) }
         return if (AioMetadataIntegration.isPrimary(settings)) listOf(builtIn) + installed else installed + builtIn
     }
 

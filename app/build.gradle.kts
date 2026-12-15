@@ -408,12 +408,19 @@ android {
             jniLibs.srcDir(layout.buildDirectory.dir("generated/usenet/jniLibs"))
             assets.srcDir(rootProject.file("native/usenet/licenses"))
         }
+        // AIOStreams on the device, from native/aiostreams/android.gradle.kts.
+        getByName("full") {
+            jniLibs.srcDir(layout.buildDirectory.dir("generated/aiostreams/jniLibs"))
+            assets.srcDir(layout.buildDirectory.dir("generated/aiostreams/assets"))
+        }
     }
 
     packaging {
         jniLibs {
             useLegacyPackaging = true
             keepDebugSymbols += "**/libnuvio_usenet.so"
+            // Executables, already stripped, that must stay byte for byte as verified.
+            keepDebugSymbols += "**/libaiostreams_*.so"
             // Audio Sync uses the JNI API; these unused native APIs duplicate runtime code.
             excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so")
             // Keep one consistent native set across dependencies.
@@ -738,3 +745,4 @@ dependencies {
 extra["usenetSdkDirectory"] = android.sdkDirectory.absolutePath
 extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))
+apply(from = rootProject.file("native/aiostreams/android.gradle.kts"))
