@@ -319,8 +319,12 @@ fun SearchScreen(
         }
     }
 
-    val posterCardStyle = remember(uiState.posterCardCornerRadiusDp) {
+    val posterCardStyle = remember(uiState.posterCardWidthDp, uiState.posterCardCornerRadiusDp) {
+        // Search results render larger than home rows for easier browsing.
+        val searchWidthDp = (uiState.posterCardWidthDp * SEARCH_POSTER_SCALE).roundToInt()
         PosterCardStyle(
+            width = searchWidthDp.dp,
+            height = (searchWidthDp * 1.5f).roundToInt().dp,
             cornerRadius = uiState.posterCardCornerRadiusDp.dp,
             focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
             focusedScale = PosterCardDefaults.Style.focusedScale
@@ -1448,3 +1452,5 @@ private fun SearchInputField(
         }
     }
 }
+
+private const val SEARCH_POSTER_SCALE = 1.3f
