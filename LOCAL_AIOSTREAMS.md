@@ -9,8 +9,28 @@ for `arm64-v8a`, `armeabi-v7a` and `x86_64`.
 Turning it on unpacks the server, starts it and creates a configuration of its
 own. Its streams then appear as the built-in **AIOStreams (On device)** addon.
 That addon is never synced, since its address only works on this device.
-Configure it like any AIOStreams instance:
+Configure it on the TV or like any AIOStreams instance:
 
+- **Configure on TV** edits the configuration with the remote, as the AIOMetadata
+  settings do: services and their credentials, addons (add, remove, reorder, turn
+  on or off and set every option), filters (resolutions, qualities, languages,
+  subtitles, visual and audio tags, channels, encodes, stream types, keywords,
+  release groups, size, cached and uncached, matching, duplicates), sorting and
+  the result style. Addon and service options are drawn from the server's own
+  `/api/v1/status`, so every addon it offers can be set up. Edits are a draft
+  until **Save changes**, which sends the configuration back with
+  `PUT /api/v1/user` and reloads the addon. It also covers addon fetching
+  (all at once, groups with their conditions, or an exit condition), catalogs
+  (fetched from the addons with `POST /api/v1/catalogs`, then renamed,
+  reordered, shuffled, reversed, hidden, plus merged catalogs), stream
+  expressions and regex (excluded, required, included, preferred and ranked,
+  and synced lists), result limits, the custom formatter's templates, the
+  proxy (with a shortcut that signs the built-in proxy in as this device), and
+  NNTP server lists and indexer endpoints inside addon and service options.
+  Fields it does not know are kept as they are. Its **Configure from
+  phone** row shows the same QR code as below, and the screen reads the
+  configuration again when the code is closed; it asks to save or discard
+  unsaved TV edits first, so the two never overwrite each other.
 - **Configure from phone** shows a QR code for the configure page. Sign in with
   the password shown, then add services, addons, usenet indexers and providers.
   Close the code after saving; the addon is then read again. While the code is

@@ -98,13 +98,16 @@ private class AioChoice(
 )
 
 /** A free-text value to type in, shown as a text dialog. */
-private class AioTextInput(
+internal class AioTextInput(
     val title: String,
     val subtitle: String?,
     val initial: String,
     val secret: Boolean,
     val onCommit: (String) -> Unit
-)
+) {
+    /** Long values such as templates and expressions: Enter adds a line. */
+    var multiline: Boolean = false
+}
 
 /** Where the settings page's dialogs are opened from. */
 private class AioDialogs {
@@ -1227,7 +1230,7 @@ private fun AioNote(title: String?, text: String?) {
 
 /** A text field dialog: Cancel, Clear and Save, with the value trimmed when saved. */
 @Composable
-private fun AioTextDialog(
+internal fun AioTextDialog(
     input: AioTextInput,
     onDismiss: () -> Unit,
     onCommit: (String) -> Unit
@@ -1281,9 +1284,10 @@ private fun AioTextDialog(
                             event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER &&
                                 event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
                         },
-                    singleLine = true,
+                    singleLine = !input.multiline,
+                    maxLines = if (input.multiline) 8 else 1,
                     visualTransformation = if (input.secret) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(imeAction = if (input.multiline) ImeAction.Default else ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = NuvioTheme.colors.TextPrimary,

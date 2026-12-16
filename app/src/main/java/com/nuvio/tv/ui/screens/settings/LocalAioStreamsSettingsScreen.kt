@@ -34,6 +34,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.aiostreams.local.LocalAioStreams
+import com.nuvio.tv.core.aiostreams.local.LocalAioStreamsConfigRepository
 import com.nuvio.tv.core.qr.QrCodeGenerator
 import com.nuvio.tv.core.server.DeviceIpAddress
 import com.nuvio.tv.ui.components.NuvioDialog
@@ -47,6 +48,28 @@ import kotlinx.coroutines.withContext
 fun LocalAioStreamsSettingsContent(
     initialFocusRequester: FocusRequester? = null
 ) {
+    var showConfig by remember { mutableStateOf(false) }
+    var backFromConfig by remember { mutableStateOf(false) }
+    val configRowFocusRequester = remember { FocusRequester() }
+    if (showConfig) {
+        val configFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { configFocusRequester.requestFocus() } }
+        LocalAioStreamsConfigContent(
+            onBack = {
+                showConfig = false
+                backFromConfig = true
+            },
+            initialFocusRequester = configFocusRequester
+        )
+        return
+    }
+    LaunchedEffect(backFromConfig) {
+        // Back from the TV configuration: focus returns to its row.
+        if (backFromConfig) {
+            backFromConfig = false
+            runCatching { configRowFocusRequester.requestFocus() }
+        }
+    }
     val context = LocalContext.current
     val state by LocalAioStreams.state.collectAsStateWithLifecycle()
     val enabled by LocalAioStreams.enabled.collectAsStateWithLifecycle()
@@ -174,6 +197,15 @@ fun LocalAioStreamsSettingsContent(
                                 )
                             }
                         }
+                        item(key = "local_aiostreams_configure_tv") {
+                            SettingsActionRow(
+                                title = stringResource(R.string.local_aiostreams_config_title),
+                                subtitle = stringResource(R.string.local_aiostreams_config_subtitle),
+                                enabled = running != null,
+                                onClick = { showConfig = true },
+                                modifier = Modifier.focusRequester(configRowFocusRequester)
+                            )
+                        }
                         item(key = "local_aiostreams_configure") {
                             SettingsActionRow(
                                 title = stringResource(R.string.local_aiostreams_configure_title),
@@ -263,6 +295,7 @@ fun LocalAioStreamsSettingsContent(
                 Button(onClick = {
                     showReset = false
                     LocalAioStreams.resetConfiguration()
+                    LocalAioStreamsConfigRepository.reset()
                 }) {
                     Text(stringResource(R.string.local_aiostreams_reset_action))
                 }
