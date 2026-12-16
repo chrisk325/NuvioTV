@@ -111,6 +111,7 @@ private enum class IntegrationSettingsSection {
     Hub,
     Debrid,
     Usenet,
+    LocalAioStreams,
     Tmdb,
     AioMetadata,
     MdbList,
@@ -1083,6 +1084,9 @@ private fun IntegrationSettingsContent(
     autoFocusEnabled: Boolean
 ) {
     val aioMetadataFocusRequester = remember { FocusRequester() }
+    val localAioStreamsFocusRequester = remember { FocusRequester() }
+    // Only Full builds carry AIOStreams' runtime, and only for some processors.
+    val localAioStreamsAvailable = remember { com.nuvio.tv.core.aiostreams.local.LocalAioStreams.isAvailable() }
     BackHandler(enabled = selectedSection != IntegrationSettingsSection.Hub) {
         onSelectSection(IntegrationSettingsSection.Hub)
     }
@@ -1091,6 +1095,7 @@ private fun IntegrationSettingsContent(
             initialFocusRequester ?: hubFocusRequester
         IntegrationSettingsSection.Debrid -> debridFocusRequester
         IntegrationSettingsSection.Usenet -> usenetFocusRequester
+        IntegrationSettingsSection.LocalAioStreams -> localAioStreamsFocusRequester
         IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
         IntegrationSettingsSection.AioMetadata -> aioMetadataFocusRequester
         IntegrationSettingsSection.MdbList -> mdbListFocusRequester
@@ -1106,6 +1111,7 @@ private fun IntegrationSettingsContent(
             IntegrationSettingsSection.Hub -> hubEntryFocusRequester
             IntegrationSettingsSection.Debrid -> debridFocusRequester
             IntegrationSettingsSection.Usenet -> usenetFocusRequester
+            IntegrationSettingsSection.LocalAioStreams -> localAioStreamsFocusRequester
             IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
             IntegrationSettingsSection.AioMetadata -> aioMetadataFocusRequester
             IntegrationSettingsSection.MdbList -> mdbListFocusRequester
@@ -1161,6 +1167,21 @@ private fun IntegrationSettingsContent(
                                         Modifier
                                     }
                                 )
+                            }
+                            if (localAioStreamsAvailable) {
+                                item(key = "integration_hub_local_aiostreams") {
+                                    SettingsActionRow(
+                                        title = stringResource(R.string.local_aiostreams_title),
+                                        subtitle = stringResource(R.string.local_aiostreams_hub_subtitle),
+                                        leadingIcon = Icons.Default.Dns,
+                                        onClick = { onSelectSection(IntegrationSettingsSection.LocalAioStreams) },
+                                        modifier = if (hubEntryTargetSection == IntegrationSettingsSection.LocalAioStreams) {
+                                            Modifier.focusRequester(hubEntryFocusRequester)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                }
                             }
                             item(key = "integration_hub_tmdb") {
                                 SettingsActionRow(
@@ -1229,6 +1250,10 @@ private fun IntegrationSettingsContent(
 
         IntegrationSettingsSection.Usenet -> {
             UsenetSettingsContent(initialFocusRequester = usenetFocusRequester)
+        }
+
+        IntegrationSettingsSection.LocalAioStreams -> {
+            LocalAioStreamsSettingsContent(initialFocusRequester = localAioStreamsFocusRequester)
         }
 
         IntegrationSettingsSection.Tmdb -> {

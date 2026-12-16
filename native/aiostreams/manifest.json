@@ -1,0 +1,78 @@
+{
+  "protocol": 1,
+  "tag": "embedded-v2.40.1",
+  "version": "2.39.0",
+  "versions": {
+    "node": "24.22.3",
+    "engine": "v1.2.7",
+    "impersonate": "v0.1.2"
+  },
+  "server": {
+    "name": "aiostreams-server.zip",
+    "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/aiostreams-server.zip",
+    "sha256": "4f35732ea256db95864690c9b1833b310541c938027889532871b5a6ecdde838",
+    "size": 5171562
+  },
+  "abis": {
+    "arm64-v8a": {
+      "libaiostreams_engine.so": {
+        "name": "arm64-v8a-libaiostreams_engine.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/arm64-v8a-libaiostreams_engine.so",
+        "sha256": "b077f9cfc2aeb4eb5fae0b1815f1e25c888e4f7a775f3bf130c103bf62384b0f",
+        "size": 7138632
+      },
+      "libaiostreams_impersonate.so": {
+        "name": "arm64-v8a-libaiostreams_impersonate.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/arm64-v8a-libaiostreams_impersonate.so",
+        "sha256": "a1949e80e363b891b45e8f8df47c2115a411ad61055754ca45781ff2d06858f4",
+        "size": 8654904
+      },
+      "libaiostreams_node.so": {
+        "name": "arm64-v8a-libaiostreams_node.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/arm64-v8a-libaiostreams_node.so",
+        "sha256": "03ce788dc264a4d9fe45f90765006b336d520b7066dbf9b5062abe9d3d9ce8d0",
+        "size": 94837200
+      }
+    },
+    "armeabi-v7a": {
+      "libaiostreams_engine.so": {
+        "name": "armeabi-v7a-libaiostreams_engine.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/armeabi-v7a-libaiostreams_engine.so",
+        "sha256": "53f75f6a88ad7543d2ac2b9b4ac36c81011aca68fd3f2bc284a7e7e0bc0bdb8a",
+        "size": 5028712
+      },
+      "libaiostreams_impersonate.so": {
+        "name": "armeabi-v7a-libaiostreams_impersonate.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/armeabi-v7a-libaiostreams_impersonate.so",
+        "sha256": "cd21cc3ca2e8713270dbb9bcb04002c3b48bb84e4de6264f8a5157e6f2dc846f",
+        "size": 8795204
+      },
+      "libaiostreams_node.so": {
+        "name": "armeabi-v7a-libaiostreams_node.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/armeabi-v7a-libaiostreams_node.so",
+        "sha256": "9101c044f3ef9399e7b44c34eea2b56847a905e09e5f8f0456e75127d6f58278",
+        "size": 87938412
+      }
+    },
+    "x86_64": {
+      "libaiostreams_engine.so": {
+        "name": "x86_64-libaiostreams_engine.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/x86_64-libaiostreams_engine.so",
+        "sha256": "b67313ac396e8bce936fa3a3bc2b17f241bd1deb48a12caa38b93964a3ae0daf",
+        "size": 8263872
+      },
+      "libaiostreams_impersonate.so": {
+        "name": "x86_64-libaiostreams_impersonate.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/x86_64-libaiostreams_impersonate.so",
+        "sha256": "a5c6fec52acf05fa7b62df47ed89d3ee3e32ffef1cc984e10c3757d329812c19",
+        "size": 9398360
+      },
+      "libaiostreams_node.so": {
+        "name": "x86_64-libaiostreams_node.so",
+        "url": "https://github.com/chrisk325/AIOStreams/releases/download/embedded-v2.40.1/x86_64-libaiostreams_node.so",
+        "sha256": "9f09d55c7bbf498570806dfa1ec74bbfc068be856b5c40e431da3d76c6217ff6",
+        "size": 96639680
+      }
+    }
+  }
+}

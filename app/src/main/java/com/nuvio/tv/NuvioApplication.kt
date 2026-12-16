@@ -107,6 +107,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // The built-in AIOMetadata addon's settings and HTTP, before any screen asks for addons.
         aioMetadataBootstrap.start()
+        // AIOStreams on this device (Full builds), started again if it was left on.
+        com.nuvio.tv.core.aiostreams.local.LocalAioStreams.initialize(this)
         com.nuvio.tv.ui.screens.player.seekpreview.SeekPreviewAndroid.initialize(this)
         registerActivityLifecycleCallbacks(com.nuvio.tv.core.usenet.UsenetAppLifecycle())
         SentryInitializer.start(this, sentrySettingsDataStore)
