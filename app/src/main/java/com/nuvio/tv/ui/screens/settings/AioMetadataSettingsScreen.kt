@@ -98,7 +98,7 @@ private class AioChoice(
 )
 
 /** A free-text value to type in, shown as a text dialog. */
-private class AioTextInput(
+internal class AioTextInput(
     val title: String,
     val subtitle: String?,
     val initial: String,
@@ -1227,7 +1227,7 @@ private fun AioNote(title: String?, text: String?) {
 
 /** A text field dialog: Cancel, Clear and Save, with the value trimmed when saved. */
 @Composable
-private fun AioTextDialog(
+internal fun AioTextDialog(
     input: AioTextInput,
     onDismiss: () -> Unit,
     onCommit: (String) -> Unit
