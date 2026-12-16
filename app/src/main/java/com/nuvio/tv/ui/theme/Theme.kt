@@ -78,13 +78,19 @@ fun NuvioTheme(
     val palette = androidx.compose.runtime.remember(originalPalette, v2) {
         if (v2 == null) originalPalette else v2Palette(originalPalette, v2)
     }
-    val focusRingStyle = createFocusRingStyle(palette)
-    val colorScheme = NuvioColorScheme(
-        palette = palette,
-        amoledMode = v2 == null && amoledMode,
-        amoledSurfacesMode = v2 == null && amoledSurfacesMode,
-        glassPresentation = v2 != null
-    )
+    // NuvioColorScheme and NuvioFocusRingStyle compare by identity, and they are provided through
+    // static composition locals: a fresh instance on every recomposition of the theme would
+    // invalidate the whole app below it (no skipping anywhere) and drop frames. Build them only
+    // when their inputs change.
+    val focusRingStyle = androidx.compose.runtime.remember(palette) { createFocusRingStyle(palette) }
+    val colorScheme = androidx.compose.runtime.remember(palette, v2 == null, amoledMode, amoledSurfacesMode) {
+        NuvioColorScheme(
+            palette = palette,
+            amoledMode = v2 == null && amoledMode,
+            amoledSurfacesMode = v2 == null && amoledSurfacesMode,
+            glassPresentation = v2 != null
+        )
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val deviceGlass = androidx.compose.runtime.remember(context) { GlassQualityTokens.forDevice(context) }
     val glassTokens = androidx.compose.runtime.remember(deviceGlass, v2?.visualStyle, v2?.glassBlurStrengthPercent) {
@@ -95,8 +101,8 @@ fun NuvioTheme(
         }
     }
     val glassBackdrop = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
-    val typography = buildNuvioTypography(getFontFamily(appFont))
-    val textStyles = buildNuvioTextStyles(typography)
+    val typography = androidx.compose.runtime.remember(appFont) { buildNuvioTypography(getFontFamily(appFont)) }
+    val textStyles = androidx.compose.runtime.remember(typography) { buildNuvioTextStyles(typography) }
 
     val materialColorScheme = darkColorScheme(
         primary = colorScheme.Primary,

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.cast
 
+import com.nuvio.tv.ui.util.rememberSmoothScroller
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -13,7 +14,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,7 +99,6 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -326,7 +324,7 @@ private fun HeroSection(
 ) {
     val portraitFocusRequester = remember { FocusRequester() }
     val biographyScrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
+    val biographyScroller = rememberSmoothScroller(biographyScrollState)
 
     LaunchedEffect(isBiographyExpanded) {
         if (isBiographyExpanded) {
@@ -358,7 +356,7 @@ private fun HeroSection(
                         when (event.key) {
                             Key.DirectionDown -> {
                                 if (biographyScrollState.value < biographyScrollState.maxValue) {
-                                    coroutineScope.launch { biographyScrollState.animateScrollBy(160f) }
+                                    biographyScroller.scrollBy(160f)
                                     true
                                 } else {
                                     false
@@ -366,7 +364,7 @@ private fun HeroSection(
                             }
                             Key.DirectionUp -> {
                                 if (biographyScrollState.value > 0) {
-                                    coroutineScope.launch { biographyScrollState.animateScrollBy(-160f) }
+                                    biographyScroller.scrollBy(-160f)
                                     true
                                 } else {
                                     false

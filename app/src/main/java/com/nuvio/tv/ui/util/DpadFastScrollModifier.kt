@@ -42,7 +42,26 @@ private const val DEFAULT_END_TIMEOUT_MS = 160L
  */
 private const val DEFAULT_MAX_FRAME_DT_SEC = 0.048f
 
+/**
+ * Time the vertical takeover takes to reach full speed. Starting at full
+ * velocity made the list lurch the instant the key repeat kicked in.
+ */
+private const val DEFAULT_ACCELERATION_RAMP_MS = 220L
+
 private enum class FastScrollMode { None, Vertical }
+
+/**
+ * Distance travelled (in seconds at full speed) after [t] seconds when the
+ * velocity eases from 0 to full over [ramp] seconds with an ease-out-quad
+ * curve, v(t) = 1 - (1 - t/ramp)^2, and stays at full speed afterwards.
+ */
+private fun rampedDistance(t: Float, ramp: Float): Float {
+    if (ramp <= 0f) return t
+    if (t >= ramp) return t - ramp / 3f
+    val x = t / ramp
+    // integral of 1 - (1 - x)^2 = x^2 - x^3/3, scaled back by ramp
+    return ramp * (x * x - x * x * x / 3f)
+}
 
 /**
  * Adds the Modern-home fast-scroll behaviour to any scrollable container.
@@ -90,6 +109,7 @@ private enum class FastScrollMode { None, Vertical }
  * @param maxFrameDtSec             per-frame delta clamp (jitter guard)
  * @param throttleHorizontalRepeats when false, left/right repeats are left to
  *                                  the focused row. Home keeps the default gate.
+ * @param accelerationRampMs        time the drag takes to ease up to full speed
  */
 fun Modifier.dpadVerticalFastScroll(
     scrollableState: ScrollableState,
@@ -101,6 +121,7 @@ fun Modifier.dpadVerticalFastScroll(
     endTimeoutMs: Long = DEFAULT_END_TIMEOUT_MS,
     maxFrameDtSec: Float = DEFAULT_MAX_FRAME_DT_SEC,
     throttleHorizontalRepeats: Boolean = true,
+    accelerationRampMs: Long = DEFAULT_ACCELERATION_RAMP_MS,
 ): Modifier = composed {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -203,12 +224,14 @@ fun Modifier.dpadVerticalFastScroll(
             setActive(true)
 
             val velocityPxPerSec = with(density) { verticalVelocityDpPerSec.dp.toPx() }
+            val rampSec = accelerationRampMs / 1000f
 
             jobRef.set(
                 scope.launch {
                     try {
                         scrollableState.scroll {
                             var lastFrame = withFrameNanos { it }
+                            var elapsedSec = 0f
                             while (true) {
                                 val now = withFrameNanos { it }
                                 val dtSec = ((now - lastFrame) / 1_000_000_000f)
@@ -217,7 +240,15 @@ fun Modifier.dpadVerticalFastScroll(
 
                                 if (sign > 0 && shouldHaltForward()) break
 
-                                val delta = sign * velocityPxPerSec * dtSec
+                                // Ease into full speed instead of jumping to it: the list
+                                // accelerates like a physical object, so the hand-off from
+                                // the single-step focus scroll into the takeover is seamless.
+                                // Position is the integral of the eased velocity, so the
+                                // per-frame step grows smoothly regardless of frame timing.
+                                val previousDistance = rampedDistance(elapsedSec, rampSec)
+                                elapsedSec += dtSec
+                                val distance = rampedDistance(elapsedSec, rampSec)
+                                val delta = sign * velocityPxPerSec * (distance - previousDistance)
                                 val consumed = scrollBy(delta)
                                 if (consumed == 0f && delta != 0f) break
                             }
