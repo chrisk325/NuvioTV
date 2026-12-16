@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.util.rememberSmoothScroller
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
@@ -32,7 +33,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,7 +89,6 @@ import com.nuvio.tv.ui.util.BlurTransformation
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.toAbsoluteAlignment
-import kotlinx.coroutines.launch
 import java.util.Locale
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 
@@ -137,7 +136,7 @@ internal fun EpisodeOptionsOverlay(
     val primaryFocusRequester = remember { FocusRequester() }
     val detailsFocusRequester = remember { FocusRequester() }
     val detailsScrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
+    val detailsScroller = rememberSmoothScroller(detailsScrollState)
     val ratingState = ratingMedia?.let { rememberRatingState(it).value } ?: TrackingRatingState()
     var showRating by remember(episode.id) { mutableStateOf(false) }
     var ratingVisited by remember(episode.id) { mutableStateOf(false) }
@@ -431,20 +430,11 @@ internal fun EpisodeOptionsOverlay(
                                                 true
                                             }
                                             event.key == Key.DirectionDown && detailsScrollState.value < detailsScrollState.maxValue -> {
-                                                coroutineScope.launch {
-                                                    detailsScrollState.animateScrollTo(
-                                                        (detailsScrollState.value + 260)
-                                                            .coerceAtMost(detailsScrollState.maxValue)
-                                                    )
-                                                }
+                                                detailsScroller.scrollBy(260f)
                                                 true
                                             }
                                             event.key == Key.DirectionUp && detailsScrollState.value > 0 -> {
-                                                coroutineScope.launch {
-                                                    detailsScrollState.animateScrollTo(
-                                                        (detailsScrollState.value - 260).coerceAtLeast(0)
-                                                    )
-                                                }
+                                                detailsScroller.scrollBy(-260f)
                                                 true
                                             }
                                             else -> false

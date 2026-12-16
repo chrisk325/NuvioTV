@@ -636,10 +636,13 @@ open class MainActivity : ComponentActivity() {
                 v2Appearance = v2Appearance
             ) {
                 val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+                val settledPlatformBringIntoViewSpec = remember(defaultBringIntoViewSpec) {
+                    NuvioScrollDefaults.settled(defaultBringIntoViewSpec)
+                }
                 val bringIntoViewSpec = if (mainUiPrefs.smoothBringIntoViewEnabled) {
                     NuvioScrollDefaults.smoothScrollSpec
                 } else {
-                    defaultBringIntoViewSpec
+                    settledPlatformBringIntoViewSpec
                 }
                 val systemDensity = LocalDensity.current
                 val clampedFontScaleDensity = remember(systemDensity) {

@@ -1,11 +1,11 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.util.rememberSmoothScroller
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +24,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +50,6 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.util.contentLayoutDirection
 import com.nuvio.tv.ui.util.contentTextDirection
-import kotlinx.coroutines.launch
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 
 @Composable
@@ -94,7 +92,7 @@ fun P2pConsentDialog(
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
                     val scrollState = rememberScrollState()
-                    val coroutineScope = rememberCoroutineScope()
+                    val smoothScroller = rememberSmoothScroller(scrollState)
 
                     Box(
                         modifier = Modifier
@@ -106,13 +104,13 @@ fun P2pConsentDialog(
                                     when (event.key) {
                                         Key.DirectionDown -> {
                                             if (scrollState.value < scrollState.maxValue) {
-                                                coroutineScope.launch { scrollState.animateScrollBy(100f) }
+                                                smoothScroller.scrollBy(100f)
                                                 true
                                             } else false
                                         }
                                         Key.DirectionUp -> {
                                             if (scrollState.value > 0) {
-                                                coroutineScope.launch { scrollState.animateScrollBy(-100f) }
+                                                smoothScroller.scrollBy(-100f)
                                                 true
                                             } else false
                                         }

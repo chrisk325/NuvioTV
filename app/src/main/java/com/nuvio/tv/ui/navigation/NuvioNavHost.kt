@@ -23,6 +23,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -110,6 +111,45 @@ private fun NavGraphBuilder.rootComposable(
     }
 }
 
+// Fade-through between screens. The old 350 ms cross-fade kept both full screens composited
+// as translucent layers for its whole length, and the incoming screen's first (heaviest)
+// frames landed inside that blend, so they showed up as stutter. Here the outgoing screen
+// leaves quickly, the incoming one is composed and laid out behind it, and only then fades
+// and settles in on a decelerating curve, with a barely visible scale for depth.
+private const val SCREEN_EXIT_MS = 110
+private const val SCREEN_ENTER_MS = 240
+private const val SCREEN_ENTER_DELAY_MS = 70
+private const val SCREEN_ENTER_SCALE = 0.985f
+
+// The player draws video on its own surface, which a layer scale would not move with the
+// controls on top, so screens hosting it only fade.
+private fun screenEnterTransition(targetRoute: String): EnterTransition {
+    val fade = fadeIn(
+        animationSpec = tween(
+            durationMillis = SCREEN_ENTER_MS,
+            delayMillis = SCREEN_ENTER_DELAY_MS,
+            easing = NuvioMotion.tokens.easings.emphasized
+        )
+    )
+    if (targetRoute.startsWith("player/")) return fade
+    return fade + scaleIn(
+        initialScale = SCREEN_ENTER_SCALE,
+        animationSpec = tween(
+            durationMillis = SCREEN_ENTER_MS,
+            delayMillis = SCREEN_ENTER_DELAY_MS,
+            easing = NuvioMotion.tokens.easings.emphasized
+        )
+    )
+}
+
+private fun screenExitTransition(): ExitTransition =
+    fadeOut(
+        animationSpec = tween(
+            durationMillis = SCREEN_EXIT_MS,
+            easing = NuvioMotion.tokens.easings.accelerate
+        )
+    )
+
 @Composable
 private fun PlaybackNavHost(
     navController: NavHostController,
@@ -159,7 +199,7 @@ private fun PlaybackNavHost(
             if (isStreamToPlayer(from, to) && isAutoPlayNav) {
                 EnterTransition.None
             } else {
-                fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
+                screenEnterTransition(to)
             }
         },
         exitTransition = {
@@ -171,7 +211,7 @@ private fun PlaybackNavHost(
             if (isStreamToPlayer(from, to) && isAutoPlayNav) {
                 ExitTransition.None
             } else {
-                fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium))
+                screenExitTransition()
             }
         },
         popEnterTransition = {
@@ -183,7 +223,7 @@ private fun PlaybackNavHost(
             if (isPlayerToStream(from, to) && isAutoPlayNav) {
                 EnterTransition.None
             } else {
-                fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
+                screenEnterTransition(to)
             }
         },
         popExitTransition = {
@@ -195,7 +235,7 @@ private fun PlaybackNavHost(
             if (isPlayerToStream(from, to) && isAutoPlayNav) {
                 ExitTransition.None
             } else {
-                fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium))
+                screenExitTransition()
             }
         }
     ) {

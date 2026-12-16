@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.util.rememberSmoothScroller
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.animation.AnimatedContent
@@ -40,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
@@ -92,7 +92,6 @@ import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import kotlin.math.max
 import java.time.Instant
 import java.time.LocalDateTime
@@ -897,7 +896,7 @@ private fun CommentOverlayContent(
     isLoadingNext: Boolean
 ) {
     val commentScrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
+    val commentScroller = rememberSmoothScroller(commentScrollState)
     var isSpoilerRevealed by rememberSaveable(review.id) { mutableStateOf(!review.hasSpoilerContent) }
     val commentText = if (review.hasSpoilerContent && !isSpoilerRevealed) {
         stringResource(R.string.detail_comments_spoiler_hidden)
@@ -978,19 +977,11 @@ private fun CommentOverlayContent(
                         when {
                             event.type != KeyEventType.KeyDown -> false
                             event.key == Key.DirectionDown && commentScrollState.value < commentScrollState.maxValue -> {
-                                coroutineScope.launch {
-                                    commentScrollState.animateScrollTo(
-                                        (commentScrollState.value + 260).coerceAtMost(commentScrollState.maxValue)
-                                    )
-                                }
+                                commentScroller.scrollBy(260f)
                                 true
                             }
                             event.key == Key.DirectionUp && commentScrollState.value > 0 -> {
-                                coroutineScope.launch {
-                                    commentScrollState.animateScrollTo(
-                                        (commentScrollState.value - 260).coerceAtLeast(0)
-                                    )
-                                }
+                                commentScroller.scrollBy(-260f)
                                 true
                             }
                             !isSpoilerRevealed && (
