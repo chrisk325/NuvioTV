@@ -66,7 +66,7 @@ import kotlinx.serialization.json.longOrNull
 
 // Dialogs the page opens, one at a time.
 
-private class CfgChoice(
+internal class CfgChoice(
     val title: String,
     val subtitle: String?,
     val options: List<SettingsPickerOption<Int>>,
@@ -74,7 +74,7 @@ private class CfgChoice(
     val onSelect: (Int) -> Unit
 )
 
-private class CfgMulti(
+internal class CfgMulti(
     val title: String,
     val subtitle: String?,
     val labels: List<String>,
@@ -84,14 +84,16 @@ private class CfgMulti(
     val onDone: (List<Int>) -> Unit
 )
 
-private class CfgUi {
+internal class CfgUi {
     var choice by mutableStateOf<CfgChoice?>(null)
     var multi by mutableStateOf<CfgMulti?>(null)
     var text by mutableStateOf<AioTextInput?>(null)
+    var catalogsBusy by mutableStateOf(false)
+    var catalogsError by mutableStateOf<String?>(null)
     private val expanded = mutableStateMapOf<String, Boolean>()
 
     fun isOpen(key: String): Boolean = expanded[key] == true
-    fun toggle(key: String) {
+    fun cfgToggle(key: String) {
         expanded[key] = !isOpen(key)
     }
     fun open(key: String) {
@@ -99,7 +101,7 @@ private class CfgUi {
     }
 }
 
-private fun edit(transform: (JsonObject) -> JsonObject) = LocalAioStreamsConfigRepository.edit(transform)
+internal fun cfgEdit(transform: (JsonObject) -> JsonObject) = LocalAioStreamsConfigRepository.edit(transform)
 
 /**
  * Settings → Integrations → AIOStreams (On device) → Configure on TV: the on-device server's
@@ -189,9 +191,15 @@ fun LocalAioStreamsConfigContent(
                             generalItems(ready, ui)
                             serviceItems(ready, ui)
                             addonItems(ready, ui)
+                            fetchingItems(ready, ui)
+                            catalogItems(ready, ui)
                             filterItems(ready, ui)
+                            expressionItems(ready, ui)
+                            regexItems(ready, ui)
                             sortingItems(ready, ui)
+                            limitItems(ready, ui)
                             formatterItems(ready, ui)
+                            proxyItems(ready, ui)
                         }
                     }
                     SettingsVerticalScrollIndicators(state = listState)
@@ -326,34 +334,34 @@ private fun LazyListScope.changesItems(
 
 private fun LazyListScope.generalItems(ready: LocalAioStreamsConfigState.Ready, ui: CfgUi) {
     val config = ready.draft
-    header("cfg_h_general", R.string.aiostreams_config_section_general)
+    cfgHeader("cfg_h_general", R.string.aiostreams_config_section_general)
     item(key = "cfg_addon_name") {
-        ConfigTextRow(
+        CfgTextRow(
             ui = ui,
             title = stringResource(R.string.aiostreams_config_addon_name),
             subtitle = stringResource(R.string.aiostreams_config_addon_name_description),
             value = config.string("addonName").orEmpty(),
-            onCommit = { value -> edit { it.withKey("addonName", value.ifBlank { null }?.let { v -> JsonPrimitive(v) }) } }
+            onCommit = { value -> cfgEdit { it.withKey("addonName", value.ifBlank { null }?.let { v -> JsonPrimitive(v) }) } }
         )
     }
-    toggle("cfg_hide_errors", R.string.aiostreams_config_hide_errors, R.string.aiostreams_config_hide_errors_description,
-        config.bool("hideErrors") == true) { v -> edit { it.withKey("hideErrors", JsonPrimitive(v)) } }
-    toggle("cfg_statistics", R.string.aiostreams_config_statistics, R.string.aiostreams_config_statistics_description,
-        config.pathBool("statistics", "enabled")) { v -> edit { it.withPath(listOf("statistics", "enabled"), JsonPrimitive(v)) } }
-    toggle("cfg_precache", R.string.aiostreams_config_precache, R.string.aiostreams_config_precache_description,
-        config.bool("precacheNextEpisode") == true) { v -> edit { it.withKey("precacheNextEpisode", JsonPrimitive(v)) } }
+    cfgToggle("cfg_hide_errors", R.string.aiostreams_config_hide_errors, R.string.aiostreams_config_hide_errors_description,
+        config.bool("hideErrors") == true) { v -> cfgEdit { it.withKey("hideErrors", JsonPrimitive(v)) } }
+    cfgToggle("cfg_statistics", R.string.aiostreams_config_statistics, R.string.aiostreams_config_statistics_description,
+        config.cfgPathBool("statistics", "enabled")) { v -> cfgEdit { it.withPath(listOf("statistics", "enabled"), JsonPrimitive(v)) } }
+    cfgToggle("cfg_precache", R.string.aiostreams_config_precache, R.string.aiostreams_config_precache_description,
+        config.bool("precacheNextEpisode") == true) { v -> cfgEdit { it.withKey("precacheNextEpisode", JsonPrimitive(v)) } }
     listOf(
         Triple("tmdbAccessToken", R.string.aiostreams_config_tmdb_token, R.string.aiostreams_config_tmdb_token_description),
         Triple("tvdbApiKey", R.string.aiostreams_config_tvdb_key, R.string.aiostreams_config_tvdb_key_description),
     ).forEach { (field, title, description) ->
         item(key = "cfg_$field") {
-            ConfigTextRow(
+            CfgTextRow(
                 ui = ui,
                 title = stringResource(title),
                 subtitle = stringResource(description),
                 value = config.string(field).orEmpty(),
                 secret = true,
-                onCommit = { value -> edit { it.withKey(field, value.ifBlank { null }?.let { v -> JsonPrimitive(v) }) } }
+                onCommit = { value -> cfgEdit { it.withKey(field, value.ifBlank { null }?.let { v -> JsonPrimitive(v) }) } }
             )
         }
     }
@@ -366,7 +374,7 @@ private fun LazyListScope.serviceItems(ready: LocalAioStreamsConfigState.Ready, 
     val services = ready.catalog.services
     if (services.isEmpty()) return
     val configured = (ready.draft["services"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-    header("cfg_h_services", R.string.aiostreams_config_section_services)
+    cfgHeader("cfg_h_services", R.string.aiostreams_config_section_services)
     services.forEach { service ->
         val entry = configured.firstOrNull { it.string("id") == service.id }
         val expandKey = "service:${service.id}"
@@ -384,16 +392,16 @@ private fun LazyListScope.serviceItems(ready: LocalAioStreamsConfigState.Ready, 
             )
         }
         if (!ui.isOpen(expandKey)) return@forEach
-        toggle("cfg_${expandKey}_enabled", R.string.aiostreams_config_service_enabled,
+        cfgToggle("cfg_${expandKey}_enabled", R.string.aiostreams_config_service_enabled,
             R.string.aiostreams_config_service_enabled_description, enabled) { value ->
-            edit { config -> updateService(config, service.id) { it.withKey("enabled", JsonPrimitive(value)) } }
+            cfgEdit { config -> updateService(config, service.id) { it.withKey("enabled", JsonPrimitive(value)) } }
         }
         service.signUpText?.takeIf { it.isNotBlank() }?.let { text ->
-            item(key = "cfg_${expandKey}_signup") { Note(null, plainDescription(text)) }
+            item(key = "cfg_${expandKey}_signup") { CfgNote(null, plainDescription(text)) }
         }
         val credentials = entry?.get("credentials") as? JsonObject ?: JsonObject(emptyMap())
         optionItems(ui, expandKey, service.credentials, credentials, showAdvanced = true) { id, value ->
-            edit { config ->
+            cfgEdit { config ->
                 updateService(config, service.id) { current ->
                     val creds = current["credentials"] as? JsonObject ?: JsonObject(emptyMap())
                     current.withKey("credentials", creds.withKey(id, value))
@@ -425,9 +433,9 @@ private fun LazyListScope.addonItems(ready: LocalAioStreamsConfigState.Ready, ui
     val presets = (ready.draft["presets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
     val available = ready.catalog.presets.filter { !it.removed && it.disabledReason == null }
         .sortedWith(compareBy({ it.category.orEmpty() }, { it.name.lowercase() }))
-    header("cfg_h_addons", R.string.aiostreams_config_section_addons)
+    cfgHeader("cfg_h_addons", R.string.aiostreams_config_section_addons)
     if (presets.isEmpty()) {
-        item(key = "cfg_addons_empty") { Note(null, stringResource(R.string.aiostreams_config_addons_empty)) }
+        item(key = "cfg_addons_empty") { CfgNote(null, stringResource(R.string.aiostreams_config_addons_empty)) }
     }
     presets.forEachIndexed { index, preset ->
         val instanceId = preset.string("instanceId").orEmpty()
@@ -453,16 +461,16 @@ private fun LazyListScope.addonItems(ready: LocalAioStreamsConfigState.Ready, ui
             )
         }
         if (!ui.isOpen(expandKey)) return@forEachIndexed
-        toggle("cfg_${expandKey}_enabled", R.string.aiostreams_config_addon_enabled,
+        cfgToggle("cfg_${expandKey}_enabled", R.string.aiostreams_config_addon_enabled,
             R.string.aiostreams_config_addon_enabled_description, enabled) { value ->
-            edit { updatePreset(it, instanceId) { p -> p.withKey("enabled", JsonPrimitive(value)) } }
+            cfgEdit { updatePreset(it, instanceId) { p -> p.withKey("enabled", JsonPrimitive(value)) } }
         }
         if (index > 0) {
             item(key = "cfg_${expandKey}_up") {
                 SettingsActionRow(
                     title = stringResource(R.string.aiostreams_config_move_up),
                     subtitle = null,
-                    onClick = { edit { movePreset(it, index, -1) } }
+                    onClick = { cfgEdit { movePreset(it, index, -1) } }
                 )
             }
         }
@@ -471,7 +479,7 @@ private fun LazyListScope.addonItems(ready: LocalAioStreamsConfigState.Ready, ui
                 SettingsActionRow(
                     title = stringResource(R.string.aiostreams_config_move_down),
                     subtitle = null,
-                    onClick = { edit { movePreset(it, index, 1) } }
+                    onClick = { cfgEdit { movePreset(it, index, 1) } }
                 )
             }
         }
@@ -479,17 +487,17 @@ private fun LazyListScope.addonItems(ready: LocalAioStreamsConfigState.Ready, ui
             SettingsActionRow(
                 title = stringResource(R.string.aiostreams_config_remove),
                 subtitle = null,
-                onClick = { edit { removePreset(it, instanceId) } }
+                onClick = { cfgEdit { removePreset(it, instanceId) } }
             )
         }
         if (info == null) return@forEachIndexed
         val showAdvanced = ui.isOpen(advancedKey)
         if (info.options.any { it.advanced }) {
-            toggle("cfg_$advancedKey", R.string.aiostreams_config_show_advanced,
+            cfgToggle("cfg_$advancedKey", R.string.aiostreams_config_show_advanced,
                 R.string.aiostreams_config_show_advanced_description, showAdvanced) { ui.toggle(advancedKey) }
         }
         optionItems(ui, expandKey, info.options, options, showAdvanced) { id, value ->
-            edit { config ->
+            cfgEdit { config ->
                 updatePreset(config, instanceId) { p ->
                     val current = p["options"] as? JsonObject ?: JsonObject(emptyMap())
                     p.withKey("options", current.withKey(id, value))
@@ -523,7 +531,7 @@ private fun LazyListScope.addonItems(ready: LocalAioStreamsConfigState.Ready, ui
 
 private fun addPreset(info: AioStreamsPresetInfo, ui: CfgUi) {
     var added: String? = null
-    edit { config ->
+    cfgEdit { config ->
         val instanceId = newPresetInstanceId(config)
         added = instanceId
         val entry = JsonObject(
@@ -539,11 +547,11 @@ private fun addPreset(info: AioStreamsPresetInfo, ui: CfgUi) {
     added?.let { ui.open("preset:$it") }
 }
 
-private fun presetList(config: JsonObject): MutableList<JsonElement> =
+internal fun cfgPresetList(config: JsonObject): MutableList<JsonElement> =
     (config["presets"] as? JsonArray).orEmpty().toMutableList()
 
 private fun updatePreset(config: JsonObject, instanceId: String, transform: (JsonObject) -> JsonObject): JsonObject {
-    val presets = presetList(config)
+    val presets = cfgPresetList(config)
     val index = presets.indexOfFirst { (it as? JsonObject)?.string("instanceId") == instanceId }
     if (index < 0) return config
     presets[index] = transform(presets[index] as JsonObject)
@@ -551,7 +559,7 @@ private fun updatePreset(config: JsonObject, instanceId: String, transform: (Jso
 }
 
 private fun movePreset(config: JsonObject, index: Int, by: Int): JsonObject {
-    val presets = presetList(config)
+    val presets = cfgPresetList(config)
     val target = index + by
     if (index !in presets.indices || target !in presets.indices) return config
     presets.add(target, presets.removeAt(index))
@@ -561,7 +569,7 @@ private fun movePreset(config: JsonObject, index: Int, by: Int): JsonObject {
 private fun removePreset(config: JsonObject, instanceId: String): JsonObject =
     config.withKey(
         "presets",
-        JsonArray(presetList(config).filterNot { (it as? JsonObject)?.string("instanceId") == instanceId })
+        JsonArray(cfgPresetList(config).filterNot { (it as? JsonObject)?.string("instanceId") == instanceId })
     )
 
 private fun categoryLabel(value: String): String =
@@ -572,7 +580,7 @@ private fun categoryLabel(value: String): String =
 // ---------------------------------------------------------------------------------------------
 // Options, drawn from the server's descriptions
 
-private fun LazyListScope.optionItems(
+internal fun LazyListScope.optionItems(
     ui: CfgUi,
     keyPrefix: String,
     options: List<AioStreamsOption>,
@@ -587,10 +595,14 @@ private fun LazyListScope.optionItems(
             when (option.type) {
                 // Socials are links only.
                 "socials" -> Unit
-                "subsection" -> {
+                "custom-nntp-servers" -> nntpServerItems(ui, key, option, values[option.id] ?: option.default) {
+                    onChange(option.id, it)
+                }
+                // An endpoint is a group of text fields, as a subsection is.
+                "subsection", "nab-endpoint", "endpoint" -> {
                     val inner = (values[option.id] ?: option.default) as? JsonObject ?: JsonObject(emptyMap())
                     item(key = key) {
-                        Note(option.name.ifBlank { option.id }, plainDescription(option.description).ifBlank { null })
+                        CfgNote(option.name.ifBlank { option.id }, plainDescription(option.description).ifBlank { null })
                     }
                     optionItems(ui, "$keyPrefix:${option.id}", option.subOptions, inner, showAdvanced) { id, value ->
                         onChange(option.id, inner.withKey(id, value))
@@ -609,7 +621,7 @@ private fun OptionRow(ui: CfgUi, option: AioStreamsOption, value: JsonElement?, 
     val title = option.name.ifBlank { option.id }
     val subtitle = plainDescription(option.description).ifBlank { null }
     when (option.type) {
-        "alert" -> if (subtitle != null) Note(null, subtitle)
+        "alert" -> if (subtitle != null) CfgNote(null, subtitle)
         "boolean" -> {
             val checked = (current as? JsonPrimitive)?.booleanOrNull == true
             SettingsToggleRow(
@@ -666,7 +678,7 @@ private fun OptionRow(ui: CfgUi, option: AioStreamsOption, value: JsonElement?, 
                 }
             )
         }
-        "number" -> ConfigTextRow(
+        "number" -> CfgTextRow(
             ui = ui,
             title = title,
             subtitle = subtitle,
@@ -676,7 +688,7 @@ private fun OptionRow(ui: CfgUi, option: AioStreamsOption, value: JsonElement?, 
                 onChange(trimmed.toLongOrNull()?.let { JsonPrimitive(it) } ?: trimmed.toDoubleOrNull()?.let { JsonPrimitive(it) })
             }
         )
-        "string", "password", "url", "oauth" -> ConfigTextRow(
+        "string", "password", "url", "oauth" -> CfgTextRow(
             ui = ui,
             title = title,
             subtitle = subtitle,
@@ -684,8 +696,8 @@ private fun OptionRow(ui: CfgUi, option: AioStreamsOption, value: JsonElement?, 
             secret = option.type == "password",
             onCommit = { text -> onChange(text.ifBlank { null }?.let { JsonPrimitive(it) }) }
         )
-        // Server lists and indexer endpoints need the configure page's own editors.
-        else -> Note(null, stringResource(R.string.aiostreams_config_web_only, title))
+        // Kinds this app has no editor for, should the server add new ones.
+        else -> CfgNote(null, stringResource(R.string.aiostreams_config_web_only, title))
     }
 }
 
@@ -736,8 +748,8 @@ private const val BYTES_PER_GB = 1_000_000_000.0
 
 private fun LazyListScope.filterItems(ready: LocalAioStreamsConfigState.Ready, ui: CfgUi) {
     val config = ready.draft
-    header("cfg_h_filters", R.string.aiostreams_config_section_filters)
-    item(key = "cfg_filters_note") { Note(null, stringResource(R.string.aiostreams_config_filters_note)) }
+    cfgHeader("cfg_h_filters", R.string.aiostreams_config_section_filters)
+    item(key = "cfg_filters_note") { CfgNote(null, stringResource(R.string.aiostreams_config_filters_note)) }
 
     FILTER_KINDS.forEach { kind ->
         val expandKey = "filter:${kind.suffix}"
@@ -764,7 +776,7 @@ private fun LazyListScope.filterItems(ready: LocalAioStreamsConfigState.Ready, u
                             labels = labels,
                             selected = selected.map { labels.indexOf(it) }.filter { it >= 0 },
                             ordered = ordered
-                        ) { picked -> edit { it.withKey(field, stringArray(picked.map { index -> labels[index] })) } }
+                        ) { picked -> cfgEdit { it.withKey(field, stringArray(picked.map { index -> labels[index] })) } }
                     }
                 )
             }
@@ -783,14 +795,14 @@ private fun LazyListScope.filterItems(ready: LocalAioStreamsConfigState.Ready, u
         FilterMode.entries.forEach { mode ->
             val field = mode.prefix + suffix
             item(key = "cfg_$field") {
-                ConfigTextRow(
+                CfgTextRow(
                     ui = ui,
                     title = stringResource(mode.label),
                     subtitle = stringResource(R.string.aiostreams_config_keywords_description),
                     value = config.stringList(field).joinToString(", "),
                     onCommit = { text ->
                         val values = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                        edit { it.withKey(field, stringArray(values)) }
+                        cfgEdit { it.withKey(field, stringArray(values)) }
                     }
                 )
             }
@@ -808,7 +820,7 @@ private fun LazyListScope.filterItems(ready: LocalAioStreamsConfigState.Ready, u
         val min = range?.getOrNull(0)?.takeIf { it > 0 }
         val max = range?.getOrNull(1)?.takeIf { it > 0 }
         item(key = "cfg_size_${kind}_$end") {
-            ConfigTextRow(
+            CfgTextRow(
                 ui = ui,
                 title = stringResource(label),
                 subtitle = stringResource(R.string.aiostreams_config_size_description),
@@ -817,7 +829,7 @@ private fun LazyListScope.filterItems(ready: LocalAioStreamsConfigState.Ready, u
                     val bytes = text.trim().replace(',', '.').toDoubleOrNull()?.let { it * BYTES_PER_GB }
                     val newMin = if (end == 0) bytes else min
                     val newMax = if (end == 1) bytes else max
-                    edit { current ->
+                    cfgEdit { current ->
                         val value = if (newMin == null && newMax == null) {
                             null
                         } else {
@@ -831,20 +843,20 @@ private fun LazyListScope.filterItems(ready: LocalAioStreamsConfigState.Ready, u
         }
     }
 
-    toggle("cfg_exclude_uncached", R.string.aiostreams_config_exclude_uncached, R.string.aiostreams_config_exclude_uncached_description,
-        config.bool("excludeUncached") == true) { v -> edit { it.withKey("excludeUncached", JsonPrimitive(v)) } }
-    toggle("cfg_exclude_cached", R.string.aiostreams_config_exclude_cached, R.string.aiostreams_config_exclude_cached_description,
-        config.bool("excludeCached") == true) { v -> edit { it.withKey("excludeCached", JsonPrimitive(v)) } }
-    toggle("cfg_exclude_packs", R.string.aiostreams_config_exclude_season_packs, R.string.aiostreams_config_exclude_season_packs_description,
-        config.bool("excludeSeasonPacks") == true) { v -> edit { it.withKey("excludeSeasonPacks", JsonPrimitive(v)) } }
+    cfgToggle("cfg_exclude_uncached", R.string.aiostreams_config_exclude_uncached, R.string.aiostreams_config_exclude_uncached_description,
+        config.bool("excludeUncached") == true) { v -> cfgEdit { it.withKey("excludeUncached", JsonPrimitive(v)) } }
+    cfgToggle("cfg_exclude_cached", R.string.aiostreams_config_exclude_cached, R.string.aiostreams_config_exclude_cached_description,
+        config.bool("excludeCached") == true) { v -> cfgEdit { it.withKey("excludeCached", JsonPrimitive(v)) } }
+    cfgToggle("cfg_exclude_packs", R.string.aiostreams_config_exclude_season_packs, R.string.aiostreams_config_exclude_season_packs_description,
+        config.bool("excludeSeasonPacks") == true) { v -> cfgEdit { it.withKey("excludeSeasonPacks", JsonPrimitive(v)) } }
     listOf(
         Triple("titleMatching", R.string.aiostreams_config_title_matching, R.string.aiostreams_config_title_matching_description),
         Triple("yearMatching", R.string.aiostreams_config_year_matching, R.string.aiostreams_config_year_matching_description),
         Triple("seasonEpisodeMatching", R.string.aiostreams_config_episode_matching, R.string.aiostreams_config_episode_matching_description),
         Triple("deduplicator", R.string.aiostreams_config_deduplicate, R.string.aiostreams_config_deduplicate_description),
     ).forEach { (field, title, description) ->
-        toggle("cfg_$field", title, description, config.pathBool(field, "enabled")) { v ->
-            edit { it.withPath(listOf(field, "enabled"), JsonPrimitive(v)) }
+        cfgToggle("cfg_$field", title, description, config.cfgPathBool(field, "enabled")) { v ->
+            cfgEdit { it.withPath(listOf(field, "enabled"), JsonPrimitive(v)) }
         }
     }
 }
@@ -894,11 +906,11 @@ private fun LazyListScope.sortingItems(ready: LocalAioStreamsConfigState.Ready, 
     val path = listOf("sortCriteria", "global")
     val criteria = (ready.draft.atPath(path) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
     val used = criteria.mapNotNull { it.string("key") }.toSet()
-    fun write(next: List<JsonElement>) = edit { it.withPath(path, JsonArray(next)) }
+    fun write(next: List<JsonElement>) = cfgEdit { it.withPath(path, JsonArray(next)) }
 
-    header("cfg_h_sorting", R.string.aiostreams_config_section_sorting)
+    cfgHeader("cfg_h_sorting", R.string.aiostreams_config_section_sorting)
     item(key = "cfg_sorting_note") {
-        Note(null, stringResource(
+        CfgNote(null, stringResource(
             if (criteria.isEmpty()) R.string.aiostreams_config_sorting_empty else R.string.aiostreams_config_sorting_note
         ))
     }
@@ -971,11 +983,12 @@ private val FORMATTERS = listOf(
     "minimalisticgdrive" to "Minimalistic Google Drive",
     "torrentio" to "Torrentio",
     "torbox" to "TorBox",
+    "custom" to "Custom",
 )
 
 private fun LazyListScope.formatterItems(ready: LocalAioStreamsConfigState.Ready, ui: CfgUi) {
     val current = ready.draft.atPath(listOf("formatter", "id")).text()
-    header("cfg_h_formatter", R.string.aiostreams_config_section_formatter)
+    cfgHeader("cfg_h_formatter", R.string.aiostreams_config_section_formatter)
     item(key = "cfg_formatter") {
         val title = stringResource(R.string.aiostreams_config_formatter)
         val subtitle = stringResource(R.string.aiostreams_config_formatter_description)
@@ -983,7 +996,7 @@ private fun LazyListScope.formatterItems(ready: LocalAioStreamsConfigState.Ready
         SettingsActionRow(
             title = title,
             subtitle = subtitle,
-            value = FORMATTERS.getOrNull(selected)?.second ?: if (current == "custom") "Custom" else current,
+            value = FORMATTERS.getOrNull(selected)?.second ?: current,
             onClick = {
                 ui.choice = CfgChoice(
                     title = title,
@@ -992,20 +1005,38 @@ private fun LazyListScope.formatterItems(ready: LocalAioStreamsConfigState.Ready
                     selected = selected
                 ) { i ->
                     // Only the id changes, so a custom template stays for switching back.
-                    edit { it.withPath(listOf("formatter", "id"), JsonPrimitive(FORMATTERS[i].first)) }
+                    cfgEdit { it.withPath(listOf("formatter", "id"), JsonPrimitive(FORMATTERS[i].first)) }
                 }
             }
         )
+    }
+    if (current == "custom") {
+        listOf(
+            Triple("name", R.string.aiostreams_config_formatter_name, R.string.aiostreams_config_formatter_name_description),
+            Triple("description", R.string.aiostreams_config_formatter_desc, R.string.aiostreams_config_formatter_desc_description),
+        ).forEach { (field, title, description) ->
+            val path = listOf("formatter", "definitions", "custom", field)
+            item(key = "cfg_formatter_custom_$field") {
+                CfgTextRow(
+                    ui = ui,
+                    title = stringResource(title),
+                    subtitle = stringResource(description),
+                    value = ready.draft.atPath(path).text().orEmpty(),
+                    multiline = true,
+                    onCommit = { value -> cfgEdit { it.withPath(path, JsonPrimitive(value)) } }
+                )
+            }
+        }
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Building blocks
 
-private fun JsonObject.pathBool(vararg path: String): Boolean =
+internal fun JsonObject.cfgPathBool(vararg path: String): Boolean =
     (atPath(path.toList()) as? JsonPrimitive)?.booleanOrNull == true
 
-private fun LazyListScope.header(key: String, titleRes: Int) {
+internal fun LazyListScope.cfgHeader(key: String, titleRes: Int) {
     item(key = key) {
         Text(
             text = stringResource(titleRes).uppercase(),
@@ -1016,7 +1047,7 @@ private fun LazyListScope.header(key: String, titleRes: Int) {
     }
 }
 
-private fun LazyListScope.toggle(
+internal fun LazyListScope.cfgToggle(
     key: String,
     titleRes: Int,
     descriptionRes: Int,
@@ -1035,7 +1066,7 @@ private fun LazyListScope.toggle(
 }
 
 @Composable
-private fun Note(title: String?, text: String?) {
+internal fun CfgNote(title: String?, text: String?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1053,15 +1084,16 @@ private fun Note(title: String?, text: String?) {
 
 /** A text value shown in its row, typed in a dialog. */
 @Composable
-private fun ConfigTextRow(
+internal fun CfgTextRow(
     ui: CfgUi,
     title: String,
     subtitle: String?,
     value: String,
     secret: Boolean = false,
+    multiline: Boolean = false,
     onCommit: (String) -> Unit
 ) {
-    val trimmed = value.trim()
+    val trimmed = value.trim().replace('\n', ' ')
     val shown = when {
         trimmed.isBlank() -> stringResource(R.string.aiostreams_config_not_set)
         secret -> if (trimmed.length <= 4) "••••" else "••••••${trimmed.takeLast(4)}"
@@ -1072,6 +1104,6 @@ private fun ConfigTextRow(
         title = title,
         subtitle = subtitle,
         value = shown,
-        onClick = { ui.text = AioTextInput(title, subtitle, value, secret, onCommit) }
+        onClick = { ui.text = AioTextInput(title, subtitle, value, secret, onCommit).also { it.multiline = multiline } }
     )
 }

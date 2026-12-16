@@ -19,9 +19,15 @@ Configure it on the TV or like any AIOStreams instance:
   the result style. Addon and service options are drawn from the server's own
   `/api/v1/status`, so every addon it offers can be set up. Edits are a draft
   until **Save changes**, which sends the configuration back with
-  `PUT /api/v1/user` and reloads the addon. Anything not shown (stream
-  expressions, regex, groups, proxy, catalogs, the custom formatter, NNTP
-  server lists and indexer endpoints) is kept as it is. Its **Configure from
+  `PUT /api/v1/user` and reloads the addon. It also covers addon fetching
+  (all at once, groups with their conditions, or an exit condition), catalogs
+  (fetched from the addons with `POST /api/v1/catalogs`, then renamed,
+  reordered, shuffled, reversed, hidden, plus merged catalogs), stream
+  expressions and regex (excluded, required, included, preferred and ranked,
+  and synced lists), result limits, the custom formatter's templates, the
+  proxy (with a shortcut that signs the built-in proxy in as this device), and
+  NNTP server lists and indexer endpoints inside addon and service options.
+  Fields it does not know are kept as they are. Its **Configure from
   phone** row shows the same QR code as below, and the screen reads the
   configuration again when the code is closed; it asks to save or discard
   unsaved TV edits first, so the two never overwrite each other.

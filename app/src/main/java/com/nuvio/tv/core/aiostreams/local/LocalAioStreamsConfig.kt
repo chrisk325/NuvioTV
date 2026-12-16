@@ -213,6 +213,20 @@ object LocalAioStreamsConfigRepository {
         }
     }
 
+    /**
+     * The catalogs the draft's addons offer, as the configure page lists them (`POST
+     * /api/v1/catalogs`): objects with id, name, type, addonName, hideable, genreRequired and
+     * searchable. The server asks each addon for its manifest, so this can take a while.
+     */
+    suspend fun fetchCatalogs(): List<JsonObject> {
+        val current = _state.value as? LocalAioStreamsConfigState.Ready
+            ?: throw IllegalStateException("The configuration is not loaded")
+        val base = apiBase() ?: throw IllegalStateException("AIOStreams is not running")
+        val body = buildJsonObject { put("userData", current.draft) }
+        val data = call("POST", "$base/catalogs", body.toString(), LocalAioStreams.account.value)
+        return (data as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    }
+
     /** Forgets what was read, for a server that stopped or a new configuration. */
     fun reset() {
         loadJob?.cancel()

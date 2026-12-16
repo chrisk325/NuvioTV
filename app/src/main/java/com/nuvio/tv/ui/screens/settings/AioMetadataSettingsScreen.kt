@@ -104,7 +104,10 @@ internal class AioTextInput(
     val initial: String,
     val secret: Boolean,
     val onCommit: (String) -> Unit
-)
+) {
+    /** Long values such as templates and expressions: Enter adds a line. */
+    var multiline: Boolean = false
+}
 
 /** Where the settings page's dialogs are opened from. */
 private class AioDialogs {
@@ -1281,9 +1284,10 @@ internal fun AioTextDialog(
                             event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER &&
                                 event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
                         },
-                    singleLine = true,
+                    singleLine = !input.multiline,
+                    maxLines = if (input.multiline) 8 else 1,
                     visualTransformation = if (input.secret) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(imeAction = if (input.multiline) ImeAction.Default else ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = NuvioTheme.colors.TextPrimary,
