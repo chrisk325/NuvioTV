@@ -16,6 +16,7 @@ import com.nuvio.tv.domain.repository.AddonRepository
 import com.nuvio.tv.domain.repository.CatalogRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.ui.components.posteroptions.PosterOptionsController
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -405,7 +406,35 @@ class SearchViewModelSuggestionsTest {
         assertEquals(listOf(TITLE), viewModel.uiState.value.suggestions)
     }
 
+    @Test
+    fun `TMDB titles join the ranked strip without case duplicates`() = runTest {
+        val viewModel = newViewModel(
+            tmdbTitles = mapOf("wolf" to listOf("the wolf of wall street", "Wolf Creek", "Unrelated"))
+        )
+
+        viewModel.onEvent(SearchEvent.QueryChanged("wolf"))
+        advanceUntilIdle()
+
+        // "Wolf Creek" is a prefix match, so it outranks the addon's substring match.
+        assertEquals(listOf("Wolf Creek", TITLE), viewModel.uiState.value.suggestions)
+    }
+
+    @Test
+    fun `TMDB titles fill the strip when no addon can search`() = runTest {
+        val viewModel = newViewModel(
+            catalogTitles = emptyMap(),
+            tmdbTitles = mapOf("wolf" to listOf("Wolf Creek"))
+        )
+
+        viewModel.onEvent(SearchEvent.QueryChanged("wolf"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Wolf Creek"), viewModel.uiState.value.suggestions)
+    }
+
     private fun newViewModel(
+        /** Query to TMDB titles; null leaves TMDB suggestions turned off. */
+        tmdbTitles: Map<String, List<String>>? = null,
         catalogIgnoresQuery: Boolean = false,
         staged: Boolean = false,
         /** Catalog id to the titles it answers with, both in the addon's order. */
@@ -453,6 +482,10 @@ class SearchViewModelSuggestionsTest {
             watchedSeriesStateHolder = watchedSeries,
             posterOptions = mockk<PosterOptionsController>(relaxed = true),
             serverCatalog = mockk { every { searchAddons } returns flowOf(emptyList()) },
+            tmdbSuggestionProvider = mockk {
+                every { isEnabled() } returns (tmdbTitles != null)
+                coEvery { suggestions(any()) } answers { tmdbTitles?.get(firstArg<String>()).orEmpty() }
+            },
             context = mockk<Context>(relaxed = true)
         )
     }

@@ -260,6 +260,20 @@ fun TmdbSettingsContent(
                     )
                 }
 
+                item(key = "tmdb_search_suggestions") {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.tmdb_search_suggestions_title),
+                        subtitle = stringResource(R.string.tmdb_search_suggestions_subtitle),
+                        checked = uiState.useSearchSuggestions,
+                        enabled = uiState.enabled,
+                        onToggle = {
+                            viewModel.onEvent(
+                                TmdbSettingsEvent.ToggleSearchSuggestions(!uiState.useSearchSuggestions)
+                            )
+                        }
+                    )
+                }
+
             }
             SettingsVerticalScrollIndicators(state = tmdbListState)
             }

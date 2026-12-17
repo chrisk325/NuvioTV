@@ -1675,6 +1675,8 @@
     <string name="tmdb_more_like_this_subtitle">TMDB recommendation backdrops on detail and post-play screens</string>
     <string name="tmdb_collections_title">Collections</string>
     <string name="tmdb_collections_subtitle">TMDB movie collections in release order</string>
+    <string name="tmdb_search_suggestions_title">Search suggestions</string>
+    <string name="tmdb_search_suggestions_subtitle">Suggest movie and show titles from TMDB while you type in Search</string>
 
     <string name="tmdb_language_dialog_title">TMDB Language</string>
 

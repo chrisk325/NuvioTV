@@ -282,7 +282,29 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
         @Query("query") query: String
     ): Response<TmdbTvSearchResponse>
+
+    /** Movies, shows and people matching [query], for type-ahead search suggestions. */
+    @GET("search/multi")
+    suspend fun searchMulti(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("language") language: String? = null,
+        @Query("include_adult") includeAdult: Boolean = false,
+        @Query("page") page: Int = 1
+    ): Response<TmdbMultiSearchResponse>
 }
+
+@JsonClass(generateAdapter = true)
+data class TmdbMultiSearchResponse(
+    @Json(name = "results") val results: List<TmdbMultiSearchResult>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbMultiSearchResult(
+    @Json(name = "media_type") val mediaType: String? = null,
+    @Json(name = "title") val title: String? = null,
+    @Json(name = "name") val name: String? = null
+)
 
 @JsonClass(generateAdapter = true)
 data class TmdbTvSearchResponse(

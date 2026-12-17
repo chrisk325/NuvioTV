@@ -47,6 +47,7 @@ class TmdbSettingsDataStore @Inject constructor(
     private val useTrailersKey = booleanPreferencesKey("tmdb_use_trailers")
     private val useMoreLikeThisKey = booleanPreferencesKey("tmdb_use_more_like_this")
     private val useCollectionsKey = booleanPreferencesKey("tmdb_use_collections")
+    private val useSearchSuggestionsKey = booleanPreferencesKey("tmdb_use_search_suggestions")
 
     val settings: StateFlow<TmdbSettings> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
@@ -65,7 +66,8 @@ class TmdbSettingsDataStore @Inject constructor(
                 useSeasonPosters = prefs[useSeasonPostersKey] ?: false,
                 useTrailers = prefs[useTrailersKey] ?: true,
                 useMoreLikeThis = prefs[useMoreLikeThisKey] ?: true,
-                useCollections = prefs[useCollectionsKey] ?: true
+                useCollections = prefs[useCollectionsKey] ?: true,
+                useSearchSuggestions = prefs[useSearchSuggestionsKey] ?: true
             )
         }
     }.stateIn(scope, SharingStarted.Eagerly, TmdbSettings())
@@ -128,5 +130,9 @@ class TmdbSettingsDataStore @Inject constructor(
 
     suspend fun setUseCollections(enabled: Boolean) {
         store().edit { it[useCollectionsKey] = enabled }
+    }
+
+    suspend fun setUseSearchSuggestions(enabled: Boolean) {
+        store().edit { it[useSearchSuggestionsKey] = enabled }
     }
 }
