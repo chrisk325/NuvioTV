@@ -228,6 +228,7 @@ class SearchViewModelPaginationTest {
             watchedSeriesStateHolder = watchedSeries,
             posterOptions = mockk<PosterOptionsController>(relaxed = true),
             serverCatalog = mockk { every { searchAddons } returns flowOf(emptyList()) },
+            tmdbSuggestionProvider = mockk { every { isEnabled() } returns false },
             context = mockk<Context>(relaxed = true)
         )
     }

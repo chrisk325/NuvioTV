@@ -8,7 +8,12 @@ import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.domain.model.TmdbSettings
 import com.nuvio.tv.domain.repository.MetaRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.nuvio.tv.data.remote.api.TmdbApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -21,11 +26,59 @@ class TmdbSettingsViewModel @Inject constructor(
     private val dataStore: TmdbSettingsDataStore,
     private val trailerService: TrailerService,
     private val metaRepository: MetaRepository,
-    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache
+    private val cwEnrichmentCache: ContinueWatchingEnrichmentCache,
+    private val tmdbApi: TmdbApi
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TmdbSettingsUiState())
     val uiState: StateFlow<TmdbSettingsUiState> = _uiState.asStateFlow()
+
+    private val _validatingApiKey = MutableStateFlow(false)
+    val validatingApiKey: StateFlow<Boolean> = _validatingApiKey.asStateFlow()
+
+    private val _apiKeyValidationError = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val apiKeyValidationError: SharedFlow<Unit> = _apiKeyValidationError.asSharedFlow()
+
+    /**
+     * Checks [value] against TMDB and saves it as the user's own key, which then replaces the
+     * built-in key for every TMDB request. Blank clears it, going back to the built-in key.
+     */
+    fun validateAndSaveApiKey(value: String, onSuccess: () -> Unit) {
+        val trimmed = value.trim()
+        if (trimmed.isBlank()) {
+            viewModelScope.launch {
+                dataStore.setApiKey("")
+                onApiKeyChanged()
+            }
+            onSuccess()
+            return
+        }
+        if (_validatingApiKey.value) return
+        viewModelScope.launch {
+            _validatingApiKey.value = true
+            val valid = try {
+                tmdbApi.getConfiguration(trimmed).isSuccessful
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            _validatingApiKey.value = false
+            if (valid) {
+                dataStore.setApiKey(trimmed)
+                onApiKeyChanged()
+                onSuccess()
+            } else {
+                _apiKeyValidationError.tryEmit(Unit)
+            }
+        }
+    }
+
+    /** Drops what was fetched with the previous key, so screens refetch with the new one. */
+    private fun onApiKeyChanged() {
+        trailerService.clearCache()
+        metaRepository.clearCache()
+    }
 
     init {
         viewModelScope.launch {
@@ -63,6 +116,7 @@ class TmdbSettingsViewModel @Inject constructor(
             is TmdbSettingsEvent.ToggleTrailers -> update { dataStore.setUseTrailers(event.enabled) }
             is TmdbSettingsEvent.ToggleMoreLikeThis -> update { dataStore.setUseMoreLikeThis(event.enabled) }
             is TmdbSettingsEvent.ToggleCollections -> update { dataStore.setUseCollections(event.enabled) }
+            is TmdbSettingsEvent.ToggleSearchSuggestions -> update { dataStore.setUseSearchSuggestions(event.enabled) }
         }
     }
 
@@ -86,7 +140,9 @@ data class TmdbSettingsUiState(
     val useSeasonPosters: Boolean = false,
     val useTrailers: Boolean = true,
     val useMoreLikeThis: Boolean = true,
-    val useCollections: Boolean = true
+    val useCollections: Boolean = true,
+    val useSearchSuggestions: Boolean = true,
+    val apiKey: String = ""
 ) {
     fun fromSettings(settings: TmdbSettings): TmdbSettingsUiState = copy(
         enabled = settings.enabled,
@@ -103,7 +159,9 @@ data class TmdbSettingsUiState(
         useSeasonPosters = settings.useSeasonPosters,
         useTrailers = settings.useTrailers,
         useMoreLikeThis = settings.useMoreLikeThis,
-        useCollections = settings.useCollections
+        useCollections = settings.useCollections,
+        useSearchSuggestions = settings.useSearchSuggestions,
+        apiKey = settings.apiKey
     )
 }
 
@@ -123,4 +181,5 @@ sealed class TmdbSettingsEvent {
     data class ToggleTrailers(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleMoreLikeThis(val enabled: Boolean) : TmdbSettingsEvent()
     data class ToggleCollections(val enabled: Boolean) : TmdbSettingsEvent()
+    data class ToggleSearchSuggestions(val enabled: Boolean) : TmdbSettingsEvent()
 }

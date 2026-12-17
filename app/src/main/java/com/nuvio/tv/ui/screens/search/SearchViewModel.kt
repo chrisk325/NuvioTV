@@ -60,6 +60,7 @@ class SearchViewModel @Inject constructor(
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
     private val serverCatalog: ServerCatalog,
+    private val tmdbSuggestionProvider: com.nuvio.tv.core.tmdb.TmdbSearchSuggestionProvider,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -400,15 +401,21 @@ class SearchViewModel @Inject constructor(
     /**
      * Every catalog's titles, taken one position at a time: each catalog's first title, then each
      * one's second, and so on, in catalog order. Each catalog's best matches lead, and the result
-     * does not depend on which catalog happened to answer first.
+     * does not depend on which catalog happened to answer first. TMDB, when on, is the last
+     * "catalog". Titles differing only in case are listed once, as first spelled.
      */
     private fun mergedCatalogNames(namesByCatalog: Map<Int, List<String>>, catalogCount: Int): List<String> {
         val catalogs = (0 until catalogCount).mapNotNull { namesByCatalog[it] }
-        val merged = LinkedHashSet<String>()
+        val seen = HashSet<String>()
+        val merged = mutableListOf<String>()
         for (position in 0 until (catalogs.maxOfOrNull { it.size } ?: 0)) {
-            catalogs.forEach { names -> names.getOrNull(position)?.let(merged::add) }
+            catalogs.forEach { names ->
+                names.getOrNull(position)?.let { name ->
+                    if (seen.add(name.lowercase())) merged += name
+                }
+            }
         }
-        return merged.toList()
+        return merged
     }
 
     private fun fetchSuggestions(query: String) {
@@ -438,14 +445,47 @@ class SearchViewModel @Inject constructor(
             val allTargets = buildSearchTargets(addons)
             val firstAddonId = allTargets.firstOrNull()?.first?.id
             val searchTargets = if (firstAddonId != null) allTargets.filter { it.first.id == firstAddonId } else emptyList()
-            if (searchTargets.isEmpty()) {
+            val useTmdb = tmdbSuggestionProvider.isEnabled()
+            // TMDB takes the slot after the addon catalogs.
+            val tmdbIndex = searchTargets.size
+            val sourceCount = searchTargets.size + if (useTmdb) 1 else 0
+            if (sourceCount == 0) {
                 _uiState.update { it.copy(suggestions = emptyList()) }
                 return@launch
             }
 
-            // Each catalog's titles in the order it returned them, keyed by its place in searchTargets.
+            // Each source's titles in the order it returned them, keyed by its place in searchTargets
+            // (TMDB at tmdbIndex).
             val namesByCatalog = java.util.concurrent.ConcurrentHashMap<Int, List<String>>()
             val queryLower = query.lowercase()
+
+            fun publishPartial(sourceIndex: Int, names: List<String>) {
+                val previous = namesByCatalog.put(sourceIndex, names)
+                // Sources answer independently and are merged, so a batch whose titles all fail
+                // the filter ranks to nothing while the batch holding the match is still in
+                // flight. Only the settle below may empty the strip: an empty push tells the
+                // keyboard there are no completions, and it does not always take them back when
+                // the next batch lands.
+                if (names != previous) {
+                    val ranked = rankedSuggestions(
+                        mergedCatalogNames(namesByCatalog, sourceCount),
+                        queryLower
+                    )
+                    if (ranked.isNotEmpty()) {
+                        _uiState.update { it.copy(suggestions = ranked) }
+                    }
+                }
+            }
+
+            val tmdbJob = if (useTmdb) {
+                launch {
+                    val names = tmdbSuggestionProvider.suggestions(query)
+                    if (_uiState.value.query.trim() == query) publishPartial(tmdbIndex, names)
+                }
+            } else {
+                null
+            }
+
             val suggestionJobs = searchTargets.mapIndexed { catalogIndex, (addon, catalog) ->
                 launch {
                     try {
@@ -463,23 +503,7 @@ class SearchViewModel @Inject constructor(
                             posterScreen = com.nuvio.tv.core.poster.CustomPosterScreen.SEARCH
                         ).collect { result ->
                             if (result is NetworkResult.Success && _uiState.value.query.trim() == query) {
-                                val names = result.data.items.map { it.name }
-                                val previous = namesByCatalog.put(catalogIndex, names)
-                                // Catalog results arrive independently and are merged, so a batch
-                                // whose titles all fail the filter ranks to nothing while the batch
-                                // holding the match is still in flight. Only the settle below may
-                                // empty the strip: an empty push tells the keyboard there are no
-                                // completions, and it does not always take them back when the next
-                                // batch lands.
-                                if (names != previous) {
-                                    val ranked = rankedSuggestions(
-                                        mergedCatalogNames(namesByCatalog, searchTargets.size),
-                                        queryLower
-                                    )
-                                    if (ranked.isNotEmpty()) {
-                                        _uiState.update { it.copy(suggestions = ranked) }
-                                    }
-                                }
+                                publishPartial(catalogIndex, result.data.items.map { it.name })
                             }
                         }
                     } catch (e: CancellationException) {
@@ -491,14 +515,14 @@ class SearchViewModel @Inject constructor(
                 }
             }
 
-            suggestionJobs.joinAll()
+            (suggestionJobs + listOfNotNull(tmdbJob)).joinAll()
 
             // Every catalog job has completed, so this is the first point the query is known
             // to have no suggestions. Until here the strip keeps the previous query's titles
             // rather than blinking on every keystroke. It must be cleared here or it would go
             // on captioning text the field no longer contains.
             if (_uiState.value.query.trim() == query) {
-                val ranked = rankedSuggestions(mergedCatalogNames(namesByCatalog, searchTargets.size), queryLower)
+                val ranked = rankedSuggestions(mergedCatalogNames(namesByCatalog, sourceCount), queryLower)
                 _uiState.update { it.copy(suggestions = ranked) }
             }
         }

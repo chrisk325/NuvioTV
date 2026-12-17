@@ -1,6 +1,5 @@
 package com.nuvio.tv.core.aiometadata
 
-import com.nuvio.tv.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -118,7 +117,7 @@ internal object AioHttp {
     // region TMDB
 
     fun tmdbKey(settings: AioMetadataSettings): String =
-        settings.tmdbApiKey.ifBlank { BuildConfig.TMDB_API_KEY }.also {
+        settings.tmdbApiKey.ifBlank { com.nuvio.tv.core.tmdb.TmdbApiKey.current() }.also {
             require(it.isNotBlank()) { "No TMDB API key" }
         }
 

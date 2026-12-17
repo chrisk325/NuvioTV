@@ -129,10 +129,21 @@ class MetaDetailsViewModel @Inject constructor(
     private val watchedSeriesStateHolder: com.nuvio.tv.data.local.WatchedSeriesStateHolder,
     val posterOptions: com.nuvio.tv.ui.components.posteroptions.PosterOptionsController,
     private val addonArtworkResolver: com.nuvio.tv.core.poster.AddonArtworkResolver,
+    private val serverFavorites: com.nuvio.tv.data.mediaserver.ServerFavorites,
+    private val serverRepository: com.nuvio.tv.data.mediaserver.ServerRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
     private val itemId: String = savedStateHandle["itemId"] ?: ""
     private val isServerItem = ServerItemRef.isServerId(itemId)
+
+    /** Whether the title is in the app's own library (local or the tracking provider in use). */
+    @Volatile
+    private var inSavedLibrary = false
+
+    /** The id the title is a favourite under on a connected server, or null when it is not one. */
+    @Volatile
+    private var serverFavoriteId: String? = null
+
     private val itemType: String = savedStateHandle["itemType"] ?: ""
     private val preferredAddonBaseUrl: String? = savedStateHandle["addonBaseUrl"]
 
@@ -471,14 +482,39 @@ class MetaDetailsViewModel @Inject constructor(
             }
             .distinctUntilChanged()
 
+        // The library button shows a title as saved when it is in the library or, while a
+        // Jellyfin (or Emby) server keeps favourites, when it is a favourite there. Without such a
+        // server this is the library alone, as before.
         viewModelScope.launch {
-            canonicalKey
-                .flatMapLatest { (id, type) -> libraryRepository.isInLibrary(itemId = id, itemType = type) }
+            combine(
+                canonicalKey.flatMapLatest { (id, type) ->
+                    libraryRepository.isInLibrary(itemId = id, itemType = type)
+                },
+                canonicalKey,
+                serverFavorites.state,
+                serverRepository.uiState.map { it.revision }.distinctUntilChanged()
+            ) { inLibrary, (id, type), favoritesState, _ ->
+                inLibrary to findServerFavoriteId(id, type, favoritesState)
+            }
                 .distinctUntilChanged()
-                .collectLatest { inLibrary ->
+                .collectLatest { (inLibrary, favoriteId) ->
+                    inSavedLibrary = inLibrary
+                    serverFavoriteId = favoriteId
+                    val shown = inLibrary || favoriteId != null
                     _uiState.update { state ->
-                        if (state.isInLibrary == inLibrary) state else state.copy(isInLibrary = inLibrary)
+                        if (state.isInLibrary == shown) state else state.copy(isInLibrary = shown)
                     }
+                }
+        }
+
+        // Keep the favourites index current while a favourites server is connected.
+        viewModelScope.launch {
+            combine(
+                canonicalKey,
+                serverRepository.uiState.map { it.revision }.distinctUntilChanged()
+            ) { (_, type), _ -> type }
+                .collectLatest { type ->
+                    if (serverFavoritesActive(type)) serverFavorites.ensureFresh()
                 }
         }
 
@@ -2314,6 +2350,28 @@ class MetaDetailsViewModel @Inject constructor(
     // Same rule the player uses to resume, so Resume never restarts from 0
     private fun shouldResumeProgress(progress: WatchProgress): Boolean = progress.isInProgress()
 
+    /** True while a connected server (Jellyfin, Emby) keeps favourites for titles of [type]. */
+    private fun serverFavoritesActive(type: String?): Boolean =
+        serverFavorites.supportsType(type) && serverFavorites.isAvailable()
+
+    /** Every id this title goes by, server item id first. */
+    private fun titleIds(id: String): List<String> {
+        val meta = _uiState.value.meta
+        return listOfNotNull(id, itemId, meta?.id, meta?.imdbId)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sortedByDescending(ServerItemRef::isServerId)
+    }
+
+    private fun findServerFavoriteId(
+        id: String,
+        type: String,
+        state: com.nuvio.tv.data.mediaserver.ServerFavoritesState
+    ): String? {
+        if (!serverFavoritesActive(type)) return null
+        return titleIds(id).firstOrNull { serverFavorites.isFavorite(it, type, state) }
+    }
+
     private fun toggleLibrary() {
         if (
             _uiState.value.defaultLibraryTogglePending ||
@@ -2322,6 +2380,24 @@ class MetaDetailsViewModel @Inject constructor(
             return
         }
         val meta = _uiState.value.meta ?: return
+        if (serverFavoritesActive(meta.apiType) && !inSavedLibrary) {
+            val favoriteId = serverFavoriteId
+            val serverItemId = titleIds(meta.id).firstOrNull(ServerItemRef::isServerId)
+            when {
+                // A favourite on the server only: the button shows it saved, so it unfavourites.
+                favoriteId != null -> {
+                    toggleServerFavorite(meta, targetId = favoriteId, favorite = false)
+                    return
+                }
+                // A title from the server itself: its favourites are its library.
+                serverItemId != null -> {
+                    toggleServerFavorite(meta, targetId = serverItemId, favorite = true)
+                    return
+                }
+            }
+            // Any other title goes through the library as usual, which also mirrors the change
+            // to the server's favourites.
+        }
         viewModelScope.launch {
             val input = meta.toLibraryEntryInput()
             val wasInWatchlist = _uiState.value.isInWatchlist
@@ -2355,6 +2431,34 @@ class MetaDetailsViewModel @Inject constructor(
                     message = error.message ?: context.getString(com.nuvio.tv.R.string.detail_error_update_library_failed),
                     isError = true
                 )
+            }
+        }
+    }
+
+    /** Adds or removes [meta] as a favourite on the connected server(s), the library left as it is. */
+    private fun toggleServerFavorite(meta: Meta, targetId: String, favorite: Boolean) {
+        val serverName = serverFavorites.serverName() ?: context.getString(R.string.servers_generic_name)
+        viewModelScope.launch {
+            _uiState.update { it.copy(defaultLibraryTogglePending = true) }
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    serverFavorites.setFavorite(targetId, meta.apiType, favorite, meta.name)
+                }
+            }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                com.nuvio.tv.data.mediaserver.ServerFavoriteResult.FAILED
+            }
+            _uiState.update { it.copy(defaultLibraryTogglePending = false) }
+            when (result) {
+                com.nuvio.tv.data.mediaserver.ServerFavoriteResult.ADDED ->
+                    showMessage(localizedContext.getString(R.string.servers_favorite_added, serverName))
+                com.nuvio.tv.data.mediaserver.ServerFavoriteResult.REMOVED ->
+                    showMessage(localizedContext.getString(R.string.servers_favorite_removed, serverName))
+                com.nuvio.tv.data.mediaserver.ServerFavoriteResult.NOT_FOUND ->
+                    showMessage(localizedContext.getString(R.string.servers_favorite_not_found), isError = true)
+                com.nuvio.tv.data.mediaserver.ServerFavoriteResult.FAILED,
+                com.nuvio.tv.data.mediaserver.ServerFavoriteResult.UNAVAILABLE ->
+                    showMessage(localizedContext.getString(R.string.servers_favorite_failed), isError = true)
             }
         }
     }

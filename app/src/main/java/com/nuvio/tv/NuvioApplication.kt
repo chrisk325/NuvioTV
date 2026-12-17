@@ -62,6 +62,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var plexArtworkSigner: PlexArtworkSigner
     @Inject lateinit var siloArtworkRefresher: SiloArtworkRefresher
     @Inject lateinit var aioMetadataBootstrap: com.nuvio.tv.core.aiometadata.AioMetadataBootstrap
+    // Injected so the user's own TMDB key is loaded at startup, before any TMDB request.
+    @Inject lateinit var tmdbSettingsDataStore: com.nuvio.tv.data.local.TmdbSettingsDataStore
 
     companion object {
         /**

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,6 +26,8 @@ class TmdbSettingsDataStore @Inject constructor(
 ) {
     companion object {
         private const val FEATURE = "tmdb_settings"
+        /** Preference name of the user's own TMDB API key; kept out of the settings sync blob. */
+        const val API_KEY_PREF = "tmdb_api_key"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -47,6 +50,8 @@ class TmdbSettingsDataStore @Inject constructor(
     private val useTrailersKey = booleanPreferencesKey("tmdb_use_trailers")
     private val useMoreLikeThisKey = booleanPreferencesKey("tmdb_use_more_like_this")
     private val useCollectionsKey = booleanPreferencesKey("tmdb_use_collections")
+    private val useSearchSuggestionsKey = booleanPreferencesKey("tmdb_use_search_suggestions")
+    private val apiKeyKey = stringPreferencesKey(API_KEY_PREF)
 
     val settings: StateFlow<TmdbSettings> = profileManager.activeProfileId.flatMapLatest { pid ->
         factory.get(pid, FEATURE).data.map { prefs ->
@@ -65,10 +70,12 @@ class TmdbSettingsDataStore @Inject constructor(
                 useSeasonPosters = prefs[useSeasonPostersKey] ?: false,
                 useTrailers = prefs[useTrailersKey] ?: true,
                 useMoreLikeThis = prefs[useMoreLikeThisKey] ?: true,
-                useCollections = prefs[useCollectionsKey] ?: true
+                useCollections = prefs[useCollectionsKey] ?: true,
+                useSearchSuggestions = prefs[useSearchSuggestionsKey] ?: true,
+                apiKey = prefs[apiKeyKey].orEmpty()
             )
         }
-    }.stateIn(scope, SharingStarted.Eagerly, TmdbSettings())
+    }.onEach { com.nuvio.tv.core.tmdb.TmdbApiKey.setUserKey(it.apiKey) }.stateIn(scope, SharingStarted.Eagerly, TmdbSettings())
 
     suspend fun setEnabled(enabled: Boolean) {
         store().edit { it[enabledKey] = enabled }
@@ -128,5 +135,17 @@ class TmdbSettingsDataStore @Inject constructor(
 
     suspend fun setUseCollections(enabled: Boolean) {
         store().edit { it[useCollectionsKey] = enabled }
+    }
+
+    /** The user's own TMDB API key; blank goes back to the app's built-in key. */
+    suspend fun setApiKey(key: String) {
+        val trimmed = key.trim()
+        store().edit {
+            if (trimmed.isBlank()) it.remove(apiKeyKey) else it[apiKeyKey] = trimmed
+        }
+    }
+
+    suspend fun setUseSearchSuggestions(enabled: Boolean) {
+        store().edit { it[useSearchSuggestionsKey] = enabled }
     }
 }

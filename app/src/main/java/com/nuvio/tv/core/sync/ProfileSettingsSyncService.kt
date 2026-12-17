@@ -161,6 +161,7 @@ private val credentialProfileSettingsKeys = mapOf(
         "real_debrid_api_key"
     ),
     "mdblist_settings" to setOf("mdblist_api_key"),
+    "tmdb_settings" to setOf("tmdb_api_key"),
     "animeskip_settings" to setOf("animeskip_client_id")
 )
 
