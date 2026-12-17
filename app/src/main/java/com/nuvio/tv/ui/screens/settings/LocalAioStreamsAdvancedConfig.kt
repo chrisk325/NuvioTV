@@ -55,7 +55,7 @@ private fun parseNumber(text: String): JsonPrimitive? {
     return trimmed.toLongOrNull()?.let { JsonPrimitive(it) } ?: trimmed.toDoubleOrNull()?.let { JsonPrimitive(it) }
 }
 
-private fun <T> List<T>.moved(index: Int, by: Int): List<T> {
+private fun <T> List<T>.cfgMoved(index: Int, by: Int): List<T> {
     val target = index + by
     if (index !in indices || target !in indices) return this
     return toMutableList().apply { add(target, removeAt(index)) }
@@ -222,8 +222,8 @@ internal fun LazyListScope.fetchingItems(ready: LocalAioStreamsConfigState.Ready
                                 next[index] = group.withKey("condition", JsonPrimitive(value.ifBlank { FIRST_GROUP_CONDITION }))
                                 write(next)
                             }.also { it.multiline = true }
-                            2 -> write(groupings.moved(index, -1))
-                            3 -> write(groupings.moved(index, 1))
+                            2 -> write(groupings.cfgMoved(index, -1))
+                            3 -> write(groupings.cfgMoved(index, 1))
                             else -> write(groupings.filterIndexed { i, _ -> i != index })
                         }
                     }
@@ -391,8 +391,8 @@ private fun LazyListScope.entryListItems(config: JsonObject, ui: CfgUi, spec: Li
                                 obj?.let { replace(it.withKey("score", parsed)) }
                             }
                             3 -> obj?.let { replace(it.withKey("enabled", JsonPrimitive(!enabled))) }
-                            4 -> write(entries.moved(index, -1))
-                            5 -> write(entries.moved(index, 1))
+                            4 -> write(entries.cfgMoved(index, -1))
+                            5 -> write(entries.cfgMoved(index, 1))
                             else -> write(entries.filterIndexed { i, _ -> i != index })
                         }
                     }
@@ -572,7 +572,7 @@ internal fun LazyListScope.proxyItems(ready: LocalAioStreamsConfigState.Ready, u
 
 private fun catalogKey(catalog: JsonObject): String = "${catalog.string("id")}|${catalog.string("type")}"
 
-private fun urlEncode(value: String): String = java.net.URLEncoder.urlEncode(value, "UTF-8").replace("+", "%20")
+private fun urlEncode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
 /** How a merged catalog names its sources, as the configure page writes them. */
 private fun mergedSourceId(catalog: JsonObject): String =
@@ -662,8 +662,8 @@ internal fun LazyListScope.catalogItems(ready: LocalAioStreamsConfigState.Ready,
                                 if (field == "onlyOnSearch" && next.bool(field) == true) next = next.withKey("onlyOnDiscover", JsonPrimitive(false))
                                 replace(next)
                             }
-                            action == flags.size + 2 -> write(catalogs.moved(index, -1))
-                            else -> write(catalogs.moved(index, 1))
+                            action == flags.size + 2 -> write(catalogs.cfgMoved(index, -1))
+                            else -> write(catalogs.cfgMoved(index, 1))
                         }
                     }
                 }
