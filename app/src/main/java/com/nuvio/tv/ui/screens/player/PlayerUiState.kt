@@ -239,6 +239,7 @@ data class PlayerUiState(
     val aspectMode: AspectMode = AspectMode.ORIGINAL,
     val tunneledSurfaceFill: Boolean = false,
     val keepZoomInsideScreen: Boolean = false,
+    val layerCropZoom: Boolean = false,
     val tunnelingEnabled: Boolean = false,
     val showAspectRatioIndicator: Boolean = false,
     val aspectRatioIndicatorText: String = "",

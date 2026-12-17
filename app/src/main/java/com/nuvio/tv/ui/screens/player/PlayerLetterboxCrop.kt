@@ -164,6 +164,8 @@ internal suspend fun runLetterboxDetection(
         if (!player.isPlaying) continue
         // A GPU zoom already scales the frame inside the surface, so its bars are not the source's.
         if (controller.keystoneZoomEffect?.isIdentity == false) continue
+        // The layer crop takes the frames off the SurfaceView, which then has nothing to copy.
+        if (playerView.videoLayerCrop()?.isAttached == true) continue
         val surface = playerView.videoSurfaceView ?: continue
         val bar = when (val sample = sampler.sample(surface)) {
             VideoSurfaceLetterboxSampler.Failed -> {

@@ -819,6 +819,8 @@ class PlayerRuntimeController(
     internal var keystoneZoomBlockedForCurrentStream: Boolean = false
     internal var keystoneZoomSwitchInFlight: Boolean = false
     internal var keystoneZoomStreamUrl: String? = null
+    /** The layer-crop zoom took tunneling off for the playing stream. */
+    internal var layerCropZoomTunnelingOff: Boolean = false
 
     // Baked-in letterbox of the current stream (see PlayerLetterboxCrop).
     internal var letterboxKey: LetterboxKey? = null
@@ -896,6 +898,7 @@ class PlayerRuntimeController(
         observeDeviceLocalTransparentLetterbox()
         observeDeviceLocalTunneledSurfaceFill()
         observeDeviceLocalKeepZoomInsideScreen()
+        observeDeviceLocalLayerCropZoom()
         observeDeviceLocalReleaseDecoderOnBackground()
         observePlayerStatsHud()
         observeStreamDelayTrackSelection()

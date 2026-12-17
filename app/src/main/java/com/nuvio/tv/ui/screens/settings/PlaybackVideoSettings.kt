@@ -52,6 +52,7 @@ internal fun PlaybackVideoSection(
     settings: PlayerSettings,
     transparentLetterbox: Boolean,
     keepZoomInsideScreen: Boolean,
+    layerCropZoom: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
@@ -162,6 +163,13 @@ internal fun PlaybackVideoSection(
             subtitle = stringResource(R.string.playback_keep_zoom_inside_screen_sub),
             checked = keepZoomInsideScreen,
             onToggle = { onUpdate { setKeepZoomInsideScreen(!keepZoomInsideScreen) } },
+            enabled = enabled
+        )
+        SettingsToggleRow(
+            title = stringResource(R.string.playback_layer_crop_zoom),
+            subtitle = stringResource(R.string.playback_layer_crop_zoom_sub),
+            checked = layerCropZoom,
+            onToggle = { onUpdate { setLayerCropZoom(!layerCropZoom) } },
             enabled = enabled
         )
     }

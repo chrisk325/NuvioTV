@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 internal fun PlayerRuntimeController.shouldBuildWithKeystoneZoom(
     aspectMode: AspectMode,
     keepZoomInsideScreen: Boolean,
+    layerCropZoom: Boolean,
     internalPlayerEngine: InternalPlayerEngine
 ): Boolean {
     if (keystoneZoomStreamUrl != currentStreamUrl) {
@@ -20,6 +21,7 @@ internal fun PlayerRuntimeController.shouldBuildWithKeystoneZoom(
     keystoneZoomSwitchInFlight = false
     if (
         !keepZoomInsideScreen ||
+        (layerCropZoom && videoLayerCropSupported()) ||
         keystoneZoomBlockedForCurrentStream ||
         dv5HdrProfile5ForCurrentStream ||
         internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER

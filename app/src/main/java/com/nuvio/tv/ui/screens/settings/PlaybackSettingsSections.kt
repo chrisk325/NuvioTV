@@ -31,6 +31,7 @@ internal fun PlaybackSettingsSections(
     p2p: P2pSettingsUi,
     transparentLetterbox: Boolean,
     keepZoomInsideScreen: Boolean,
+    layerCropZoom: Boolean,
     releaseDecoderOnBackground: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
@@ -72,6 +73,7 @@ internal fun PlaybackSettingsSections(
                         p2p = p2p,
                         transparentLetterbox = transparentLetterbox,
                         keepZoomInsideScreen = keepZoomInsideScreen,
+                        layerCropZoom = layerCropZoom,
                         releaseDecoderOnBackground = releaseDecoderOnBackground,
                         onUpdate = onUpdate,
                         onOpenDialog = onOpenDialog,
@@ -92,6 +94,7 @@ private fun PlaybackSectionContent(
     p2p: P2pSettingsUi,
     transparentLetterbox: Boolean,
     keepZoomInsideScreen: Boolean,
+    layerCropZoom: Boolean,
     releaseDecoderOnBackground: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit,
@@ -106,7 +109,7 @@ private fun PlaybackSectionContent(
         PlaybackSection.PLAYER_INTERFACE -> PlaybackPlayerInterfaceSection(playerSettings, onUpdate)
         PlaybackSection.AUDIO -> PlaybackAudioSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SUBTITLES -> PlaybackSubtitlesSection(playerSettings, onUpdate, onOpenDialog)
-        PlaybackSection.VIDEO -> PlaybackVideoSection(playerSettings, transparentLetterbox, keepZoomInsideScreen, onUpdate, onOpenDialog)
+        PlaybackSection.VIDEO -> PlaybackVideoSection(playerSettings, transparentLetterbox, keepZoomInsideScreen, layerCropZoom, onUpdate, onOpenDialog)
         PlaybackSection.BUFFER_NETWORK -> PlaybackBufferNetworkSection(playerSettings, onUpdate, onMemorySettingChanged)
         PlaybackSection.P2P -> PlaybackP2pSection(p2p, onUpdate, onOpenDialog, onClearTorrentCache)
     }

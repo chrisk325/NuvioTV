@@ -388,6 +388,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                             !tunnelingBlockedByUsbAudio &&
                             dolbyVisionP5Renderer == null &&
                             keystoneZoomEffect == null &&
+                            !layerCropZoomTunnelingOff &&
                             resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,
                     persistAudioAmplification = settings.persistAudioAmplification,
                     audioAmplificationDb = resolvedAudioAmplificationDb,
@@ -1157,6 +1158,22 @@ internal fun PlayerRuntimeController.observeDeviceLocalKeepZoomInsideScreen() {
                     _uiState.update { it.copy(keepZoomInsideScreen = enabled) }
                 }
                 if (!enabled) {
+                    disableKeystoneZoomForCurrentStream()
+                }
+            }
+    }
+}
+
+internal fun PlayerRuntimeController.observeDeviceLocalLayerCropZoom() {
+    scope.launch {
+        deviceLocalPlayerPreferences.layerCropZoom
+            .distinctUntilChanged()
+            .collect { enabled ->
+                if (_uiState.value.layerCropZoom != enabled) {
+                    _uiState.update { it.copy(layerCropZoom = enabled) }
+                }
+                // The layer crop takes over zooming; drop a GPU zoom built for this stream, which costs HDR.
+                if (enabled && videoLayerCropSupported()) {
                     disableKeystoneZoomForCurrentStream()
                 }
             }

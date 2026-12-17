@@ -52,6 +52,18 @@ class DeviceLocalPlayerPreferencesTest {
     }
 
     @Test
+    fun layerCropZoomDefaultsOffAndPersists() = runTest {
+        assertFalse(preferences.layerCropZoom.first())
+
+        preferences.setLayerCropZoom(true)
+        assertTrue(preferences.layerCropZoom.first())
+        assertFalse(preferences.keepZoomInsideScreen.first())
+
+        preferences.setLayerCropZoom(false)
+        assertFalse(preferences.layerCropZoom.first())
+    }
+
+    @Test
     fun enablingButtonDoesNotAutoEnableHud() = runTest {
         preferences.setPlayerStatsHudButtonEnabled(true)
 

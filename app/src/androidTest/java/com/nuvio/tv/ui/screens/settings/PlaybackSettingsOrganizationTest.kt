@@ -133,6 +133,7 @@ class PlaybackSettingsOrganizationTest {
                         p2p = P2pSettingsUi(),
                         transparentLetterbox = false,
                         keepZoomInsideScreen = false,
+                        layerCropZoom = false,
                         releaseDecoderOnBackground = false,
                         onUpdate = {},
                         onOpenDialog = {},
