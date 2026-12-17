@@ -94,6 +94,14 @@ class SearchViewModel @Inject constructor(
     private var discoverJob: Job? = null
     private var catalogRowsUpdateJob: Job? = null
     private var suggestionJob: Job? = null
+
+    /**
+     * Lowercased titles TMDB suggested, which may be typo corrections of the query ("avenfers" ->
+     * "Avengers: Endgame"). Only these are matched typo-tolerantly: addon titles must match what
+     * was typed, so a title ruled out by a keystroke still leaves the strip.
+     */
+    @Volatile
+    private var tmdbSuggestionTitles: Set<String> = emptySet()
     private var liveSearchJob: Job? = null
     private var lastRequestKey: String? = null
     private var lastCompletedRequestKey: String? = null
@@ -143,6 +151,8 @@ class SearchViewModel @Inject constructor(
         const val LIVE_SEARCH_DEBOUNCE_MS = 350L
 
         const val MAX_SUGGESTIONS = 8
+        /** Ranks of typo-tolerant matches start here, after exact, prefix, substring and word matches. */
+        const val FUZZY_RANK_BASE = 4
         /** Splits titles and queries into words. */
         private val WORD_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
         const val MAX_RECENT_SEARCHES = 8
@@ -364,8 +374,11 @@ class SearchViewModel @Inject constructor(
         fetchSuggestions(trimmed)
     }
 
-    /** Match rank for [title], lower being better, or null when it does not match [queryLower]. */
-    private fun suggestionRank(title: String, queryLower: String): Int? {
+    /**
+     * Match rank for [title], lower being better, or null when it does not match [queryLower].
+     * With [fuzzy], a title within a typo or two of the query also matches, after every real match.
+     */
+    private fun suggestionRank(title: String, queryLower: String, fuzzy: Boolean = false): Int? {
         val titleLower = title.lowercase()
         if (titleLower == queryLower) return 0
         if (titleLower.startsWith(queryLower)) return 1
@@ -374,14 +387,22 @@ class SearchViewModel @Inject constructor(
         // Allow multi-word matches such as "wolf wall" -> "The Wolf of Wall Street".
         // Each query word must consume a different title word.
         val queryWords = queryLower.split(WORD_SEPARATOR).filter { it.isNotEmpty() }
-        if (queryWords.size < 2) return null
         val unmatchedTitleWords = titleLower.split(WORD_SEPARATOR).filterTo(mutableListOf()) { it.isNotEmpty() }
-        val everyWordMatches = queryWords.all { word ->
+        val everyWordMatches = queryWords.size >= 2 && queryWords.all { word ->
             val index = unmatchedTitleWords.indexOfFirst { it.startsWith(word) }
             if (index >= 0) unmatchedTitleWords.removeAt(index)
             index >= 0
         }
-        return if (everyWordMatches) 3 else null
+        if (everyWordMatches) return 3
+        if (!fuzzy) return null
+
+        // Typo-tolerant ("avenfers" -> "Avengers: Endgame"), after every real match.
+        val typos = com.nuvio.tv.core.search.SearchFuzzyMatcher.distance(queryLower, title)
+        return if (typos <= com.nuvio.tv.core.search.SearchFuzzyMatcher.allowedTypos(queryLower)) {
+            FUZZY_RANK_BASE + typos
+        } else {
+            null
+        }
     }
 
     /**
@@ -393,7 +414,10 @@ class SearchViewModel @Inject constructor(
      */
     private fun rankedSuggestions(names: Collection<String>, queryLower: String): List<String> =
         names
-            .mapNotNull { name -> suggestionRank(name, queryLower)?.let { name to it } }
+            .mapNotNull { name ->
+                suggestionRank(name, queryLower, fuzzy = name.lowercase() in tmdbSuggestionTitles)
+                    ?.let { name to it }
+            }
             .sortedBy { it.second }
             .map { it.first }
             .take(MAX_SUGGESTIONS)
@@ -480,7 +504,10 @@ class SearchViewModel @Inject constructor(
             val tmdbJob = if (useTmdb) {
                 launch {
                     val names = tmdbSuggestionProvider.suggestions(query)
-                    if (_uiState.value.query.trim() == query) publishPartial(tmdbIndex, names)
+                    if (_uiState.value.query.trim() == query) {
+                        tmdbSuggestionTitles = names.mapTo(HashSet()) { it.lowercase() }
+                        publishPartial(tmdbIndex, names)
+                    }
                 }
             } else {
                 null
