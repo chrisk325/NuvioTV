@@ -31,7 +31,9 @@ data class LibraryEntry(
     val landscapePoster: String? = null,
     override val trackingProviderId: String? = null,
     override val trackingProviderItemId: String? = null,
-    override val trackingSourceUrl: String? = null
+    override val trackingSourceUrl: String? = null,
+    /** Where the title sits in the Nuvio library; null for a tracking provider's items. */
+    val libraryStatus: com.nuvio.tv.core.tracking.TrackingListStatus? = null
 ) : TrackingAttributedItem {
     override val trackingContentId: String
         get() = id

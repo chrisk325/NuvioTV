@@ -1256,7 +1256,7 @@ private fun LibrarySelectorsRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
         ) {
-            if (sourceMode != LibrarySourceMode.LOCAL) {
+            if (listTabs.isNotEmpty()) {
                 LibraryDropdownPicker(
                     modifier = Modifier
                         .weight(1f)
@@ -1273,7 +1273,7 @@ private fun LibrarySelectorsRow(
             }
 
             LibraryDropdownPicker(
-                modifier = if (sourceMode != LibrarySourceMode.LOCAL) {
+                modifier = if (listTabs.isNotEmpty()) {
                     Modifier.weight(1f)
                 } else {
                     Modifier

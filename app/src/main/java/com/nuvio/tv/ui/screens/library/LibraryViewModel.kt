@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.library
 
+import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_ALL_KEY
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.core.auth.AuthManager
@@ -669,7 +670,19 @@ class LibraryViewModel @Inject constructor(
                 @Suppress("UNCHECKED_CAST")
                 val items = args[2] as List<LibraryEntry>
                 @Suppress("UNCHECKED_CAST")
-                val listTabs = args[3] as List<LibraryListTab>
+                val repositoryTabs = args[3] as List<LibraryListTab>
+                // The Nuvio library lists its statuses, after an "All" that shows every title.
+                val listTabs = if (sourceMode.providerId == null) {
+                    listOf(
+                        LibraryListTab(
+                            key = LOCAL_LIBRARY_ALL_KEY,
+                            title = context.getString(R.string.library_type_all),
+                            type = LibraryListTab.Type.STATUS
+                        )
+                    ) + repositoryTabs
+                } else {
+                    repositoryTabs
+                }
                 val persistedSortKey = args[4] as String?
                 val authState = args[5] as AuthState
                 val isTrackingAuthenticated = args[6] as Boolean
@@ -696,6 +709,12 @@ class LibraryViewModel @Inject constructor(
                                 ?.takeIf { key -> listTabs.any { it.key == key } }
                                 ?: persistedListKey?.takeIf { key -> listTabs.any { it.key == key } }
                                 ?: listTabs.firstOrNull()?.key
+                        }
+                        sourceMode.providerId == null -> {
+                            current.selectedListKey
+                                ?.takeIf { key -> listTabs.any { it.key == key } }
+                                ?: persistedListKey?.takeIf { key -> listTabs.any { it.key == key } }
+                                ?: LOCAL_LIBRARY_ALL_KEY
                         }
                         else -> null
                     }
@@ -976,6 +995,8 @@ class LibraryViewModel @Inject constructor(
         val listFiltered = if (sourceMode.providerId != null) {
             val listKey = selectedListKey ?: ""
             allItems.filter { entry -> entry.listKeys.contains(listKey) }
+        } else if (selectedListKey != null && selectedListKey != LOCAL_LIBRARY_ALL_KEY) {
+            allItems.filter { entry -> entry.listKeys.contains(selectedListKey) }
         } else {
             allItems
         }

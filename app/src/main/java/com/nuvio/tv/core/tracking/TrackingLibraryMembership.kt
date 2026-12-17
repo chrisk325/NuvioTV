@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 
+/** The single Nuvio library list from before statuses; kept so older saved selections still read. */
 const val LOCAL_LIBRARY_LIST_KEY = "local"
 
 enum class TrackingMembershipRemovalImpact {
@@ -21,7 +22,9 @@ data class TrackingMembershipRemovalConfirmation(
 )
 
 data class TrackingMembershipApplyResult(
-    val requiredRemovalConfirmations: List<TrackingMembershipRemovalConfirmation> = emptyList()
+    val requiredRemovalConfirmations: List<TrackingMembershipRemovalConfirmation> = emptyList(),
+    /** The status a title was given when it was just added to the Nuvio library. */
+    val addedStatus: TrackingListStatus? = null
 ) {
     val requiresRemovalConfirmation: Boolean
         get() = requiredRemovalConfirmations.isNotEmpty()
@@ -79,15 +82,13 @@ fun toggleTrackingMembershipSelection(
     listKey: String,
     contentType: String?
 ): Map<String, Boolean>? {
-    if (listKey == LOCAL_LIBRARY_LIST_KEY) {
-        return membership + (listKey to (membership[listKey] != true))
-    }
-    val tab = tabs.firstOrNull { it.key == listKey } ?: return null
+    val allTabs = withLocalLibraryStatusTabs(tabs)
+    val tab = allTabs.firstOrNull { it.key == listKey } ?: return null
     if (contentType != null && !tab.supportsMembershipFor(contentType)) return null
     val selecting = membership[listKey] != true
     return membership.toMutableMap().apply {
         if (selecting && tab.selectionGroup != null) {
-            tabs.filter { candidate ->
+            allTabs.filter { candidate ->
                 candidate.trackingProviderId == tab.trackingProviderId &&
                     candidate.selectionGroup == tab.selectionGroup
             }.forEach { candidate -> this[candidate.key] = false }
@@ -101,7 +102,10 @@ fun mergeTrackingMembershipWithTabs(
     membership: Map<String, Boolean>
 ): Map<String, Boolean> {
     return buildMap {
-        put(LOCAL_LIBRARY_LIST_KEY, membership[LOCAL_LIBRARY_LIST_KEY] == true)
-        tabs.forEach { tab -> put(tab.key, membership[tab.key] == true) }
+        withLocalLibraryStatusTabs(tabs).forEach { tab -> put(tab.key, membership[tab.key] == true) }
     }
 }
+
+/** [tabs] with the Nuvio library's status lists ahead of them, unless they already hold them. */
+fun withLocalLibraryStatusTabs(tabs: List<LibraryListTab>): List<LibraryListTab> =
+    if (tabs.any { tab -> isLocalLibraryStatusKey(tab.key) }) tabs else localLibraryStatusTabs() + tabs

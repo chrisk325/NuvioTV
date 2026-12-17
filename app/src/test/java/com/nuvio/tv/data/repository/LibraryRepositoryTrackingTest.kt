@@ -211,7 +211,9 @@ class LibraryRepositoryTrackingTest {
             trackingProviders = TrackingLibraryProviderRegistry(providers),
             profileManager = mockk<ProfileManager> { every { activeProfileId } returns MutableStateFlow(1) },
             addonEventDispatcher = mockk(relaxed = true),
-            serverFavorites = { mockk<ServerFavorites>(relaxed = true) }
+            serverFavorites = { mockk<ServerFavorites>(relaxed = true) },
+            watchProgressRepository = { mockk<com.nuvio.tv.domain.repository.WatchProgressRepository>(relaxed = true) },
+            watchedSeriesStateHolder = { mockk<com.nuvio.tv.data.local.WatchedSeriesStateHolder>(relaxed = true) }
         )
     }
 

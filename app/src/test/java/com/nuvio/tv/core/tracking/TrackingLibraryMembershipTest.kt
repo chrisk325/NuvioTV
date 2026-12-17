@@ -22,12 +22,14 @@ class TrackingLibraryMembershipTest {
 
     @Test
     fun `merge keeps local membership with provider destinations`() {
+        val localPlanned = localLibraryStatusKey(TrackingListStatus.PLAN_TO_WATCH)
         val result = mergeTrackingMembershipWithTabs(
             tabs,
-            mapOf(LOCAL_LIBRARY_LIST_KEY to true, planned.key to true, "stale" to true)
+            mapOf(localPlanned to true, planned.key to true, "stale" to true)
         )
 
-        assertTrue(result.getValue(LOCAL_LIBRARY_LIST_KEY))
+        assertTrue(result.getValue(localPlanned))
+        assertFalse(result.getValue(localLibraryStatusKey(TrackingListStatus.COMPLETED)))
         assertTrue(result.getValue(planned.key))
         assertFalse(result.getValue(watching.key))
         assertFalse("stale" in result)
@@ -71,16 +73,57 @@ class TrackingLibraryMembershipTest {
     }
 
     @Test
-    fun `local membership toggles independently`() {
+    fun `local status toggles independently of provider lists`() {
+        val localCompleted = localLibraryStatusKey(TrackingListStatus.COMPLETED)
         val result = toggleTrackingMembershipSelection(
             tabs = tabs,
-            membership = mapOf(planned.key to true, LOCAL_LIBRARY_LIST_KEY to false),
-            listKey = LOCAL_LIBRARY_LIST_KEY,
+            membership = mapOf(planned.key to true, localCompleted to false),
+            listKey = localCompleted,
             contentType = "movie"
         )
 
-        assertEquals(true, result?.get(LOCAL_LIBRARY_LIST_KEY))
+        assertEquals(true, result?.get(localCompleted))
         assertEquals(true, result?.get(planned.key))
+    }
+
+    @Test
+    fun `picking a local status clears the other local statuses`() {
+        val localPlanned = localLibraryStatusKey(TrackingListStatus.PLAN_TO_WATCH)
+        val localWatching = localLibraryStatusKey(TrackingListStatus.WATCHING)
+        val result = toggleTrackingMembershipSelection(
+            tabs = tabs,
+            membership = localLibraryMembership(TrackingListStatus.PLAN_TO_WATCH),
+            listKey = localWatching,
+            contentType = "series"
+        )
+
+        assertEquals(TrackingListStatus.WATCHING, result?.let(::selectedLocalLibraryStatus))
+        assertEquals(false, result?.get(localPlanned))
+    }
+
+    @Test
+    fun `unpicking the local status leaves the title out of the library`() {
+        val localPlanned = localLibraryStatusKey(TrackingListStatus.PLAN_TO_WATCH)
+        val result = toggleTrackingMembershipSelection(
+            tabs = tabs,
+            membership = localLibraryMembership(TrackingListStatus.PLAN_TO_WATCH),
+            listKey = localPlanned,
+            contentType = "movie"
+        )
+
+        assertNull(result?.let(::selectedLocalLibraryStatus))
+    }
+
+    @Test
+    fun `movie cannot be put in a series only local status`() {
+        val result = toggleTrackingMembershipSelection(
+            tabs = tabs,
+            membership = emptyMap(),
+            listKey = localLibraryStatusKey(TrackingListStatus.WATCHING),
+            contentType = "movie"
+        )
+
+        assertNull(result)
     }
 
     @Test

@@ -154,6 +154,10 @@ fun GridContentCard(
                 .nuvioV2Focus(isFocused, cardShape, stationary = true)
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
+                    // A card opens its title's page, so its details start loading as it is pressed.
+                    if (native.action == AndroidKeyEvent.ACTION_DOWN && native.repeatCount == 0 && isSelectKey(native.keyCode)) {
+                        com.nuvio.tv.ui.screens.detail.DetailsPrefetch.prefetch(item)
+                    }
                     if (native.action == AndroidKeyEvent.ACTION_DOWN && onLongPress != null) {
                         if (native.keyCode == AndroidKeyEvent.KEYCODE_MENU) {
                             longPressTriggered = true
