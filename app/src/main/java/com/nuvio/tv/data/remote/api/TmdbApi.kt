@@ -283,6 +283,12 @@ interface TmdbApi {
         @Query("query") query: String
     ): Response<TmdbTvSearchResponse>
 
+    /** Cheap authenticated call, used to check a user-entered API key before saving it. */
+    @GET("configuration")
+    suspend fun getConfiguration(
+        @Query("api_key") apiKey: String
+    ): Response<okhttp3.ResponseBody>
+
     /** Movies, shows and people matching [query], for type-ahead search suggestions. */
     @GET("search/multi")
     suspend fun searchMulti(

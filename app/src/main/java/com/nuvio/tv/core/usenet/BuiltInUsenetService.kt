@@ -1,7 +1,6 @@
 package com.nuvio.tv.core.usenet
 
 import android.content.Context
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.debrid.DebridTemplateBytes
 import com.nuvio.tv.core.network.NetworkResult
@@ -538,7 +537,7 @@ class BuiltInUsenetService @Inject constructor(
             val id = try { request.tmdbId ?: tmdb.ensureTmdbId(target.lookupId, type) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { return@async null }
-            val details = try { id?.toIntOrNull()?.let { tmdbApi.getTvDetails(it, BuildConfig.TMDB_API_KEY).body() } }
+            val details = try { id?.toIntOrNull()?.let { tmdbApi.getTvDetails(it, com.nuvio.tv.core.tmdb.TmdbApiKey.current()).body() } }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { null }
             SeriesLookup(id, details)
@@ -1017,7 +1016,7 @@ class BuiltInUsenetService @Inject constructor(
 
     /** The other series TMDB gives [title], its own [id] left out; null when TMDB did not answer. */
     private suspend fun namesakes(title: String, id: Int?): List<UsenetNamesake>? = try {
-        tmdbApi.searchTv(BuildConfig.TMDB_API_KEY, title).body()?.results?.filter {
+        tmdbApi.searchTv(com.nuvio.tv.core.tmdb.TmdbApiKey.current(), title).body()?.results?.filter {
             it.id != id && (NewznabProtocol.sameName(it.name, title) || NewznabProtocol.sameName(it.originalName, title))
         }?.map { UsenetNamesake(it.firstAirDate?.take(4)?.toIntOrNull(), it.originCountry.orEmpty().toSet(), it.voteCount ?: 0) }
     } catch (e: CancellationException) { throw e }
@@ -1039,14 +1038,14 @@ class BuiltInUsenetService @Inject constructor(
         val details = lookup?.details
         // A movie comes with its other names, which its ID results are checked against.
         val movie = if (request.series) null else try {
-            id?.toIntOrNull()?.let { tmdbApi.getMovieNames(it, BuildConfig.TMDB_API_KEY).body() }
+            id?.toIntOrNull()?.let { tmdbApi.getMovieNames(it, com.nuvio.tv.core.tmdb.TmdbApiKey.current()).body() }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { null }
         val title = movie?.title ?: details?.title ?: details?.name
         // A series' other series of its name, asked for alongside its TVDB id.
         val namesakes = if (!request.series || title == null) null else async { namesakes(title, id?.toIntOrNull()) }
         val tvdb = if (!request.series || !lookupIds) null else try {
-            id?.toIntOrNull()?.let { tmdbApi.getTvExternalIds(it, BuildConfig.TMDB_API_KEY).body()?.tvdbId?.toString() }
+            id?.toIntOrNull()?.let { tmdbApi.getTvExternalIds(it, com.nuvio.tv.core.tmdb.TmdbApiKey.current()).body()?.tvdbId?.toString() }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { null }
         val original = (movie?.originalTitle ?: details?.originalTitle ?: details?.originalName)

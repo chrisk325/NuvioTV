@@ -1675,6 +1675,13 @@
     <string name="tmdb_more_like_this_subtitle">TMDB recommendation backdrops on detail and post-play screens</string>
     <string name="tmdb_collections_title">Collections</string>
     <string name="tmdb_collections_subtitle">TMDB movie collections in release order</string>
+    <string name="tmdb_api_key_title">Your TMDB API key</string>
+    <string name="tmdb_api_key_subtitle">Use your own key for every TMDB request in the app instead of the built-in one</string>
+    <string name="tmdb_api_key_builtin">Built-in</string>
+    <string name="tmdb_api_key_dialog_title">TMDB API Key</string>
+    <string name="tmdb_api_key_dialog_subtitle">Get a free key (API Key, not Read Access Token) at themoviedb.org → Settings → API. Clear it to go back to the built-in key.</string>
+    <string name="tmdb_api_key_dialog_placeholder">Enter TMDB API key</string>
+    <string name="tmdb_api_key_invalid">Invalid TMDB API key</string>
     <string name="tmdb_search_suggestions_title">Search suggestions</string>
     <string name="tmdb_search_suggestions_subtitle">Suggest movie and show titles from TMDB while you type in Search</string>
 

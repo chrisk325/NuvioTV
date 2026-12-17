@@ -324,12 +324,18 @@ object NetworkModule {
     @Provides
     @Singleton
     @Named("tmdb")
-    fun provideTmdbRetrofit(okHttpClient: OkHttpClient, moshi: Moshi): Retrofit =
+    fun provideTmdbRetrofit(
+        okHttpClient: OkHttpClient,
+        moshi: Moshi,
+        tmdbSettingsDataStore: javax.inject.Provider<com.nuvio.tv.data.local.TmdbSettingsDataStore>
+    ): Retrofit =
         Retrofit.Builder()
             .baseUrl("https://api.themoviedb.org/3/")
             // Content cache: TMDB metadata (no-op while the metadata cache is off).
             .client(
                 okHttpClient.newBuilder()
+                    // First, so everything after it (the cache included) sees the user's key.
+                    .addInterceptor(com.nuvio.tv.core.tmdb.TmdbApiKey.Interceptor(tmdbSettingsDataStore))
                     .addInterceptor(MetadataCacheInterceptor { true })
                     .build()
             )

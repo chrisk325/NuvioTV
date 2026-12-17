@@ -1,7 +1,6 @@
 package com.nuvio.tv.core.tmdb
 
 import android.util.Log
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.data.local.TmdbSettingsDataStore
 import com.nuvio.tv.data.remote.api.TmdbApi
 import kotlinx.coroutines.CancellationException
@@ -48,7 +47,7 @@ class TmdbSearchSuggestionProvider @Inject constructor(
 
         val titles = try {
             tmdbApi.searchMulti(
-                apiKey = BuildConfig.TMDB_API_KEY,
+                apiKey = TmdbApiKey.current(),
                 query = normalized,
                 language = language
             ).body()?.results.orEmpty()

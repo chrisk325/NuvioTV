@@ -6,7 +6,6 @@ import com.dokar.quickjs.binding.function
 import com.dokar.quickjs.quickJs
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
-import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.domain.model.LocalScraperResult
 import com.nuvio.tv.domain.model.Subtitle
 import com.nuvio.tv.domain.model.toStreamAudioDelayLanguage
@@ -458,7 +457,7 @@ class PluginRuntime @Inject constructor() {
                 val settingsJson = gson.toJson(scraperSettings)
                 function("__get_scraper_id") { scraperId }
                 function("__get_scraper_settings") { settingsJson }
-                function("__get_tmdb_api_key") { BuildConfig.TMDB_API_KEY }
+                function("__get_tmdb_api_key") { com.nuvio.tv.core.tmdb.TmdbApiKey.current() }
 
                 val polyfillBytecode = getCompiledPolyfillBytecode(this)
                 evaluate<Any?>(polyfillBytecode)

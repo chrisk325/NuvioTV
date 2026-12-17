@@ -28,5 +28,7 @@ data class TmdbSettings(
     // Group: Collections
     val useCollections: Boolean = true,
     // Search: TMDB title suggestions while typing
-    val useSearchSuggestions: Boolean = true
+    val useSearchSuggestions: Boolean = true,
+    // User's own TMDB API key; when set it replaces the built-in key for every TMDB request
+    val apiKey: String = ""
 )
