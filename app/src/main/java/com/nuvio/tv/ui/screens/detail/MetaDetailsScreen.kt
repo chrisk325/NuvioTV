@@ -143,7 +143,8 @@ import com.nuvio.tv.ui.components.PlayManualOverrideDialog
 import com.nuvio.tv.ui.components.SynopsisOverlay
 import com.nuvio.tv.ui.components.TrailerPlayer
 import com.nuvio.tv.ui.components.posteroptions.TrackingRemovalConfirmationDialog
-import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_LIST_KEY
+import com.nuvio.tv.core.tracking.localLibraryStatusTabs
+import com.nuvio.tv.core.tracking.providerId
 import com.nuvio.tv.core.tracking.supportsMembershipFor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -707,10 +708,15 @@ fun MetaDetailsScreen(
                     animationSpec = tween(durationMillis = 800),
                     label = "loadingBackdropFade"
                 )
+                // The card the title was opened from stands in while its details load: its
+                // backdrop behind the page and its logo or title in the hero.
+                val listedPreview = viewModel.listedPreview
+                val loadingBackdropUrl = heroBackdropUrl?.takeIf { it.isNotBlank() }
+                    ?: listedPreview?.backdropUrl?.takeIf { it.isNotBlank() }
                 if (playOnLoad && !playOnLoadReturnContentRevealed) {
                     PlaybackHandoffBackdrop(backdropUrl = heroBackdropUrl)
                 } else {
-                    if (!heroBackdropUrl.isNullOrBlank()) {
+                    if (!loadingBackdropUrl.isNullOrBlank()) {
                         val localContext = LocalContext.current
                         val localDensity = LocalDensity.current
                         val configuration = LocalConfiguration.current
@@ -720,9 +726,9 @@ fun MetaDetailsScreen(
                         val loadingBackdropHeightPx = remember(configuration, localDensity) {
                             with(localDensity) { configuration.screenHeightDp.dp.roundToPx() }
                         }
-                        val loadingBackdropRequest = remember(localContext, heroBackdropUrl, loadingBackdropWidthPx, loadingBackdropHeightPx) {
+                        val loadingBackdropRequest = remember(localContext, loadingBackdropUrl, loadingBackdropWidthPx, loadingBackdropHeightPx) {
                             ImageRequest.Builder(localContext)
-                                .data(heroBackdropUrl)
+                                .data(loadingBackdropUrl)
                                 .crossfade(false)
                                 .size(width = loadingBackdropWidthPx, height = loadingBackdropHeightPx)
                                 .build()
@@ -748,7 +754,10 @@ fun MetaDetailsScreen(
                     }
                     if (!(uiState.isTrailerPlaying && loadingTrailerRendering)) {
                         MetaDetailsSkeleton(
-                            backdropAware = !heroBackdropUrl.isNullOrBlank() || loadingTrailerUrl != null
+                            backdropAware = !loadingBackdropUrl.isNullOrBlank() || loadingTrailerUrl != null,
+                            heroTitle = listedPreview?.let { preview ->
+                                @Composable { DetailsLoadingHeroTitle(preview) }
+                            }
                         )
                     }
                 }
@@ -1159,19 +1168,15 @@ fun MetaDetailsScreen(
         }
 
         if (uiState.showListPicker) {
-            val nuvioListTab = LibraryListTab(
-                key = LOCAL_LIBRARY_LIST_KEY,
-                title = stringResource(R.string.trakt_library_source_nuvio),
-                type = LibraryListTab.Type.WATCHLIST
-            )
             val contentType = uiState.meta?.apiType?.lowercase().orEmpty()
             val providerTabs = uiState.libraryListTabs.filter { tab ->
                 tab.supportsMembershipFor(contentType)
             }
-            val combinedTabs = listOf(nuvioListTab) + providerTabs
+            val combinedTabs = localLibraryStatusTabs(contentType) + providerTabs
             PosterListPickerDialog(
                 title = uiState.meta?.name ?: stringResource(R.string.detail_lists_fallback),
                 tabs = combinedTabs,
+                preferredProviderId = uiState.librarySourceMode.providerId?.storageId,
                 membership = uiState.pickerMembership,
                 isPending = uiState.pickerPending,
                 error = uiState.pickerError,

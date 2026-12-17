@@ -2,6 +2,7 @@ package com.nuvio.tv.core.sync
 
 import com.nuvio.tv.core.sync.library.LibrarySyncLocalStore
 import com.nuvio.tv.core.sync.library.LibrarySyncRemoteDataSource
+import com.nuvio.tv.domain.model.LIBRARY_SNAPSHOT_VERSION
 import com.nuvio.tv.domain.model.LibraryDeltaApplyResult
 import com.nuvio.tv.domain.model.LibraryDeltaEvent
 import com.nuvio.tv.domain.model.LibrarySnapshotApplyResult
@@ -43,6 +44,21 @@ class LibrarySyncServiceTest {
     }
 
     @Test
+    fun storeFromBeforeStatusesPullsOneSnapshotAgain() = runBlocking {
+        val local = InMemoryLibrarySyncStore(LibrarySyncState(deltaInitialized = true, deltaCursorEventId = 4L))
+        val remote = FakeLibrarySyncRemote(
+            snapshot = listOf(libraryItem("snapshot").copy(status = "completed", statusUpdatedAt = 9L)),
+            cursor = 10L
+        )
+        val service = LibrarySyncService(remote, local)
+
+        assertTrue(service.syncFromRemote(profileId = 3).getOrThrow().usedSnapshot)
+        assertEquals(LIBRARY_SNAPSHOT_VERSION, local.state.snapshotVersion)
+        assertEquals("completed", local.state.items.single().status)
+        assertTrue(!service.syncFromRemote(profileId = 3).getOrThrow().usedSnapshot)
+    }
+
+    @Test
     fun deltaSyncConsumesMoreThanTwoPages() = runBlocking {
         val events = (1..1_201).map { index ->
             LibraryDeltaEvent(
@@ -52,7 +68,7 @@ class LibrarySyncServiceTest {
             )
         }
         val local = InMemoryLibrarySyncStore(
-            LibrarySyncState(deltaInitialized = true)
+            LibrarySyncState(deltaInitialized = true, snapshotVersion = LIBRARY_SNAPSHOT_VERSION)
         )
         val remote = FakeLibrarySyncRemote(events = events)
         val service = LibrarySyncService(remote, local)
@@ -74,7 +90,8 @@ class LibrarySyncServiceTest {
         val pendingState = LibrarySyncReducer.upsertLocal(
             state = LibrarySyncState(
                 deltaCursorEventId = 4L,
-                deltaInitialized = true
+                deltaInitialized = true,
+                snapshotVersion = LIBRARY_SNAPSHOT_VERSION
             ),
             item = localItem,
             nowEpochMs = 1L
@@ -101,7 +118,8 @@ class LibrarySyncServiceTest {
         val pendingState = LibrarySyncReducer.deleteLocal(
             state = LibrarySyncState(
                 items = listOf(libraryItem("final")),
-                deltaInitialized = true
+                deltaInitialized = true,
+                snapshotVersion = LIBRARY_SNAPSHOT_VERSION
             ),
             contentId = "final",
             contentType = "movie"
@@ -123,7 +141,8 @@ class LibrarySyncServiceTest {
         val pendingState = LibrarySyncReducer.deleteLocal(
             state = LibrarySyncState(
                 items = listOf(libraryItem("retry")),
-                deltaInitialized = true
+                deltaInitialized = true,
+                snapshotVersion = LIBRARY_SNAPSHOT_VERSION
             ),
             contentId = "retry",
             contentType = "movie"

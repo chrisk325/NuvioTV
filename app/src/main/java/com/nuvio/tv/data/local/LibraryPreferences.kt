@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -13,6 +14,7 @@ import com.nuvio.tv.core.sync.library.LibrarySyncLocalStore
 import com.nuvio.tv.domain.model.LibraryDeltaApplyResult
 import com.nuvio.tv.domain.model.LibraryDeltaEvent
 import com.nuvio.tv.domain.model.LibrarySnapshotApplyResult
+import com.nuvio.tv.domain.model.LibraryStatusChange
 import com.nuvio.tv.domain.model.LibrarySyncKey
 import com.nuvio.tv.domain.model.LibrarySyncReducer
 import com.nuvio.tv.domain.model.LibrarySyncState
@@ -41,6 +43,7 @@ class LibraryPreferences @Inject constructor(
     private val pendingUpsertKeysKey = stringSetPreferencesKey("library_pending_upserts")
     private val pendingDeleteKeysKey = stringSetPreferencesKey("library_pending_deletes")
     private val mutationRevisionKey = longPreferencesKey("library_mutation_revision")
+    private val snapshotVersionKey = intPreferencesKey("library_snapshot_version")
     private val serverShelvesAsGridKey = booleanPreferencesKey("library_server_shelves_grid")
 
     private fun store(profileId: Int = profileManager.activeProfileId.value) =
@@ -145,6 +148,34 @@ class LibraryPreferences @Inject constructor(
         }
     }
 
+    suspend fun findItem(
+        itemId: String,
+        itemType: String,
+        profileId: Int = profileManager.activeProfileId.value
+    ): SavedLibraryItem? {
+        return getSyncState(profileId).items.firstOrNull { item ->
+            item.id == itemId && item.type.equals(itemType, ignoreCase = true)
+        }
+    }
+
+    /** Sets the statuses of saved titles; returns how many changed. */
+    suspend fun setStatuses(
+        changes: Collection<LibraryStatusChange>,
+        profileId: Int = profileManager.activeProfileId.value
+    ): Int {
+        if (changes.isEmpty()) return 0
+        var affected = 0
+        store(profileId).edit { preferences ->
+            val result = LibrarySyncReducer.setStatuses(
+                state = preferences.toLibrarySyncState(),
+                changes = changes
+            )
+            affected = result.affectedCount
+            if (affected > 0) preferences.writeLibrarySyncState(result.state)
+        }
+        return affected
+    }
+
     suspend fun getAllItems(
         profileId: Int = profileManager.activeProfileId.value
     ): List<SavedLibraryItem> {
@@ -243,7 +274,8 @@ class LibraryPreferences @Inject constructor(
                 deltaInitialized = this[deltaInitializedKey] ?: false,
                 pendingUpsertKeys = decodeSet(pendingUpsertKeysKey, LibrarySyncKey::class.java),
                 pendingDeleteKeys = decodeSet(pendingDeleteKeysKey, LibrarySyncKey::class.java),
-                mutationRevision = this[mutationRevisionKey] ?: 0L
+                mutationRevision = this[mutationRevisionKey] ?: 0L,
+                snapshotVersion = this[snapshotVersionKey] ?: 0
             )
         )
     }
@@ -256,6 +288,7 @@ class LibraryPreferences @Inject constructor(
         this[pendingUpsertKeysKey] = sanitized.pendingUpsertKeys.map(gson::toJson).toSet()
         this[pendingDeleteKeysKey] = sanitized.pendingDeleteKeys.map(gson::toJson).toSet()
         this[mutationRevisionKey] = sanitized.mutationRevision
+        this[snapshotVersionKey] = sanitized.snapshotVersion
     }
 
     private fun <T> Preferences.decodeSet(

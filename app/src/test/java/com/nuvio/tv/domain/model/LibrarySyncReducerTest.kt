@@ -193,6 +193,73 @@ class LibrarySyncReducerTest {
         assertFalse(result.preservedLocalItems)
     }
 
+    @Test
+    fun savingWithoutStatusStartsAsPlanToWatchAndKeepsAnEarlierStatus() {
+        val first = LibrarySyncReducer.upsertLocal(
+            state = LibrarySyncState(deltaInitialized = true),
+            item = libraryItem("item", addedAt = 0L),
+            nowEpochMs = 5L
+        )
+        assertEquals("plantowatch", first.items.single().status)
+        assertEquals(5L, first.items.single().statusUpdatedAt)
+
+        val completed = LibrarySyncReducer.setStatuses(
+            state = first,
+            changes = listOf(LibraryStatusChange("item", "movie", com.nuvio.tv.core.tracking.TrackingListStatus.COMPLETED, 9L))
+        )
+        assertEquals(1, completed.affectedCount)
+
+        val resaved = LibrarySyncReducer.upsertLocal(
+            state = completed.state,
+            item = libraryItem("item", addedAt = 20L),
+            nowEpochMs = 20L
+        )
+        assertEquals("completed", resaved.items.single().status)
+        assertEquals(9L, resaved.items.single().statusUpdatedAt)
+    }
+
+    @Test
+    fun olderStatusChangeIsIgnored() {
+        val state = LibrarySyncState(
+            items = listOf(libraryItem("item").copy(status = "watching", statusUpdatedAt = 50L)),
+            deltaInitialized = true
+        )
+
+        val result = LibrarySyncReducer.setStatuses(
+            state = state,
+            changes = listOf(LibraryStatusChange("item", "movie", com.nuvio.tv.core.tracking.TrackingListStatus.DROPPED, 40L))
+        )
+
+        assertEquals(0, result.affectedCount)
+        assertEquals("watching", result.state.items.single().status)
+    }
+
+    @Test
+    fun snapshotKeepsLocalStatusWhenServerHasNoneAndTakesNewerRemoteStatusForPendingItems() {
+        val unsent = libraryItem("pending").copy(status = "watching", statusUpdatedAt = 10L)
+        val synced = libraryItem("synced").copy(status = "dropped", statusUpdatedAt = 3L)
+        val state = LibrarySyncState(
+            items = listOf(unsent, synced),
+            pendingUpsertKeys = listOf(unsent.toLibrarySyncKey()),
+            deltaInitialized = true
+        )
+
+        val result = LibrarySyncReducer.applySnapshot(
+            state = state,
+            remoteItems = listOf(
+                libraryItem("pending").copy(status = "completed", statusUpdatedAt = 20L),
+                libraryItem("synced")
+            ),
+            cursorEventId = 1L
+        )
+
+        val byId = result.state.items.associateBy { it.id }
+        assertEquals("completed", byId.getValue("pending").status)
+        assertEquals("dropped", byId.getValue("synced").status)
+        // A server without statuses is asked for a full pull again next time.
+        assertEquals(0, result.state.snapshotVersion)
+    }
+
     private fun libraryItem(
         id: String,
         addedAt: Long = 1L,

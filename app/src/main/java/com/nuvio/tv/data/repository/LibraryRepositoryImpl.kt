@@ -10,13 +10,22 @@ import com.nuvio.tv.core.tracking.TrackingListManager
 import com.nuvio.tv.core.tracking.TrackingLibraryProviderRegistry
 import com.nuvio.tv.core.tracking.TrackingMembershipApplyResult
 import com.nuvio.tv.core.tracking.TrackingProviderId
-import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_LIST_KEY
+import com.nuvio.tv.core.tracking.TrackingListStatus
+import com.nuvio.tv.core.tracking.isLocalLibraryStatusKey
+import com.nuvio.tv.core.tracking.localLibraryMembership
+import com.nuvio.tv.core.tracking.localLibraryStatusKey
+import com.nuvio.tv.core.tracking.localLibraryStatusTabs
+import com.nuvio.tv.core.tracking.selectedLocalLibraryStatus
 import com.nuvio.tv.core.tracking.TrackingMembershipMutationException
 import com.nuvio.tv.core.tracking.dispatchTrackingMembershipChanges
 import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.core.tracking.effectiveLibrarySourceMode
 import com.nuvio.tv.core.tracking.providerId
 import com.nuvio.tv.data.local.LibraryPreferences
+import com.nuvio.tv.data.local.WatchedSeriesStateHolder
+import com.nuvio.tv.domain.model.LibraryStatusChange
+import com.nuvio.tv.domain.model.LibraryStatusRules
+import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.mediaserver.ServerFavorites
 import com.nuvio.tv.data.mediaserver.ServerItemRef
@@ -64,6 +73,8 @@ class LibraryRepositoryImpl @Inject constructor(
     private val profileManager: ProfileManager,
     private val addonEventDispatcher: AddonEventDispatcher,
     private val serverFavorites: dagger.Lazy<ServerFavorites>,
+    private val watchProgressRepository: dagger.Lazy<WatchProgressRepository>,
+    private val watchedSeriesStateHolder: dagger.Lazy<WatchedSeriesStateHolder>,
 ) : LibraryRepository {
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -76,7 +87,7 @@ class LibraryRepositoryImpl @Inject constructor(
     @Volatile
     var hasCompletedInitialPull = false
 
-    private fun triggerRemoteSync(profileId: Int) {
+    internal fun triggerRemoteSync(profileId: Int) {
         if (!hasCompletedInitialPull) return
         if (!authManager.isAuthenticated) return
         syncJob?.cancel()
@@ -130,7 +141,9 @@ class LibraryRepositoryImpl @Inject constructor(
                             genres = saved.genres,
                             addonBaseUrl = saved.addonBaseUrl,
                             listedAt = saved.addedAt,
-                            rawPosterUrl = saved.poster
+                            rawPosterUrl = saved.poster,
+                            listKeys = setOf(localLibraryStatusKey(saved.effectiveStatus)),
+                            libraryStatus = saved.effectiveStatus
                         )
                     }
                 }
@@ -143,7 +156,8 @@ class LibraryRepositoryImpl @Inject constructor(
             mode.providerId
                 ?.let(trackingProviders::provider)
                 ?.tabs
-                ?: flowOf(emptyList())
+                // The Nuvio library's sections are its statuses.
+                ?: flowOf(localLibraryStatusTabs())
         }
         .distinctUntilChanged()
 
@@ -225,6 +239,7 @@ class LibraryRepositoryImpl @Inject constructor(
             itemType = item.itemType,
             profileId = profileId
         )
+        var addedStatus: TrackingListStatus? = null
         if (isInLocal) {
             libraryPreferences.removeItem(
                 itemId = item.itemId,
@@ -232,25 +247,47 @@ class LibraryRepositoryImpl @Inject constructor(
                 profileId = profileId
             )
         } else {
+            val saved = item.toSavedLibraryItem()
+            val status = initialStatus(saved)
             libraryPreferences.addItem(
-                item = item.toSavedLibraryItem(),
+                item = saved.copy(status = status.wireValue, statusUpdatedAt = 0L),
                 profileId = profileId
             )
+            addedStatus = status
         }
         triggerRemoteSync(profileId)
-        return TrackingMembershipApplyResult()
+        return TrackingMembershipApplyResult(addedStatus = addedStatus)
     }
+
+    /** A title already watched in part or in full is saved as Watching or Completed, else to watch. */
+    private suspend fun initialStatus(item: SavedLibraryItem): TrackingListStatus =
+        runCatching {
+            // Saving never waits long on watch history; the automation catches up later.
+            kotlinx.coroutines.withTimeoutOrNull(INITIAL_STATUS_TIMEOUT_MS) {
+                val progress = watchProgressRepository.get()
+                LibraryStatusRules.initialStatus(
+                    item = item,
+                    progress = progress.allProgress.first(),
+                    watched = progress.watchedItems.first(),
+                    fullyWatchedSeriesIds = watchedSeriesStateHolder.get().fullyWatchedSeriesIds.value
+                )
+            } ?: TrackingListStatus.PLAN_TO_WATCH
+        }.getOrElse { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            Log.w("LibraryRepo", "Could not work out the starting status for ${item.id}", error)
+            TrackingListStatus.PLAN_TO_WATCH
+        }
 
     override suspend fun getMembershipSnapshot(item: LibraryEntryInput): ListMembershipSnapshot {
         val profileId = profileManager.activeProfileId.value
-        val inLocal = libraryPreferences.containsItem(
+        val localStatus = libraryPreferences.findItem(
             itemId = item.itemId,
             itemType = item.itemType,
             profileId = profileId
-        )
+        )?.effectiveStatus
 
-        val membership = mutableMapOf<String, Boolean>()
-        membership[LOCAL_LIBRARY_LIST_KEY] = inLocal
+        val membership = linkedMapOf<String, Boolean>()
+        membership.putAll(localLibraryMembership(localStatus))
 
         if (!item.isServerItem) {
             trackingProviders.providers().forEach { provider ->
@@ -322,26 +359,42 @@ class LibraryRepositoryImpl @Inject constructor(
         }
 
         val profileId = profileManager.activeProfileId.value
-        val localDesired = desired[LOCAL_LIBRARY_LIST_KEY] == true
-        val currentlyInLocal = libraryPreferences.containsItem(
-            itemId = item.itemId,
-            itemType = item.itemType,
-            profileId = profileId
-        )
-        if (localDesired != currentlyInLocal) {
-            if (localDesired) {
-                libraryPreferences.addItem(
-                    item = item.toSavedLibraryItem(),
-                    profileId = profileId
-                )
-            } else {
-                libraryPreferences.removeItem(
-                    itemId = item.itemId,
-                    itemType = item.itemType,
-                    profileId = profileId
-                )
+        // Only a picker that showed the Nuvio library's statuses can change them.
+        if (desired.keys.any(::isLocalLibraryStatusKey)) {
+            val localDesired = selectedLocalLibraryStatus(desired)
+            val existing = libraryPreferences.findItem(
+                itemId = item.itemId,
+                itemType = item.itemType,
+                profileId = profileId
+            )
+            if (localDesired != existing?.effectiveStatus) {
+                when {
+                    localDesired == null -> libraryPreferences.removeItem(
+                        itemId = item.itemId,
+                        itemType = item.itemType,
+                        profileId = profileId
+                    )
+                    existing == null -> libraryPreferences.addItem(
+                        item = item.toSavedLibraryItem().copy(
+                            status = localDesired.wireValue,
+                            statusUpdatedAt = 0L
+                        ),
+                        profileId = profileId
+                    )
+                    else -> libraryPreferences.setStatuses(
+                        changes = listOf(
+                            LibraryStatusChange(
+                                contentId = existing.id,
+                                contentType = existing.type,
+                                status = localDesired,
+                                statusUpdatedAt = maxOf(System.currentTimeMillis(), existing.statusUpdatedAt + 1L)
+                            )
+                        ),
+                        profileId = profileId
+                    )
+                }
+                triggerRemoteSync(profileId)
             }
-            triggerRemoteSync(profileId)
         }
 
         val failures = dispatchTrackingMembershipChanges(
@@ -429,6 +482,8 @@ class LibraryRepositoryImpl @Inject constructor(
         }
     }
 }
+
+private const val INITIAL_STATUS_TIMEOUT_MS = 1_500L
 
 private val LibraryEntryInput.isServerItem: Boolean
     get() = ServerItemRef.isServerId(itemId)

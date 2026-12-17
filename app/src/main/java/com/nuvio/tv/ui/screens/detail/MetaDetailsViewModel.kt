@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.domain.model.titleResId
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -145,6 +146,9 @@ class MetaDetailsViewModel @Inject constructor(
     private var serverFavoriteId: String? = null
 
     private val itemType: String = savedStateHandle["itemType"] ?: ""
+
+    /** The card this title was opened from, shown while its details load. */
+    val listedPreview: com.nuvio.tv.domain.model.MetaPreview? = ListedPreviews.find(itemType, itemId)
     private val preferredAddonBaseUrl: String? = savedStateHandle["addonBaseUrl"]
 
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
@@ -2418,10 +2422,14 @@ class MetaDetailsViewModel @Inject constructor(
                 }
                 pendingDefaultLibraryToggle = null
                 _uiState.update { it.copy(defaultLibraryTogglePending = false) }
-                val message = if (wasInLibrary || wasInWatchlist) {
-                    localizedContext.getString(R.string.detail_removed_from_library)
-                } else {
-                    localizedContext.getString(R.string.detail_added_to_library)
+                val addedStatus = result.addedStatus
+                val message = when {
+                    addedStatus != null -> localizedContext.getString(
+                        R.string.library_added_to_status,
+                        localizedContext.getString(addedStatus.titleResId)
+                    )
+                    wasInLibrary || wasInWatchlist -> localizedContext.getString(R.string.detail_removed_from_library)
+                    else -> localizedContext.getString(R.string.detail_added_to_library)
                 }
                 showMessage(message)
             }.onFailure { error ->

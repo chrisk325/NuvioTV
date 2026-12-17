@@ -121,10 +121,6 @@ fun HomeViewModel.togglePosterLibrary(item: MetaPreview, addonBaseUrl: String?) 
 }
 
 fun HomeViewModel.openPosterListPicker(item: MetaPreview, addonBaseUrl: String?) {
-    if (_uiState.value.librarySourceMode == LibrarySourceMode.LOCAL) {
-        togglePosterLibrary(item, addonBaseUrl)
-        return
-    }
     val input = item.toLibraryEntryInput(addonBaseUrl)
     activePosterListPickerInput = input
 
@@ -188,7 +184,6 @@ fun HomeViewModel.togglePosterListPickerMembership(listKey: String) {
 
 fun HomeViewModel.savePosterListPickerMembership() {
     if (_uiState.value.posterListPickerPending) return
-    if (_uiState.value.librarySourceMode == LibrarySourceMode.LOCAL) return
     val input = activePosterListPickerInput ?: return
     val changes = ListMembershipChanges(
         desiredMembership = _uiState.value.posterListPickerMembership

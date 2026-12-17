@@ -39,11 +39,16 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalImpact
 import com.nuvio.tv.core.tracking.TrackingMembershipRemovalConfirmation
-import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_LIST_KEY
+import com.nuvio.tv.core.tracking.localLibraryStatusTabs
+import com.nuvio.tv.core.tracking.providerId
 import com.nuvio.tv.core.tracking.supportsMembershipFor
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.isSeriesLikeType
 import com.nuvio.tv.domain.model.localizedMembershipTitle
+import com.nuvio.tv.domain.model.localizedTitle
+import com.nuvio.tv.core.tracking.TrackingProviderId
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.semantics.selected
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.ui.components.NuvioDialog
 
@@ -60,7 +65,9 @@ fun PosterOptionsDialog(
     onDetails: () -> Unit,
     onToggleLibrary: () -> Unit,
     onToggleWatched: () -> Unit,
-    extraOptions: @Composable () -> Unit = {}
+    extraOptions: @Composable () -> Unit = {},
+    /** Opens the list picker: the Nuvio library's statuses and any connected tracker's lists. */
+    onManageLists: () -> Unit = {}
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
 
@@ -96,16 +103,25 @@ fun PosterOptionsDialog(
             )
         ) {
             Text(
-                if (showManageLists) {
-                    stringResource(R.string.library_manage_lists)
+                if (isInLibrary) {
+                    stringResource(R.string.hero_remove_from_library)
                 } else {
-                    if (isInLibrary) {
-                        stringResource(R.string.hero_remove_from_library)
-                    } else {
-                        stringResource(R.string.hero_add_to_library)
-                    }
+                    stringResource(R.string.hero_add_to_library)
                 }
             )
+        }
+
+        if (showManageLists) {
+            Button(
+                onClick = onManageLists,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    contentColor = NuvioTheme.colors.TextPrimary
+                )
+            ) {
+                Text(stringResource(R.string.library_manage_lists))
+            }
         }
 
         Button(
@@ -140,12 +156,32 @@ fun PosterListPickerDialog(
     error: String?,
     onToggle: (String) -> Unit,
     onSave: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** The library source in use; its lists are focused first. Null for the Nuvio library. */
+    preferredProviderId: String? = null
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
+    // Lists grouped by where they live (the Nuvio library first), each under its own heading
+    // when more than one source is shown.
+    val sources = remember(tabs) {
+        tabs.filter { it.isMembershipDestination }.groupBy { it.trackingProviderId }.toList()
+    }
+    val showSourceTitles = sources.size > 1
+    val preferredSource = sources.firstOrNull { (providerId, _) -> providerId == preferredProviderId }
+        ?: sources.firstOrNull()
+    val focusedKey = preferredSource?.second?.firstOrNull()?.key
+    val preferredIndex = remember(sources, preferredProviderId) {
+        val sourceIndex = preferredSource?.let { source -> sources.indexOf(source) } ?: -1
+        if (!showSourceTitles || sourceIndex <= 0) {
+            0
+        } else {
+            sources.take(sourceIndex).sumOf { (_, sourceTabs) -> sourceTabs.size + 1 }
+        }
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = preferredIndex)
 
     LaunchedEffect(Unit) {
-        primaryFocusRequester.requestFocus()
+        runCatching { primaryFocusRequester.requestFocus() }
     }
 
     NuvioDialog(
@@ -163,46 +199,65 @@ fun PosterListPickerDialog(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 300.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(tabs, key = { it.key }) { tab ->
-                val selected = membership[tab.key] == true
-                Button(
-                    onClick = { onToggle(tab.key) },
-                    enabled = !isPending,
-                    modifier = (if (tab.key == tabs.firstOrNull()?.key) {
-                        Modifier
-                            .fillMaxWidth()
-                            .focusRequester(primaryFocusRequester)
-                    } else {
-                        Modifier.fillMaxWidth()
-                    }).semantics {
-                        role = Role.Checkbox
-                        toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
-                    },
-                    colors = ButtonDefaults.colors(
-                        containerColor = NuvioTheme.colors.BackgroundCard,
-                        contentColor = NuvioTheme.colors.TextPrimary
-                    )
-                ) {
-                    Text(
-                        text = tab.localizedMembershipTitle(),
-                        modifier = Modifier.weight(1f),
-                        fontWeight = if (selected) FontWeight.SemiBold else null,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .padding(start = 12.dp)
-                                .size(20.dp)
+            sources.forEach { (providerId, sourceTabs) ->
+                if (showSourceTitles) {
+                    item(key = "source:${providerId ?: "nuvio"}") {
+                        Text(
+                            text = trackingSourceTitle(providerId),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = NuvioTheme.colors.TextSecondary,
+                            modifier = Modifier.padding(top = 8.dp)
                         )
+                    }
+                }
+                items(sourceTabs, key = { it.key }) { tab ->
+                    val selected = membership[tab.key] == true
+                    val isChoice = tab.selectionGroup != null
+                    Button(
+                        onClick = { onToggle(tab.key) },
+                        enabled = !isPending,
+                        modifier = (if (tab.key == focusedKey) {
+                            Modifier
+                                .fillMaxWidth()
+                                .focusRequester(primaryFocusRequester)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }).semantics {
+                            if (isChoice) {
+                                role = Role.RadioButton
+                                this.selected = selected
+                            } else {
+                                role = Role.Checkbox
+                                toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+                            }
+                        },
+                        colors = ButtonDefaults.colors(
+                            containerColor = NuvioTheme.colors.BackgroundCard,
+                            contentColor = NuvioTheme.colors.TextPrimary
+                        )
+                    ) {
+                        Text(
+                            text = if (showSourceTitles) tab.localizedTitle() else tab.localizedMembershipTitle(),
+                            modifier = Modifier.weight(1f),
+                            fontWeight = if (selected) FontWeight.SemiBold else null,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .padding(start = 12.dp)
+                                    .size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -238,7 +293,7 @@ fun PosterOptionsHost(
             title = target.name,
             isInLibrary = state.isInLibrary,
             isLibraryPending = state.isLibraryPending,
-            showManageLists = state.librarySourceMode != LibrarySourceMode.LOCAL,
+            showManageLists = true,
             isWatched = state.isWatched,
             isWatchedPending = state.isWatchedPending,
             onDismiss = { controller.dismiss() },
@@ -247,13 +302,10 @@ fun PosterOptionsHost(
                 controller.dismiss()
             },
             onToggleLibrary = {
-                if (state.librarySourceMode != LibrarySourceMode.LOCAL) {
-                    controller.openListPicker()
-                } else {
-                    controller.toggleLibrary()
-                    controller.dismiss()
-                }
+                controller.toggleLibrary()
+                controller.dismiss()
             },
+            onManageLists = { controller.openListPicker() },
             onToggleWatched = {
                 if (isSeries) {
                     controller.toggleSeriesWatched()
@@ -273,18 +325,14 @@ fun PosterOptionsHost(
     }
 
     if (state.listPickerActive) {
-        val localTab = LibraryListTab(
-            key = LOCAL_LIBRARY_LIST_KEY,
-            title = stringResource(R.string.trakt_library_source_nuvio),
-            type = LibraryListTab.Type.WATCHLIST
-        )
         val contentType = state.listPickerContentType.orEmpty()
         val destinationTabs = state.libraryListTabs.filter { tab ->
             tab.supportsMembershipFor(contentType)
         }
         PosterListPickerDialog(
             title = state.listPickerTitle.orEmpty(),
-            tabs = listOf(localTab) + destinationTabs,
+            tabs = localLibraryStatusTabs(contentType) + destinationTabs,
+            preferredProviderId = state.librarySourceMode.providerId?.storageId,
             membership = state.listPickerMembership,
             isPending = state.listPickerPending,
             error = state.listPickerError,
@@ -351,3 +399,13 @@ fun TrackingRemovalConfirmationDialog(
         }
     }
 }
+
+@Composable
+private fun trackingSourceTitle(providerId: String?): String =
+    when (TrackingProviderId.fromStorage(providerId)) {
+        TrackingProviderId.TRAKT -> stringResource(R.string.trakt_name)
+        TrackingProviderId.SIMKL -> stringResource(R.string.simkl_name)
+        TrackingProviderId.MDBLIST -> stringResource(R.string.mdblist_name)
+        TrackingProviderId.ANILIST -> stringResource(R.string.anilist_name)
+        null -> stringResource(R.string.trakt_library_source_nuvio)
+    }

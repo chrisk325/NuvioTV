@@ -59,6 +59,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var imagePerformancePreferences: ImagePerformancePreferences
     @Inject lateinit var simklAnimeIdPreferenceHolder: SimklAnimeIdPreferenceHolder
     @Inject lateinit var serverUserStateProjection: ServerUserStateProjection
+    @Inject lateinit var libraryStatusAutomation: com.nuvio.tv.data.repository.LibraryStatusAutomation
+    @Inject lateinit var detailsPrefetcher: com.nuvio.tv.ui.screens.detail.DetailsPrefetcher
     @Inject lateinit var plexArtworkSigner: PlexArtworkSigner
     @Inject lateinit var siloArtworkRefresher: SiloArtworkRefresher
     @Inject lateinit var aioMetadataBootstrap: com.nuvio.tv.core.aiometadata.AioMetadataBootstrap
@@ -117,6 +119,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         PluginRuntimeHooks.onApplicationCreate(this)
         androidTvChannelSyncService.start()
         serverUserStateProjection.start()
+        libraryStatusAutomation.start()
+        com.nuvio.tv.ui.screens.detail.DetailsPrefetch.install(detailsPrefetcher)
         // Builds libass's font cache in the background if there's none yet, so the first ASS
         // playback doesn't scan every system font before its first subtitle.
         com.nuvio.tv.core.player.libass.LibassCaches.warmUpInBackground(this)

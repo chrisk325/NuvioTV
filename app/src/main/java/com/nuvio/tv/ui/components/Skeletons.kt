@@ -112,7 +112,11 @@ fun StreamCardSkeleton(
 }
 
 @Composable
-fun MetaDetailsSkeleton(backdropAware: Boolean = false) {
+fun MetaDetailsSkeleton(
+    backdropAware: Boolean = false,
+    /** Shown in place of the hero's logo placeholder, e.g. the card's logo or title while it loads. */
+    heroTitle: (@Composable () -> Unit)? = null
+) {
     val shimmer = rememberSkeletonShimmer(backdropAware = backdropAware)
     val episodeCardColor = if (backdropAware) {
         NuvioTheme.colors.BackgroundCard.copy(alpha = 0.40f)
@@ -133,7 +137,7 @@ fun MetaDetailsSkeleton(backdropAware: Boolean = false) {
             modifier = Modifier.fillMaxSize()
         ) {
             item {
-                MetaHeroSkeleton(shimmer = shimmer)
+                MetaHeroSkeleton(shimmer = shimmer, heroTitle = heroTitle)
             }
 
             item {
@@ -218,7 +222,10 @@ private fun BackdropLoadingScrim() {
 }
 
 @Composable
-private fun MetaHeroSkeleton(shimmer: SkeletonShimmer) {
+private fun MetaHeroSkeleton(
+    shimmer: SkeletonShimmer,
+    heroTitle: (@Composable () -> Unit)? = null
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -231,12 +238,16 @@ private fun MetaHeroSkeleton(shimmer: SkeletonShimmer) {
                 .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.lg),
             verticalArrangement = Arrangement.Bottom
         ) {
-            ShimmerBar(
-                width = 0.4f,
-                height = 100.dp,
-                shimmer = shimmer,
-                cornerRadius = NuvioTheme.spacing.md
-            )
+            if (heroTitle != null) {
+                heroTitle()
+            } else {
+                ShimmerBar(
+                    width = 0.4f,
+                    height = 100.dp,
+                    shimmer = shimmer,
+                    cornerRadius = NuvioTheme.spacing.md
+                )
+            }
 
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 

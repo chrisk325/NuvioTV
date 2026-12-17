@@ -3,7 +3,10 @@ package com.nuvio.tv.domain.model
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
+import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_ALL_KEY
 import com.nuvio.tv.core.tracking.LOCAL_LIBRARY_LIST_KEY
+import com.nuvio.tv.core.tracking.TrackingListStatus
+import com.nuvio.tv.core.tracking.localLibraryStatusForKey
 import com.nuvio.tv.core.tracking.TrackingProviderId
 
 @Composable
@@ -22,6 +25,8 @@ fun LibraryListTab.localizedMembershipTitle(): String {
 fun LibraryListTab.localizedTitle(): String {
     return when {
         key == LOCAL_LIBRARY_LIST_KEY -> title
+        key == LOCAL_LIBRARY_ALL_KEY -> stringResource(R.string.library_type_all)
+        localLibraryStatusForKey(key) != null -> localLibraryStatusForKey(key)!!.localizedTitle()
         key == "simkl:status:watching" -> stringResource(R.string.library_status_watching)
         key == "simkl:status:plantowatch" -> stringResource(R.string.library_status_plan_to_watch)
         key == "simkl:status:hold" -> stringResource(R.string.library_status_on_hold)
@@ -31,3 +36,15 @@ fun LibraryListTab.localizedTitle(): String {
         else -> title
     }
 }
+
+@Composable
+fun TrackingListStatus.localizedTitle(): String = stringResource(titleResId)
+
+val TrackingListStatus.titleResId: Int
+    get() = when (this) {
+        TrackingListStatus.WATCHING -> R.string.library_status_watching
+        TrackingListStatus.PLAN_TO_WATCH -> R.string.library_status_plan_to_watch
+        TrackingListStatus.ON_HOLD -> R.string.library_status_on_hold
+        TrackingListStatus.COMPLETED -> R.string.library_status_completed
+        TrackingListStatus.DROPPED -> R.string.library_status_dropped
+    }

@@ -353,6 +353,10 @@ fun ContentCard(
                 .onPreviewKeyEvent { keyEvent ->
                     val native = keyEvent.nativeKeyEvent
                     if (native.action == AndroidKeyEvent.ACTION_DOWN) {
+                        // A card opens its title's page, so its details start loading as it is pressed.
+                        if (native.repeatCount == 0 && isSelectKey(native.keyCode)) {
+                            com.nuvio.tv.ui.screens.detail.DetailsPrefetch.prefetch(item)
+                        }
                         if (effectiveExpandEnabled && isFocused && shouldResetBackdropTimer(native)) {
                             interactionNonce++
                         }
