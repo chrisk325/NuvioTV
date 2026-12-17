@@ -19,6 +19,7 @@ import com.nuvio.tv.data.remote.api.TmdbVideoResult
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.MetaCastMember
 import com.nuvio.tv.domain.model.MetaCompany
+import com.nuvio.tv.domain.model.MetaNextEpisode
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.MetaTrailer
 import com.nuvio.tv.domain.model.PersonDetail
@@ -436,15 +437,15 @@ class TmdbMetadataService(
                 val hasCreator = creatorMembers.isNotEmpty() || creator.isNotEmpty()
                 val hasDirector = directorMembers.isNotEmpty() || director.isNotEmpty()
 
+                // The crew row shows directors and writers together. A series credits every
+                // episode's directors and writers, so its creators stand for the crew when known.
                 val exposedDirectorMembers = when {
                     tmdbType == "tv" && hasCreator -> creatorMembers
-                    tmdbType != "tv" && hasDirector -> directorMembers
-                    else -> emptyList()
+                    else -> directorMembers.take(MAX_CREW_MEMBERS)
                 }
                 val exposedWriterMembers = when {
                     tmdbType == "tv" && hasCreator -> emptyList()
-                    tmdbType != "tv" && hasDirector -> emptyList()
-                    else -> writerMembers
+                    else -> writerMembers.take((MAX_CREW_MEMBERS - exposedDirectorMembers.size).coerceAtLeast(0))
                 }
 
                 val exposedDirector = when {
@@ -493,7 +494,23 @@ class TmdbMetadataService(
                     collectionName = collectionName,
                     originalTitle = originalTitle,
                     alternativeTitles = altTitles,
-                    trailers = trailers
+                    trailers = trailers,
+                    tagline = details?.tagline?.trim()?.takeIf { it.isNotBlank() },
+                    releaseDate = (if (tmdbType == "tv") details?.firstAirDate else details?.releaseDate)
+                        ?.trim()?.takeIf { it.isNotBlank() },
+                    nextEpisodeToAir = details?.nextEpisodeToAir
+                        ?.takeIf { tmdbType == "tv" }
+                        ?.let { next ->
+                            val season = next.seasonNumber ?: return@let null
+                            val episode = next.episodeNumber ?: return@let null
+                            val airDate = next.airDate?.trim()?.takeIf { it.isNotBlank() } ?: return@let null
+                            MetaNextEpisode(
+                                season = season,
+                                episode = episode,
+                                airDate = airDate,
+                                title = next.name?.trim()?.takeIf { it.isNotBlank() }
+                            )
+                        }
                 )
                 enrichmentCache[cacheKey] = enrichment
                 requestDeferred.complete(enrichment)
@@ -1675,8 +1692,15 @@ data class TmdbEnrichment(
     val collectionName: String?,
     val originalTitle: String? = null,
     val alternativeTitles: List<String> = emptyList(),
-    val trailers: List<MetaTrailer> = emptyList()
+    val trailers: List<MetaTrailer> = emptyList(),
+    val tagline: String? = null,
+    /** The full release (movie) or first-air (series) date, as TMDB gives it (yyyy-MM-dd). */
+    val releaseDate: String? = null,
+    val nextEpisodeToAir: MetaNextEpisode? = null
 )
+
+/** The most directors and writers a title's crew row lists. */
+private const val MAX_CREW_MEMBERS = 20
 
 data class TmdbEpisodeEnrichment(
     val title: String?,

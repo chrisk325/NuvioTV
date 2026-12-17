@@ -51,6 +51,7 @@ import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.core.util.withAppLocale
 import com.nuvio.tv.core.util.isUnreleased
 import com.nuvio.tv.core.util.selectEpisodeReleaseValue
+import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import java.time.LocalDate
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -927,7 +928,10 @@ class MetaDetailsViewModel @Inject constructor(
             background = enrichment.backdrop,
             logo = enrichment.logo,
             description = enrichment.description,
+            tagline = enrichment.tagline,
             releaseInfo = enrichment.releaseInfo,
+            released = enrichment.releaseDate,
+            nextEpisodeToAir = enrichment.nextEpisodeToAir,
             status = enrichment.status,
             imdbRating = enrichment.rating?.toFloat(),
             genres = enrichment.genres,
@@ -935,7 +939,7 @@ class MetaDetailsViewModel @Inject constructor(
             director = enrichment.director,
             writer = enrichment.writer,
             cast = enrichment.castMembers.map { it.name },
-            castMembers = enrichment.castMembers,
+            castMembers = enrichment.directorMembers + enrichment.writerMembers + enrichment.castMembers,
             videos = emptyList(),
             productionCompanies = enrichment.productionCompanies,
             networks = enrichment.networks,
@@ -1705,7 +1709,8 @@ class MetaDetailsViewModel @Inject constructor(
         if (enrichment != null && settings.useBasicInfo) {
             updated = updated.copy(
                 name = enrichment.localizedTitle ?: updated.name,
-                description = enrichment.description ?: updated.description
+                description = enrichment.description ?: updated.description,
+                tagline = enrichment.tagline ?: updated.tagline
             )
             if (enrichment.genres.isNotEmpty()) {
                 updated = updated.copy(genres = enrichment.genres)
@@ -1721,6 +1726,12 @@ class MetaDetailsViewModel @Inject constructor(
             updated = updated.copy(
                 runtime = enrichment.runtimeMinutes?.toString() ?: updated.runtime,
                 status = enrichment.status ?: updated.status,
+                // An addon's own exact date is kept; TMDB's fills in when it has none.
+                released = updated.released
+                    ?.takeIf { parseEpisodeReleaseLocalDate(it) != null }
+                    ?: enrichment.releaseDate
+                    ?: updated.released,
+                nextEpisodeToAir = enrichment.nextEpisodeToAir ?: updated.nextEpisodeToAir,
                 ageRating = enrichment.ageRating ?: updated.ageRating,
                 country = enrichment.countries?.joinToString(", ") ?: updated.country,
                 language = enrichment.language ?: updated.language
@@ -1734,7 +1745,12 @@ class MetaDetailsViewModel @Inject constructor(
                 addAll(enrichment.castMembers)
             }
                 .filter { it.name.isNotBlank() }
-                .distinctBy { it.tmdbId ?: (it.name.lowercase() + "|" + (it.character ?: "")) }
+                // Crew and cast are listed in their own rows, so someone who both directs and
+                // acts stays in each; within the crew a director who also writes is listed once.
+                .distinctBy { member ->
+                    val group = if (isCrewRole(member.character)) "crew" else "cast"
+                    group + "|" + (member.tmdbId?.toString() ?: (member.name.lowercase() + "|" + (member.character ?: "")))
+                }
 
             if (peopleCredits.isNotEmpty()) {
                 updated = updated.copy(

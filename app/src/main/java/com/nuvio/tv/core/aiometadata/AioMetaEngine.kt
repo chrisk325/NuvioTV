@@ -187,6 +187,7 @@ internal object AioMetaEngine {
             imdbId?.let { put("imdb_id", it) }
             put("moviedb_id", tmdbId)
             put("description", describe(settings, details.str("overview"), "TMDB", certification))
+            details.str("tagline")?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagline", it) }
             putArt(art)
             putStrings("genres", genres)
             releaseDate?.let {
@@ -311,6 +312,7 @@ internal object AioMetaEngine {
             tvdbId?.let { put("tvdb_id", it.toString()) }
             put("moviedb_id", tmdbId)
             put("description", describe(settings, details.str("overview"), "TMDB", certification))
+            details.str("tagline")?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagline", it) }
             putArt(art)
             putStrings("genres", genres)
             val first = details.str("first_air_date")

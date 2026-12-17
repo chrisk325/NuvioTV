@@ -406,7 +406,17 @@ data class TmdbDetailsResponse(
     @Json(name = "last_air_date") val lastAirDate: String? = null,
     @Json(name = "status") val status: String? = null,
     @Json(name = "belongs_to_collection") val belongsToCollection: TmdbCollectionSummary? = null,
-    @Json(name = "seasons") val seasons: List<TmdbSeasonSummary>? = null
+    @Json(name = "seasons") val seasons: List<TmdbSeasonSummary>? = null,
+    @Json(name = "tagline") val tagline: String? = null,
+    @Json(name = "next_episode_to_air") val nextEpisodeToAir: TmdbNextEpisodeToAir? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TmdbNextEpisodeToAir(
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "air_date") val airDate: String? = null,
+    @Json(name = "season_number") val seasonNumber: Int? = null,
+    @Json(name = "episode_number") val episodeNumber: Int? = null
 )
 
 @JsonClass(generateAdapter = true)

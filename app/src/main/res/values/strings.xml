@@ -3880,4 +3880,16 @@
     <string name="settings_aiometadata_tvdb_show_settings_numbering">Episode order: %1$s · Seasons: %2$s</string>
     <string name="settings_aiometadata_tvdb_needs_key">Needs a TVDB API key.</string>
     <string name="settings_aiometadata_text_placeholder">Type a value</string>
+    <!-- Details: separate cast and crew rows, tagline and next episode -->
+    <string name="detail_tab_cast_only">Cast</string>
+    <string name="detail_tab_crew">Crew</string>
+    <plurals name="detail_next_episode_airs_in_weeks">
+        <item quantity="one">Airs in %d Week</item>
+        <item quantity="other">Airs in %d Weeks</item>
+    </plurals>
+    <plurals name="detail_next_episode_airs_in_months">
+        <item quantity="one">Airs in %d Month</item>
+        <item quantity="other">Airs in %d Months</item>
+    </plurals>
+    <string name="detail_next_episode_content_description">Next episode %1$s, %2$s, %3$s</string>
 </resources>

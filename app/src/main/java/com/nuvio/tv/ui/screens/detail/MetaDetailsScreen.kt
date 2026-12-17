@@ -170,6 +170,7 @@ private const val LEFT_GRADIENT_FADE_FRACTION = 0.78f
 
 private enum class PeopleSectionTab {
     CAST,
+    CREW,
     RATINGS,
     MORE_LIKE_THIS,
     TRAILER,
@@ -1402,6 +1403,7 @@ private fun MetaDetailsContent(
     val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
     val listState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
     val castRowListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
+    val crewRowListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
     val moreLikeThisListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
     val trailerListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
     val collectionListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
@@ -1409,6 +1411,7 @@ private fun MetaDetailsContent(
     val networkLogosListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
     val productionLogosListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
     var lastFocusedCastKey by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }
+    var lastFocusedCrewKey by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }
     var lastFocusedMoreLikeItemId by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }
     var lastFocusedTrailerId by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }
     var lastFocusedCollectionItemId by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }
@@ -1434,6 +1437,7 @@ private fun MetaDetailsContent(
     val heroPlayFocusRequester = if (synopsisTruncated) null else heroPlayButtonFocusRequester
     val randomEpisodeFocusRequester = remember { FocusRequester() }
     val castTabFocusRequester = remember { FocusRequester() }
+    val crewTabFocusRequester = remember { FocusRequester() }
     val moreLikeTabFocusRequester = remember { FocusRequester() }
     val trailerTabFocusRequester = remember { FocusRequester() }
     val collectionTabFocusRequester = remember { FocusRequester() }
@@ -1441,6 +1445,7 @@ private fun MetaDetailsContent(
     val ratingsContentFocusRequester = remember { FocusRequester() }
     val ratingsGridFocusRequester = remember { FocusRequester() }
     val castSectionFocusRequester = remember { FocusRequester() }
+    val crewSectionFocusRequester = remember { FocusRequester() }
     val moreLikeSectionFocusRequester = remember { FocusRequester() }
     val trailerSectionFocusRequester = remember { FocusRequester() }
     val collectionSectionFocusRequester = remember { FocusRequester() }
@@ -1452,6 +1457,8 @@ private fun MetaDetailsContent(
     var pendingRestoreType by rememberSaveable { mutableStateOf<RestoreTarget?>(null) }
     var pendingRestoreEpisodeId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingRestoreCastPersonId by rememberSaveable { mutableStateOf<Int?>(null) }
+    // Whether the person to restore focus to was opened from the crew row rather than the cast's.
+    var pendingRestoreFromCrew by rememberSaveable { mutableStateOf(false) }
     var pendingRestoreMoreLikeItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingRestoreCollectionItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingRestoreCompanyId by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -1668,8 +1675,9 @@ private fun MetaDetailsContent(
         pendingRestoreCompanyId = null
     }
 
-    fun markCastMemberRestore(personId: Int) {
+    fun markCastMemberRestore(personId: Int, fromCrew: Boolean = false) {
         capturePageScroll()
+        pendingRestoreFromCrew = fromCrew
         restoreOnNextResume = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         restoreFocusToken = 0
         pendingRestoreType = RestoreTarget.CAST_MEMBER
@@ -1768,6 +1776,11 @@ private fun MetaDetailsContent(
             castRowListState.firstVisibleItemScrollOffset != 0
         ) {
             castRowListState.scrollToItem(0)
+        }
+        if (crewRowListState.firstVisibleItemIndex != 0 ||
+            crewRowListState.firstVisibleItemScrollOffset != 0
+        ) {
+            crewRowListState.scrollToItem(0)
         }
         if (moreLikeThisListState.firstVisibleItemIndex != 0 ||
             moreLikeThisListState.firstVisibleItemScrollOffset != 0
@@ -1916,46 +1929,36 @@ private fun MetaDetailsContent(
         }
     }
 
-    fun isLeadCreditRole(role: String?): Boolean {
-        val r = role?.trim().orEmpty()
-        return r.equals("Creator", ignoreCase = true) ||
-            r.equals("Director", ignoreCase = true) ||
-            r.equals("Writer", ignoreCase = true)
+    // Directors, creators and writers get their own row apart from the actors. Someone credited
+    // in several crew roles (directs and writes) is listed once, with the roles joined.
+    val crewMembers = remember(castMembersToShow) {
+        castMembersToShow
+            .filter { isCrewRole(it.character) }
+            .groupBy { it.tmdbId?.toString() ?: it.name.trim().lowercase() }
+            .values
+            .map { credits ->
+                val roles = credits
+                    .flatMap { it.character.orEmpty().split(',') }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy { it.lowercase() }
+                credits.first().copy(
+                    character = roles.joinToString(", "),
+                    photo = credits.firstNotNullOfOrNull { it.photo?.takeIf(String::isNotBlank) }
+                )
+            }
     }
 
-    val directorWriterMembers = remember(castMembersToShow) {
-        val creators = castMembersToShow.filter { it.character.equals("Creator", ignoreCase = true) }
-        val directors = castMembersToShow.filter { it.character.equals("Director", ignoreCase = true) }
-        val writers = castMembersToShow.filter { it.character.equals("Writer", ignoreCase = true) }
-        when {
-            creators.isNotEmpty() -> creators
-            directors.isNotEmpty() -> directors
-            else -> writers
-        }
-    }
-
-    val normalCastMembers = remember(castMembersToShow, directorWriterMembers) {
-        val leadingKeys = directorWriterMembers.map {
-            listOf(
-                it.tmdbId?.toString().orEmpty(),
-                it.name.trim().lowercase(),
-                it.character.orEmpty().trim().lowercase()
-            ).joinToString("|")
-        }.toSet()
-        castMembersToShow.filterNot {
-            isLeadCreditRole(it.character) && listOf(
-                it.tmdbId?.toString().orEmpty(),
-                it.name.trim().lowercase(),
-                it.character.orEmpty().trim().lowercase()
-            ).joinToString("|") in leadingKeys
-        }
+    val normalCastMembers = remember(castMembersToShow) {
+        castMembersToShow.filterNot { isCrewRole(it.character) }
     }
     val isTvShow = remember(meta.type, meta.apiType) {
         meta.type == ContentType.SERIES ||
             meta.type == ContentType.TV ||
             meta.apiType in listOf("series", "tv")
     }
-    val hasCastSection = directorWriterMembers.isNotEmpty() || normalCastMembers.isNotEmpty()
+    val hasCastSection = normalCastMembers.isNotEmpty()
+    val hasCrewSection = crewMembers.isNotEmpty()
     val hasMoreLikeThisSection = moreLikeThis.isNotEmpty()
     val hasTrailerSection = remember(meta.trailers) { meta.trailers.any { it.playbackKey != null } }
     val showEpisodeImdbRatings = detailImdbRatingsVisibility.showEpisodeRatings
@@ -1975,7 +1978,8 @@ private fun MetaDetailsContent(
         .showStandardDetailRatings(isMdbListRatingsActive)
     val visibleMdbListRatings = mdbListRatings.takeIf { isMdbListRatingsActive }
     val hasRatingsSection = isTvShow && showEpisodeImdbRatings
-    val strTabCast = stringResource(R.string.detail_tab_cast)
+    val strTabCast = stringResource(R.string.detail_tab_cast_only)
+    val strTabCrew = stringResource(R.string.detail_tab_crew)
     val strTabRatings = stringResource(R.string.detail_tab_ratings)
     val strTabMoreLikeThis = stringResource(R.string.detail_tab_more_like_this)
     val strTabTrailer = stringResource(R.string.detail_tab_trailer)
@@ -1988,11 +1992,13 @@ private fun MetaDetailsContent(
     }
     val peopleTabItems = remember(
         hasCastSection,
+        hasCrewSection,
         hasMoreLikeThisSection,
         hasTrailerSection,
         hasRatingsSection,
         collection,
         castTabFocusRequester,
+        crewTabFocusRequester,
         ratingsTabFocusRequester,
         moreLikeTabFocusRequester,
         trailerTabFocusRequester,
@@ -2006,6 +2012,15 @@ private fun MetaDetailsContent(
                         tab = PeopleSectionTab.CAST,
                         label = strTabCast,
                         focusRequester = castTabFocusRequester
+                    )
+                )
+            }
+            if (hasCrewSection) {
+                add(
+                    PeopleTabItem(
+                        tab = PeopleSectionTab.CREW,
+                        label = strTabCrew,
+                        focusRequester = crewTabFocusRequester
                     )
                 )
             }
@@ -2048,7 +2063,9 @@ private fun MetaDetailsContent(
         }
     }
     val availablePeopleTabs = remember(peopleTabItems) { peopleTabItems.map { it.tab } }
-    val shouldSplitCollection = peopleTabItems.size > 3 && peopleTabItems.any { it.tab == PeopleSectionTab.COLLECTION }
+    // The crew tab sits beside the cast's as one people group, so it does not count here.
+    val shouldSplitCollection = peopleTabItems.count { it.tab != PeopleSectionTab.CREW } > 3 &&
+        peopleTabItems.any { it.tab == PeopleSectionTab.COLLECTION }
     val visiblePeopleTabItems = if (shouldSplitCollection) peopleTabItems.filterNot { it.tab == PeopleSectionTab.COLLECTION } else peopleTabItems
     val hasVisiblePeopleSection = visiblePeopleTabItems.isNotEmpty()
     val hasVisiblePeopleTabs = visiblePeopleTabItems.size > 1
@@ -2070,6 +2087,7 @@ private fun MetaDetailsContent(
     }
     val initialPeopleTab = when {
         availablePeopleTabs.contains(PeopleSectionTab.CAST) -> PeopleSectionTab.CAST
+        availablePeopleTabs.contains(PeopleSectionTab.CREW) -> PeopleSectionTab.CREW
         availablePeopleTabs.isNotEmpty() -> availablePeopleTabs.first()
         else -> PeopleSectionTab.RATINGS
     }
@@ -2131,6 +2149,7 @@ private fun MetaDetailsContent(
         shouldSplitCollection && collection.isNotEmpty() -> collectionSectionFocusRequester
         hasVisiblePeopleSection -> when (activePeopleTab) {
             PeopleSectionTab.CAST -> castSectionFocusRequester
+            PeopleSectionTab.CREW -> crewSectionFocusRequester
             PeopleSectionTab.MORE_LIKE_THIS -> moreLikeSectionFocusRequester
             PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
             PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester
@@ -2161,8 +2180,11 @@ private fun MetaDetailsContent(
                     activePeopleTab = PeopleSectionTab.COLLECTION
                 }
             }
-            RestoreTarget.CAST_MEMBER -> if (PeopleSectionTab.CAST in visiblePeopleTabsList) {
-                activePeopleTab = PeopleSectionTab.CAST
+            RestoreTarget.CAST_MEMBER -> {
+                val restoreTab = if (pendingRestoreFromCrew) PeopleSectionTab.CREW else PeopleSectionTab.CAST
+                if (restoreTab in visiblePeopleTabsList) {
+                    activePeopleTab = restoreTab
+                }
             }
             else -> Unit
         }
@@ -2527,6 +2549,7 @@ private fun MetaDetailsContent(
                                 name == "cast_more_like_tabs" -> activePeopleTabFocusRequester
                                 name == "cast_or_more_like" -> when (activePeopleTab) {
                                     PeopleSectionTab.CAST -> castSectionFocusRequester
+                                    PeopleSectionTab.CREW -> crewSectionFocusRequester
                                     PeopleSectionTab.MORE_LIKE_THIS -> moreLikeSectionFocusRequester
                                     PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
                                     PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester
@@ -2784,7 +2807,7 @@ private fun MetaDetailsContent(
                                     RestoreTarget.COLLECTION -> {
                                         if (shouldSplitCollection) null else PeopleSectionTab.COLLECTION
                                     }
-                                    RestoreTarget.CAST_MEMBER -> PeopleSectionTab.CAST
+                                    RestoreTarget.CAST_MEMBER -> if (pendingRestoreFromCrew) PeopleSectionTab.CREW else PeopleSectionTab.CAST
                                     RestoreTarget.COMPANY_OR_NETWORK -> activePeopleTab
                                     else -> null
                                 }
@@ -2813,20 +2836,28 @@ private fun MetaDetailsContent(
                         label = "peopleSectionSwitch"
                     ) { section ->
                         when (section) {
-                            PeopleSectionTab.CAST -> {
+                            PeopleSectionTab.CAST, PeopleSectionTab.CREW -> {
+                                val isCrew = section == PeopleSectionTab.CREW
+                                val restoreHere = pendingRestoreType == RestoreTarget.CAST_MEMBER &&
+                                    pendingRestoreFromCrew == isCrew
                                 CastSection(
-                                    cast = normalCastMembers,
-                                    listState = castRowListState,
-                                    title = if (hasVisiblePeopleTabs) "" else strTabCast,
-                                    leadingCast = directorWriterMembers,
-                                    upFocusRequester = if (hasVisiblePeopleTabs) castTabFocusRequester else seasonDownFocusRequester ?: heroPlayFocusRequester,
+                                    cast = if (isCrew) crewMembers else normalCastMembers,
+                                    listState = if (isCrew) crewRowListState else castRowListState,
+                                    title = if (hasVisiblePeopleTabs) "" else if (isCrew) strTabCrew else strTabCast,
+                                    upFocusRequester = if (hasVisiblePeopleTabs) {
+                                        if (isCrew) crewTabFocusRequester else castTabFocusRequester
+                                    } else {
+                                        seasonDownFocusRequester ?: heroPlayFocusRequester
+                                    },
                                     downFocusRequester = if (shouldShowCommentsSection && canToggleEpisodeComments) commentsSelectedModeFocusRequester else null,
-                                    sectionFocusRequester = castSectionFocusRequester,
-                                    restorePersonId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.CAST_MEMBER) pendingRestoreCastPersonId else null,
-                                    restoreFocusToken = if (pendingRestoreType == RestoreTarget.CAST_MEMBER) restoreFocusToken else 0,
-                                    blockDefaultRestore = pendingRestoreType != null && pendingRestoreType != RestoreTarget.CAST_MEMBER,
-                                    lastFocusedPersonKey = lastFocusedCastKey,
-                                    onLastFocusedPersonKeyChange = { lastFocusedCastKey = it },
+                                    sectionFocusRequester = if (isCrew) crewSectionFocusRequester else castSectionFocusRequester,
+                                    restorePersonId = if (!childOverlayVisible && restoreHere) pendingRestoreCastPersonId else null,
+                                    restoreFocusToken = if (restoreHere) restoreFocusToken else 0,
+                                    blockDefaultRestore = pendingRestoreType != null && !restoreHere,
+                                    lastFocusedPersonKey = if (isCrew) lastFocusedCrewKey else lastFocusedCastKey,
+                                    onLastFocusedPersonKeyChange = {
+                                        if (isCrew) lastFocusedCrewKey = it else lastFocusedCastKey = it
+                                    },
                                     onRestoreFocusHandled = {
                                         clearPendingRestore()
                                     },
@@ -2836,11 +2867,8 @@ private fun MetaDetailsContent(
                                     windowResetKey = meta.id,
                                     onCastMemberClick = { member ->
                                         member.tmdbId?.let { id ->
-                                            markCastMemberRestore(id)
-                                            val preferCrew = member.character.equals("Creator", ignoreCase = true) ||
-                                                member.character.equals("Director", ignoreCase = true) ||
-                                                member.character.equals("Writer", ignoreCase = true)
-                                            onNavigateToCastDetail(id, member.name, preferCrew)
+                                            markCastMemberRestore(id, fromCrew = isCrew)
+                                            onNavigateToCastDetail(id, member.name, isCrew)
                                         }
                                     },
                                     modifier = Modifier.onSizeChanged { castSectionHeightPx = it.height }
@@ -2972,6 +3000,7 @@ private fun MetaDetailsContent(
                         upFocusRequester = if (hasVisiblePeopleSection) {
                             when (activePeopleTab) {
                                 PeopleSectionTab.CAST -> castSectionFocusRequester
+                                PeopleSectionTab.CREW -> crewSectionFocusRequester
                                 PeopleSectionTab.MORE_LIKE_THIS -> moreLikeSectionFocusRequester
                                 PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
                                 PeopleSectionTab.RATINGS -> ratingsContentFocusRequester

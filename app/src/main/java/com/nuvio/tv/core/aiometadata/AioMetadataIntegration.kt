@@ -3,7 +3,9 @@ package com.nuvio.tv.core.aiometadata
 import androidx.compose.runtime.collectAsState
 import com.nuvio.tv.core.poster.AddonArtwork
 import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.MetaNextEpisode
 import com.nuvio.tv.domain.model.PosterShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -107,7 +109,13 @@ object AioMetadataIntegration {
             meta.seasonPosters.filterValues { it.isNotBlank() }.keys
         val needsPosters = seasons.size > 1 && seasons.any { it !in postered }
         val needsCastIds = meta.castMembers.any { it.tmdbId == null }
-        if (!needsPosters && !needsCastIds) return meta
+        val needsCrewPhotos = meta.castMembers.any { isCrewCredit(it.character) && it.photo.isNullOrBlank() }
+        val needsTagline = meta.tagline.isNullOrBlank()
+        val needsReleaseDate = parseEpisodeReleaseLocalDate(meta.released) == null
+        val needsNextEpisode = !isMovie && meta.nextEpisodeToAir == null
+        if (!needsPosters && !needsCastIds && !needsCrewPhotos && !needsTagline && !needsReleaseDate && !needsNextEpisode) {
+            return meta
+        }
         return try {
             val tmdbId = listOfNotNull(meta.id, meta.imdbId, fallbackId).distinct().firstNotNullOfOrNull { id ->
                 try {
@@ -131,6 +139,51 @@ object AioMetadataIntegration {
                 }.toMap()
                 updated = updated.copy(seasonPosters = posters + meta.seasonPosters.filterValues { it.isNotBlank() })
             }
+            if (needsTagline) {
+                details.str("tagline")?.trim()?.takeIf { it.isNotBlank() }?.let { updated = updated.copy(tagline = it) }
+            }
+            if (needsReleaseDate) {
+                (details.str("release_date") ?: details.str("first_air_date"))
+                    ?.trim()?.takeIf { it.isNotBlank() }
+                    ?.let { updated = updated.copy(released = it) }
+            }
+            if (needsNextEpisode) {
+                details.obj("next_episode_to_air")?.let { next ->
+                    val season = next.int("season_number")
+                    val episode = next.int("episode_number")
+                    val airDate = next.str("air_date")?.trim()?.takeIf { it.isNotBlank() }
+                    if (season != null && episode != null && airDate != null) {
+                        updated = updated.copy(
+                            nextEpisodeToAir = MetaNextEpisode(
+                                season = season,
+                                episode = episode,
+                                airDate = airDate,
+                                title = next.str("name")?.trim()?.takeIf { it.isNotBlank() },
+                            ),
+                        )
+                    }
+                }
+            }
+            if (needsCrewPhotos) {
+                val crewByName = (details.obj("credits")?.objects("crew").orEmpty() + details.objects("created_by"))
+                    .mapNotNull { person ->
+                        val name = person.str("name")?.trim()?.lowercase() ?: return@mapNotNull null
+                        if (person.str("profile_path").isNullOrBlank()) return@mapNotNull null
+                        name to person
+                    }
+                    .reversed()
+                    .toMap()
+                updated = updated.copy(
+                    castMembers = updated.castMembers.map { member ->
+                        if (!isCrewCredit(member.character) || !member.photo.isNullOrBlank()) return@map member
+                        val match = crewByName[member.name.trim().lowercase()] ?: return@map member
+                        member.copy(
+                            tmdbId = member.tmdbId ?: match.int("id")?.takeIf { it > 0 },
+                            photo = match.str("profile_path")?.let { tmdbImage(it, "w500") },
+                        )
+                    },
+                )
+            }
             if (needsCastIds) {
                 val credits = details.obj("credits")
                 val people = credits?.objects("cast").orEmpty() + credits?.objects("crew").orEmpty()
@@ -153,6 +206,9 @@ object AioMetadataIntegration {
             meta
         }
     }
+
+    private fun isCrewCredit(role: String?): Boolean =
+        role?.trim()?.lowercase() in setOf("creator", "director", "writer")
 
     private fun JsonObject.toArtwork(): AddonArtwork {
         fun field(name: String): String? =
