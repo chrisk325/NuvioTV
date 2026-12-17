@@ -432,6 +432,19 @@ class SearchViewModelSuggestionsTest {
         assertEquals(listOf("Wolf Creek"), viewModel.uiState.value.suggestions)
     }
 
+    @Test
+    fun `TMDB corrections of a misspelled query reach the strip`() = runTest {
+        val viewModel = newViewModel(
+            tmdbTitles = mapOf("avenfers" to listOf("Avengers: Endgame", "Unrelated"))
+        )
+
+        viewModel.onEvent(SearchEvent.QueryChanged("avenfers"))
+        advanceUntilIdle()
+
+        // The addon has nothing for the typo; TMDB's corrected title is kept, its unrelated one is not.
+        assertEquals(listOf("Avengers: Endgame"), viewModel.uiState.value.suggestions)
+    }
+
     private fun newViewModel(
         /** Query to TMDB titles; null leaves TMDB suggestions turned off. */
         tmdbTitles: Map<String, List<String>>? = null,

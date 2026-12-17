@@ -298,6 +298,26 @@ interface TmdbApi {
         @Query("include_adult") includeAdult: Boolean = false,
         @Query("page") page: Int = 1
     ): Response<TmdbMultiSearchResponse>
+
+    /** Movies matching [query]; results carry no media_type. Used for typo-tolerant suggestions. */
+    @GET("search/movie")
+    suspend fun searchMovieTitles(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("language") language: String? = null,
+        @Query("include_adult") includeAdult: Boolean = false,
+        @Query("page") page: Int = 1
+    ): Response<TmdbMultiSearchResponse>
+
+    /** Shows matching [query]; results carry no media_type. Used for typo-tolerant suggestions. */
+    @GET("search/tv")
+    suspend fun searchTvTitles(
+        @Query("api_key") apiKey: String,
+        @Query("query") query: String,
+        @Query("language") language: String? = null,
+        @Query("include_adult") includeAdult: Boolean = false,
+        @Query("page") page: Int = 1
+    ): Response<TmdbMultiSearchResponse>
 }
 
 @JsonClass(generateAdapter = true)
@@ -309,7 +329,8 @@ data class TmdbMultiSearchResponse(
 data class TmdbMultiSearchResult(
     @Json(name = "media_type") val mediaType: String? = null,
     @Json(name = "title") val title: String? = null,
-    @Json(name = "name") val name: String? = null
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "popularity") val popularity: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
