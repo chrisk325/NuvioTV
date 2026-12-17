@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -399,6 +401,20 @@ fun SearchScreen(
         trimmedQuery.isEmpty() &&
             uiState.recentSearches.isNotEmpty()
     }
+    // The suggestions also pushed to the keyboard's strip (addon titles and, with TMDB search
+    // suggestions on, TMDB titles), shown as chips under the search field so they can be picked
+    // with the D-pad on keyboards that have no suggestion strip.
+    val visibleSuggestions = remember(uiState.suggestions, trimmedQuery, isDiscoverMode) {
+        if (isDiscoverMode || trimmedQuery.length < MIN_SEARCH_QUERY_LENGTH) {
+            emptyList()
+        } else {
+            // A lone suggestion that is exactly what was typed adds nothing.
+            uiState.suggestions.takeUnless { list ->
+                list.size == 1 && list.single().equals(trimmedQuery, ignoreCase = true)
+            }.orEmpty()
+        }
+    }
+    val suggestionsFocusRequester = remember { FocusRequester() }
     val canMoveToResults = remember(
         isDiscoverMode,
         uiState.discoverResults,
@@ -677,8 +693,25 @@ fun SearchScreen(
                     showDiscoverButton = uiState.discoverLocation == DiscoverLocation.IN_SEARCH,
                     keyboardController = keyboardController,
                     clearHistoryFocusRequester = if (showRecentSearches) recentClearHistoryFocusRequester else null,
+                    suggestionsFocusRequester = if (visibleSuggestions.isNotEmpty()) suggestionsFocusRequester else null,
                     isScreenActive = isScreenActive
                 )
+            }
+
+            if (visibleSuggestions.isNotEmpty()) {
+                item(key = "search_suggestions") {
+                    SearchSuggestionsRow(
+                        suggestions = visibleSuggestions,
+                        onSuggestionSelected = submitRecentSearch,
+                        firstFocusRequester = suggestionsFocusRequester,
+                        searchFocusRequester = searchFocusRequester,
+                        canMoveToResults = canMoveToResults,
+                        onMoveToResults = {
+                            viewModel.onEvent(SearchEvent.RememberSearchFromTextInput)
+                            focusResults = true
+                        }
+                    )
+                }
             }
 
             if (isDiscoverMode) {
@@ -1201,6 +1234,8 @@ private fun SearchInputField(
     showDiscoverButton: Boolean,
     keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     clearHistoryFocusRequester: FocusRequester?,
+    /** Set while suggestion chips are shown under the field: D-pad down goes to them first. */
+    suggestionsFocusRequester: FocusRequester? = null,
     isScreenActive: Boolean = true
 ) {
     var isDiscoverButtonFocused by remember { mutableStateOf(false) }
@@ -1363,6 +1398,13 @@ private fun SearchInputField(
                         }
 
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (suggestionsFocusRequester != null) {
+                                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                    keyboardController?.hide()
+                                    runCatching { suggestionsFocusRequester.requestFocus() }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
                             if (canMoveToResults) {
                                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                     keyboardController?.hide()
@@ -1447,6 +1489,72 @@ private fun SearchInputField(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.cd_clear_search),
                     tint = NuvioTheme.colors.TextPrimary
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Type-ahead suggestions as a row of chips under the search field. Picking one searches for it.
+ * Up returns to the field; down moves into the results, the way down from the field does.
+ */
+@Composable
+private fun SearchSuggestionsRow(
+    suggestions: List<String>,
+    onSuggestionSelected: (String) -> Unit,
+    firstFocusRequester: FocusRequester,
+    searchFocusRequester: FocusRequester,
+    canMoveToResults: Boolean,
+    onMoveToResults: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .focusGroup(),
+        contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl),
+        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+    ) {
+        items(suggestions, key = { it }) { suggestion ->
+            val isFirst = suggestion == suggestions.first()
+            var isFocused by remember { mutableStateOf(false) }
+            Button(
+                onClick = { onSuggestionSelected(suggestion) },
+                modifier = Modifier
+                    .then(if (isFirst) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                    .focusProperties { up = searchFocusRequester }
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_DPAD_DOWN) {
+                            return@onPreviewKeyEvent false
+                        }
+                        if (canMoveToResults && keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                            onMoveToResults()
+                        }
+                        // Results not ready yet: stay on the chips rather than wander into skeletons.
+                        true
+                    },
+                colors = ButtonDefaults.colors(
+                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    contentColor = NuvioTheme.colors.TextPrimary,
+                    focusedContainerColor = NuvioTheme.colors.FocusBackground,
+                    focusedContentColor = NuvioTheme.colors.Primary
+                ),
+                scale = ButtonDefaults.scale(focusedScale = 1.04f),
+                shape = ButtonDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = if (isFocused) NuvioTheme.colors.Primary else NuvioTheme.colors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
+                Text(
+                    text = suggestion,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
