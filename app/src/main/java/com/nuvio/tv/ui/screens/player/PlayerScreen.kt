@@ -185,6 +185,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView
 import com.nuvio.tv.libass.media.widget.AssCpuBlendSurfaceView
@@ -1320,6 +1321,7 @@ fun PlayerScreen(
                             aspectMode = uiState.aspectMode,
                             tunnelingEnabled = uiState.tunnelingEnabled,
                             keepZoomInsideScreen = uiState.keepZoomInsideScreen,
+                            layerCropZoom = uiState.layerCropZoom,
                             useLibass = uiState.useLibass,
                             libassRenderMode = uiState.libassRenderMode,
                             libassSubtitleActive = uiState.selectedSubtitleTrackIndex >= 0 ||
@@ -2367,6 +2369,7 @@ private fun ExoPlayerSurface(
     aspectMode: AspectMode,
     tunnelingEnabled: Boolean,
     keepZoomInsideScreen: Boolean,
+    layerCropZoom: Boolean,
     useLibass: Boolean,
     libassRenderMode: LibassRenderMode,
     /**
@@ -2386,6 +2389,7 @@ private fun ExoPlayerSurface(
     val latestAspectMode by rememberUpdatedState(aspectMode)
     val latestTunnelingEnabled by rememberUpdatedState(tunnelingEnabled)
     val latestKeepZoomInsideScreen by rememberUpdatedState(keepZoomInsideScreen)
+    val latestLayerCropZoom by rememberUpdatedState(layerCropZoom)
     val latestBindSubtitleView by rememberUpdatedState(onBindSubtitleView)
     val latestSubtitleStyle by rememberUpdatedState(subtitleStyle)
     val latestSubtitleLiftPx by rememberUpdatedState(subtitleLiftPx)
@@ -2427,6 +2431,7 @@ private fun ExoPlayerSurface(
         latestBindSubtitleView(playerView.subtitleView)
         onDispose {
             latestBindSubtitleView(null)
+            playerView.releaseVideoLayerCrop(givePlayerBackItsView = false)
             if (playerView.player === player) {
                 playerView.player = null
             }
@@ -2456,6 +2461,9 @@ private fun ExoPlayerSurface(
                         aspectMode = latestAspectMode,
                         keystoneZoomEffect = controller.keystoneZoomEffect,
                         onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
+                        layerCropZoom = latestLayerCropZoom,
+                        dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
+                        videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
                         letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
                     )
                 }
@@ -2468,6 +2476,9 @@ private fun ExoPlayerSurface(
                         aspectMode = latestAspectMode,
                         keystoneZoomEffect = controller.keystoneZoomEffect,
                         onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
+                        layerCropZoom = latestLayerCropZoom,
+                        dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
+                        videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
                         letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
                     )
                 }
@@ -2488,6 +2499,9 @@ private fun ExoPlayerSurface(
                 aspectMode = latestAspectMode,
                 keystoneZoomEffect = controller.keystoneZoomEffect,
                 onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
+                layerCropZoom = latestLayerCropZoom,
+                dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
+                videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
                 letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
             )
         }
@@ -2504,6 +2518,9 @@ private fun ExoPlayerSurface(
                     aspectMode = latestAspectMode,
                     keystoneZoomEffect = controller.keystoneZoomEffect,
                     onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
+                    layerCropZoom = latestLayerCropZoom,
+                    dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
+                    videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
                     letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
                 )
             }
@@ -2521,12 +2538,15 @@ private fun ExoPlayerSurface(
         }
     }
 
-    LaunchedEffect(playerView, aspectMode, tunnelingEnabled, keepZoomInsideScreen) {
+    LaunchedEffect(playerView, aspectMode, tunnelingEnabled, keepZoomInsideScreen, layerCropZoom) {
         playerView.syncExoSurfaceLayout(
             tunnelingEnabled = tunnelingEnabled,
             aspectMode = aspectMode,
             keystoneZoomEffect = controller.keystoneZoomEffect,
             onNeedsKeystoneZoom = controller.keystoneZoomRequest(keepZoomInsideScreen),
+            layerCropZoom = layerCropZoom,
+            dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
+            videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
             letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
         )
     }
@@ -2543,6 +2563,9 @@ private fun ExoPlayerSurface(
                 aspectMode = latestAspectMode,
                 keystoneZoomEffect = controller.keystoneZoomEffect,
                 onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
+                layerCropZoom = latestLayerCropZoom,
+                dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
+                videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
                 letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
             )
         }
@@ -2594,6 +2617,9 @@ private fun PlayerView.syncExoSurfaceLayout(
     aspectMode: AspectMode,
     keystoneZoomEffect: KeystoneZoomEffect?,
     onNeedsKeystoneZoom: (() -> Unit)?,
+    layerCropZoom: Boolean,
+    dolbyVisionRendererActive: Boolean,
+    videoEffectsActive: Boolean,
     letterboxPictureAspect: Float? = null
 ) {
     val videoAspect = readExoVideoAspectRatio(this)
@@ -2607,7 +2633,34 @@ private fun PlayerView.syncExoSurfaceLayout(
     } else {
         aspectModeVideoFraction(aspectMode, videoAspect, viewAspect)
     }
-    val surfaceLayout = if (keystoneZoomEffect != null) {
+    val exoPlayer = player as? ExoPlayer
+    // The compositor crops: the video surface never leaves the screen and frames stay as decoded.
+    // A tunneled decoder's picture and the Dolby Vision Profile 5 renderer's skip both crops.
+    val compositorCrop = layerCropZoom && !tunnelingEnabled && !dolbyVisionRendererActive && exoPlayer != null
+    // Crop to fill by the decoder's own crop, which keeps even the layer's geometry unscaled. Video
+    // effects take the decoder's output first and would draw the uncropped frame, stretched.
+    val decoderCropsToFill = compositorCrop && !videoEffectsActive && aspectMode == AspectMode.FULL_SCREEN &&
+        pictureAspect == null && videoAspect != null &&
+        abs(exoPlayer.videoSize.pixelWidthHeightRatio - 1f) < SQUARE_PIXEL_TOLERANCE
+    val layerCrop = if (compositorCrop) obtainVideoLayerCrop(exoPlayer) else null
+    if (layerCrop == null) releaseVideoLayerCrop()
+    val scalingMode = if (decoderCropsToFill) {
+        C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+    } else {
+        C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+    }
+    if (exoPlayer != null && exoPlayer.videoScalingMode != scalingMode) {
+        exoPlayer.videoScalingMode = scalingMode
+    }
+    val compositorZoom = layerCrop != null || decoderCropsToFill
+    val surfaceLayout = if (compositorZoom) {
+        // A GPU zoom built for this stream stays idle; the compositor zooms.
+        keystoneZoomEffect?.setVideoFraction(AspectScale(scaleX = 1f, scaleY = 1f))
+        layerCrop?.setVideoFraction(
+            if (decoderCropsToFill) AspectScale(scaleX = 1f, scaleY = 1f) else videoFraction
+        )
+        ExoSurfaceLayout(AspectRatioFrameLayout.RESIZE_MODE_FILL)
+    } else if (keystoneZoomEffect != null) {
         keystoneZoomEffect.setVideoFraction(videoFraction)
         ExoSurfaceLayout(AspectRatioFrameLayout.RESIZE_MODE_FILL)
     } else {
@@ -2630,7 +2683,7 @@ private fun PlayerView.syncExoSurfaceLayout(
     }
     setTag(
         R.id.player_view_keystone_zoom_fraction_tag,
-        if (keystoneZoomEffect != null) videoFraction else null
+        if (compositorZoom || keystoneZoomEffect != null) videoFraction else null
     )
     if (resizeMode != surfaceLayout.resizeMode) {
         resizeMode = surfaceLayout.resizeMode
@@ -2665,6 +2718,9 @@ private data class LibassOverlayGeometryContext(
 )
 
 private const val LIBASS_OVERLAY_GEOMETRY_TAG = "LibassOverlayGeometry"
+
+/** Pixel aspect ratios this close to 1 crop the same as square pixels. */
+private const val SQUARE_PIXEL_TOLERANCE = 0.01f
 
 private fun PlayerView.syncLibassOverlayGeometry() {
     val overlay = findViewById<android.widget.FrameLayout>(R.id.libass_overlay_container_gl)

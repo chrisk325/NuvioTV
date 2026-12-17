@@ -27,6 +27,7 @@ import javax.inject.Singleton
  *  - playerStatsHudActive  (whether playback stats HUD is turned on by the user)
  *  - releaseDecoderOnBackground  (free the hardware decoder when the app leaves the foreground)
  *  - keepZoomInsideScreen  (zoom ExoPlayer video on the GPU so it stays inside the screen)
+ *  - layerCropZoom  (zoom ExoPlayer video by cropping its compositor layer, keeping HDR)
  */
 @Singleton
 class DeviceLocalPlayerPreferences @Inject constructor(
@@ -47,6 +48,7 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     private val playerStatsHudActiveKey = booleanPreferencesKey("player_stats_hud_active")
     private val releaseDecoderOnBackgroundKey = booleanPreferencesKey("release_decoder_on_background")
     private val keepZoomInsideScreenKey = booleanPreferencesKey("keep_zoom_inside_screen")
+    private val layerCropZoomKey = booleanPreferencesKey("layer_crop_zoom")
 
     val aspectMode: Flow<AspectMode> = store.data.map { prefs ->
         prefs[aspectModeKey]?.let {
@@ -133,6 +135,16 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     suspend fun setKeepZoomInsideScreen(enabled: Boolean) {
         store.edit { prefs ->
             prefs[keepZoomInsideScreenKey] = enabled
+        }
+    }
+
+    val layerCropZoom: Flow<Boolean> = store.data.map { prefs ->
+        prefs[layerCropZoomKey] ?: false
+    }
+
+    suspend fun setLayerCropZoom(enabled: Boolean) {
+        store.edit { prefs ->
+            prefs[layerCropZoomKey] = enabled
         }
     }
 }

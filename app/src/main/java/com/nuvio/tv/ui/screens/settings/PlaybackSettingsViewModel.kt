@@ -60,6 +60,7 @@ class PlaybackSettingsViewModel @Inject constructor(
     val transparentLetterbox: Flow<Boolean> = deviceLocalPlayerPreferences.transparentLetterbox
     val releaseDecoderOnBackground: Flow<Boolean> = deviceLocalPlayerPreferences.releaseDecoderOnBackground
     val keepZoomInsideScreen: Flow<Boolean> = deviceLocalPlayerPreferences.keepZoomInsideScreen
+    val layerCropZoom: Flow<Boolean> = deviceLocalPlayerPreferences.layerCropZoom
     val trailerSettings: Flow<TrailerSettings> = trailerSettingsDataStore.settings
     val torrentSettingsFlow: Flow<TorrentSettingsData> = torrentSettings.settings
     val torrentCacheState: StateFlow<TorrentCacheState> = torrentService.cacheState
@@ -206,6 +207,10 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setKeepZoomInsideScreen(enabled: Boolean) {
         deviceLocalPlayerPreferences.setKeepZoomInsideScreen(enabled)
+    }
+
+    suspend fun setLayerCropZoom(enabled: Boolean) {
+        deviceLocalPlayerPreferences.setLayerCropZoom(enabled)
     }
 
     suspend fun setSkipIntroEnabled(enabled: Boolean) {

@@ -286,14 +286,19 @@ internal fun PlayerRuntimeController.initializePlayer(
             // Profile 5 -> HDR10: turns tunneling off for the stream itself once Profile 5 shows up.
             val dv5HdrSession = if (liveTvPlayback) null else startDolbyVisionP5Session(url, playerSettings)
             val keepZoomInsideScreen = deviceLocalPlayerPreferences.keepZoomInsideScreen.first()
+            val layerCropZoom = deviceLocalPlayerPreferences.layerCropZoom.first()
             val buildWithKeystoneZoom = shouldBuildWithKeystoneZoom(
                 aspectMode = deviceLocalPlayerPreferences.aspectMode.first(),
                 keepZoomInsideScreen = keepZoomInsideScreen,
+                layerCropZoom = layerCropZoom,
                 internalPlayerEngine = overrideInternalPlayerEngine ?: settingsInternalPlayerEngine
             )
+            // A tunneled decoder's picture bypasses the buffers the compositor crop works on.
+            layerCropZoomTunnelingOff = layerCropZoom
             val tunnelingActive = playerSettings.effectiveTunnelingEnabled &&
                 !tunnelingBlockedByUsbAudio &&
-                !buildWithKeystoneZoom
+                !buildWithKeystoneZoom &&
+                !layerCropZoom
             if (rememberAudioDelayPerDeviceEnabled) {
                 applyStoredAudioDelayForCurrentRouteIfEnabled()
             }
@@ -342,6 +347,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     aspectMode = deviceAspectMode,
                     tunneledSurfaceFill = tunneledSurfaceFill,
                     keepZoomInsideScreen = keepZoomInsideScreen,
+                    layerCropZoom = layerCropZoom,
                     playbackIssueReportsEnabled = playerSettings.playbackIssueReportsEnabled,
                     tunnelingEnabled = tunnelingActive &&
                             effectiveInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER
