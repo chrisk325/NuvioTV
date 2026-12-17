@@ -146,6 +146,13 @@ class MetaDetailsViewModel @Inject constructor(
     private val _posterCardCornerRadiusDp = MutableStateFlow(12)
     val posterCardCornerRadiusDp: StateFlow<Int> = _posterCardCornerRadiusDp.asStateFlow()
 
+    val detailRowCardSize: StateFlow<DetailRowCardSize> = combine(
+        layoutPreferenceDataStore.selectedLayout,
+        layoutPreferenceDataStore.posterCardWidthDp
+    ) { layout, widthDp ->
+        DetailRowCardSize.from(layout, widthDp)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, DetailRowCardSize.Default)
+
     private val localizedContext: Context
         get() = context.withAppLocale()
     val effectiveAutoplayEnabled = playerSettingsDataStore.playerSettings
