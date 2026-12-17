@@ -558,11 +558,23 @@ private fun CastMemberItem(
 
             val character = member.character
             if (!character.isNullOrBlank()) {
-                val displayCharacter = when {
-                    character.equals("Creator", ignoreCase = true) -> stringResource(R.string.cast_role_creator)
-                    character.equals("Director", ignoreCase = true) -> stringResource(R.string.cast_role_director)
-                    character.equals("Writer", ignoreCase = true) -> stringResource(R.string.cast_role_writer)
-                    else -> character
+                val strCreator = stringResource(R.string.cast_role_creator)
+                val strDirector = stringResource(R.string.cast_role_director)
+                val strWriter = stringResource(R.string.cast_role_writer)
+                // A crew member may hold several roles ("Director, Writer"); each is localized.
+                val displayCharacter = remember(character, strCreator, strDirector, strWriter) {
+                    if (!isCrewRole(character)) {
+                        character
+                    } else {
+                        character.split(',').joinToString(", ") { part ->
+                            when (part.trim().lowercase()) {
+                                "creator" -> strCreator
+                                "director" -> strDirector
+                                "writer" -> strWriter
+                                else -> part.trim()
+                            }
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(NuvioTheme.spacing.xs))
                 Text(

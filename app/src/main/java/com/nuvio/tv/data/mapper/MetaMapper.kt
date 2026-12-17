@@ -35,6 +35,8 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         released = released,
         landscapePoster = landscapePoster,
         description = description,
+        tagline = listOf(tagline, appExtras?.tagline)
+            .firstNotNullOfOrNull { value -> value?.trim()?.takeIf(String::isNotBlank) },
         releaseInfo = releaseInfo,
         status = status?.trim()?.takeIf { it.isNotBlank() },
         imdbRating = imdbRating?.toFloatOrNull(),

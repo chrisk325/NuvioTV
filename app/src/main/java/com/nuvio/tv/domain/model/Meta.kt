@@ -14,6 +14,8 @@ data class Meta(
     val background: String?,
     val logo: String?,
     val description: String?,
+    /** A short catchphrase shown under the title, e.g. "Meet your doom." */
+    val tagline: String? = null,
     val releaseInfo: String?,
     val status: String? = null,
     val imdbRating: Float?,
@@ -47,7 +49,9 @@ data class Meta(
     val hasLogo: Boolean? = null,
     val hasLinks: Boolean? = null,
     val hasVideos: Boolean? = null,
-    val seasonPosters: Map<Int, String> = emptyMap()
+    val seasonPosters: Map<Int, String> = emptyMap(),
+    /** The next episode to air, from a metadata provider, used when [videos] has no future episode. */
+    val nextEpisodeToAir: MetaNextEpisode? = null
 ) {
     val apiType: String
         get() = type.toApiString(rawType)
@@ -178,6 +182,14 @@ private val COUNTRY_TO_LANGUAGE_MAP = mapOf(
     "us" to "en", "gb" to "en", "uk" to "en", "usa" to "en",
     "gbr" to "en", "aus" to "en", "can" to "en", "nzl" to "en",
     "irl" to "en"
+)
+
+@Immutable
+data class MetaNextEpisode(
+    val season: Int,
+    val episode: Int,
+    val airDate: String,
+    val title: String? = null
 )
 
 @Immutable
