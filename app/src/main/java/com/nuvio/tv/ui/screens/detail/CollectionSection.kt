@@ -35,6 +35,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.GridContentCard
+import com.nuvio.tv.ui.components.LocalLandscapePosterMode
 import com.nuvio.tv.ui.components.PosterCardStyle
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
@@ -44,6 +45,7 @@ fun CollectionSection(
     listState: LazyListState,
     title: String? = null,
     posterCardCornerRadius: Dp = NuvioTheme.spacing.md,
+    cardSize: DetailRowCardSize = DetailRowCardSize.Default,
     upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     sectionFocusRequester: FocusRequester? = null,
@@ -106,10 +108,12 @@ fun CollectionSection(
         itemFocusRequesters.keys.retainAll(validIds)
     }
 
-    val landscapeStyle = remember(posterCardCornerRadius) {
+    // Global landscape mode sizes non-landscape items by the style's height, so keep both at the row width.
+    val globalLandscape = LocalLandscapePosterMode.current
+    val landscapeStyle = remember(posterCardCornerRadius, cardSize, globalLandscape) {
         PosterCardStyle(
-            width = 260.dp,
-            height = 146.dp,
+            width = cardSize.landscapeWidth,
+            height = if (globalLandscape) cardSize.landscapeWidth else cardSize.landscapeHeight,
             cornerRadius = posterCardCornerRadius,
             focusedBorderWidth = NuvioTheme.spacing.xxs,
             focusedScale = 1.02f

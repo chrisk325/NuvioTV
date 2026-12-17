@@ -46,6 +46,7 @@ fun MoreLikeThisSection(
     listState: LazyListState,
     sourceLabel: String? = null,
     posterCardCornerRadius: Dp = NuvioTheme.spacing.md,
+    cardSize: DetailRowCardSize = DetailRowCardSize.Default,
     upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     sectionFocusRequester: FocusRequester? = null,
@@ -111,17 +112,21 @@ fun MoreLikeThisSection(
     // Rows that picked up addon posters are portrait throughout; source art stays landscape.
     val usePortraitCards = items.first().posterShape == PosterShape.POSTER
     val focusedBorderWidth = NuvioTheme.spacing.xxs
-    val cardStyle = remember(posterCardCornerRadius, usePortraitCards, focusedBorderWidth) {
+    // Global landscape mode sizes non-landscape items by the style's height, so it carries the row width there.
+    val globalLandscape = LocalLandscapePosterMode.current
+    val cardStyle = remember(posterCardCornerRadius, usePortraitCards, focusedBorderWidth, cardSize, globalLandscape) {
         if (usePortraitCards) {
             PosterCardStyle(
+                width = cardSize.portraitWidth,
+                height = if (globalLandscape) cardSize.landscapeWidth else cardSize.portraitHeight,
                 cornerRadius = posterCardCornerRadius,
                 focusedBorderWidth = focusedBorderWidth,
                 focusedScale = 1.02f
             )
         } else {
             PosterCardStyle(
-                width = 260.dp,
-                height = 146.dp,
+                width = cardSize.landscapeWidth,
+                height = if (globalLandscape) cardSize.landscapeWidth else cardSize.landscapeHeight,
                 cornerRadius = posterCardCornerRadius,
                 focusedBorderWidth = focusedBorderWidth,
                 focusedScale = 1.02f
@@ -129,7 +134,7 @@ fun MoreLikeThisSection(
         }
     }
     // Portrait cards turn landscape in global landscape mode and take the style's height as width.
-    val cardWidth = if (usePortraitCards && LocalLandscapePosterMode.current) cardStyle.height else cardStyle.width
+    val cardWidth = if (usePortraitCards && globalLandscape) cardStyle.height else cardStyle.width
 
     Column(
         modifier = Modifier
