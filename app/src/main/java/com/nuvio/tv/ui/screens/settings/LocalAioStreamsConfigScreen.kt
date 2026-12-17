@@ -93,7 +93,7 @@ internal class CfgUi {
     private val expanded = mutableStateMapOf<String, Boolean>()
 
     fun isOpen(key: String): Boolean = expanded[key] == true
-    fun cfgToggle(key: String) {
+    fun toggle(key: String) {
         expanded[key] = !isOpen(key)
     }
     fun open(key: String) {
