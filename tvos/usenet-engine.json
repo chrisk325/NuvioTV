@@ -1,6 +1,6 @@
 {
   "repository": "chrisk325/nuvio-usenet-engine",
-  "commit": "101c07e781da50627fb4094c728bea3d2972c4b9",
+  "commit": "591c35f34e32bd5c52acabc4b88258c285186e8b",
   "license": "GPL-3.0; its PAR2 repair and hole-rewriting files are AGPL-3.0 (ported from AIOStreams' engine)",
   "note": "Fork of NuvioMedia/nuvio-usenet-engine that adds the indexer proxy for NZB downloads (same engine as the Android app)."
 }
