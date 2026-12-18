@@ -1129,7 +1129,8 @@ class MetaDetailsViewModel @Inject constructor(
         if (!isServerItem) loadMoreLikeThisAsync(meta)
         val enriched = when {
             isServerItem -> meta
-            // Kept as AIOMetadata gave it: TMDB only adds its rating and the movie's collection row.
+            // Kept as AIOMetadata gave it: TMDB only adds its rating, the movie's collection row and
+            // the networks / production companies AIOMetadata leaves out.
             keepAsIs -> enrichMeta(meta, extrasOnly = true)
             else -> enrichMeta(meta)
         }
@@ -1690,7 +1691,8 @@ class MetaDetailsViewModel @Inject constructor(
 
     /**
      * Applies TMDB enrichment to [meta]. With [extrasOnly] the meta is returned unchanged and
-     * only the TMDB rating and the collection row are taken from TMDB.
+     * only the TMDB rating, the collection row and any missing networks / production companies
+     * are taken from TMDB.
      */
     private suspend fun enrichMeta(meta: Meta, extrasOnly: Boolean = false): Meta {
         val settings = tmdbSettingsDataStore.settings.first()
@@ -1734,7 +1736,20 @@ class MetaDetailsViewModel @Inject constructor(
             if (enrichment?.collectionId != null) {
                 loadCollectionAsync(enrichment.collectionId, enrichment.collectionName, settings)
             }
-            return meta
+            // AIOMetadata's meta carries no networks or production companies, so the details
+            // screen's Networks / Production rows come from TMDB here, as the TMDB toggles ask.
+            var extras = meta
+            if (enrichment != null && settings.useNetworks && isSeries &&
+                meta.networks.isEmpty() && enrichment.networks.isNotEmpty()
+            ) {
+                extras = extras.copy(networks = enrichment.networks)
+            }
+            if (enrichment != null && settings.useProductions &&
+                meta.productionCompanies.isEmpty() && enrichment.productionCompanies.isNotEmpty()
+            ) {
+                extras = extras.copy(productionCompanies = enrichment.productionCompanies)
+            }
+            return extras
         }
 
         var updated = meta
