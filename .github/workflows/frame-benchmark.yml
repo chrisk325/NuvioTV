@@ -1,0 +1,215 @@
+name: Frame Benchmark
+
+# Runs NuvioFrameMetricsBenchmark (frame timing of the five TV journeys: home scroll, fast scroll,
+# navigation, player, settings/library) on an Android TV emulator with 2 GB of RAM, once with the
+# baseline profile and once with no compilation, and writes a frame time table to the run summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      degraded_allowed:
+        description: Journeys allowed to degrade without failing (comma separated; the player has no streams on an emulator)
+        required: false
+        type: string
+        default: player
+      addon_manifest_url:
+        description: Addon manifest installed after onboarding so home has posters (blank for none)
+        required: false
+        type: string
+        default: https://v3-cinemeta.strem.io/manifest.json
+      ram_size:
+        description: Emulator RAM (2048M is a typical Android TV box)
+        required: false
+        type: choice
+        default: 2048M
+        options:
+          - 1536M
+          - 2048M
+          - 3072M
+      gpu:
+        description: Emulator graphics renderer
+        required: false
+        type: choice
+        # swiftshader_indirect has crashed emulators once Perfetto tracing starts.
+        default: swangle_indirect
+        options:
+          - swangle_indirect
+          - swiftshader_indirect
+          - guest
+      api_level:
+        description: Android TV emulator API level
+        required: false
+        type: choice
+        default: "34"
+        options:
+          - "31"
+          - "33"
+          - "34"
+
+concurrency:
+  group: frame-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Benchmark on Android TV API ${{ inputs.api_level }} (${{ inputs.ram_size }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+      LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_KEY_ALIAS: ${{ secrets.NUVIO_RELEASE_KEY_ALIAS }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
+      RELEASE_STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc /usr/local/.ghcup \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Configure signing and properties
+        # The release-like build types the test runs on need a signing key. Use the release one when
+        # its secrets are set; otherwise a throwaway key, since profiles and frame times ignore signing.
+        run: |
+          keystore_path="${RUNNER_TEMP}/nuviotv-ci.jks"
+          if [[ -n "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          else
+            : > local.properties
+          fi
+          if [[ -n "${LOCAL_DEV_PROPERTIES_BASE64}" ]]; then
+            printf '%s' "${LOCAL_DEV_PROPERTIES_BASE64}" | base64 --decode > local.dev.properties
+          fi
+          set_property() {
+            sed -i -E "/^[[:space:]]*$1[[:space:]]*=/d" local.properties
+            printf '\n%s=%s\n' "$1" "$2" >> local.properties
+          }
+          sed -i -E '/^[[:space:]]*sdk\.dir[[:space:]]*=/d' local.properties
+          if [[ -n "${RELEASE_KEYSTORE_BASE64}" && -n "${RELEASE_KEY_ALIAS}" ]]; then
+            printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${keystore_path}"
+            set_property NUVIO_RELEASE_STORE_FILE "${keystore_path}"
+            set_property NUVIO_RELEASE_KEY_ALIAS "${RELEASE_KEY_ALIAS}"
+            set_property NUVIO_RELEASE_KEY_PASSWORD "${RELEASE_KEY_PASSWORD}"
+            set_property NUVIO_RELEASE_STORE_PASSWORD "${RELEASE_STORE_PASSWORD}"
+            echo "Using the release signing key."
+          else
+            password="$(openssl rand -hex 16)"
+            keytool -genkeypair -noprompt -keystore "${keystore_path}" -storepass "${password}" \
+              -keypass "${password}" -alias ci -keyalg RSA -keysize 2048 -validity 1 -dname "CN=NuvioTV CI"
+            set_property NUVIO_RELEASE_STORE_FILE "${keystore_path}"
+            set_property NUVIO_RELEASE_KEY_ALIAS ci
+            set_property NUVIO_RELEASE_KEY_PASSWORD "${password}"
+            set_property NUVIO_RELEASE_STORE_PASSWORD "${password}"
+            echo "Release secrets not set; using a throwaway signing key."
+          fi
+
+      - name: Cache AIOStreams download
+        # The build downloads a verified AIOStreams runtime from GitHub releases; reuse it between
+        # runs so a slow download cannot time out the build.
+        uses: actions/cache@v4
+        with:
+          path: native/aiostreams/prebuilt
+          key: aiostreams-${{ hashFiles('native/aiostreams/manifest.json') }}
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Install Android NDK
+        run: |
+          ndk_version="$(sed -n -E 's/^[[:space:]]*ndkVersion[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts)"
+          echo "y" | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${ndk_version}" > /dev/null
+
+      - name: Fetch Usenet Android sidecars
+        run: |
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+
+      - name: Build app and test APKs before the emulator starts
+        # Gradle, the Kotlin compiler and the emulator do not fit in the runner's 16 GB together;
+        # building first, then stopping the daemons, leaves the emulator step only installs and the test.
+        run: |
+          ./gradlew :app:assembleFullBenchmarkRelease :baselineprofile:assembleBenchmarkRelease --stacktrace
+          ./gradlew --stop
+          pkill -f KotlinCompileDaemon || true
+          sleep 5
+          free -h
+
+      - name: Add swap
+        run: |
+          sudo fallocate -l 8G /extra-swap
+          sudo chmod 600 /extra-swap
+          sudo mkswap /extra-swap
+          sudo swapon /extra-swap
+          free -h
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run frame benchmark
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ADDON_MANIFEST_URL: ${{ inputs.addon_manifest_url }}
+          DEGRADED_ALLOWED: ${{ inputs.degraded_allowed }}
+        with:
+          # An Android TV image with a 1080p TV screen and 2 GB of RAM, like a typical Android TV box.
+          api-level: ${{ inputs.api_level }}
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          ram-size: ${{ inputs.ram_size }}
+          heap-size: 256M
+          disk-size: 8G
+          # Keep animations on: focus movement and scrolling animations are part of what is measured.
+          disable-animations: false
+          emulator-options: -no-window -gpu ${{ inputs.gpu }} -noaudio -no-boot-anim -camera-back none
+          script: ./scripts/ci/run-frame-benchmark.sh "$ADDON_MANIFEST_URL" "$DEGRADED_ALLOWED"
+
+      - name: Show memory diagnostics
+        if: failure()
+        run: |
+          free -h
+          sudo dmesg -T | grep -iE "out of memory|killed process|oom" | tail -n 20 || true
+          ps aux --sort=-rss | head -n 10
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: frame-benchmark-results
+          path: baselineprofile/build/device-output/
+          if-no-files-found: warn
