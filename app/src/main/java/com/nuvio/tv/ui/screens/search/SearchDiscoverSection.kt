@@ -573,12 +573,15 @@ internal fun DiscoverGrid(
         localShouldRestoreFocusedItem = true
     }
 
-    // Infinite scroll: auto-load more when the user scrolls near the end.
-    val shouldAutoLoad = canLoadMore && !isLoadingMore && items.isNotEmpty()
+    // Infinite scroll: load more well before the user reaches the end. Results already fetched
+    // but not yet shown can be revealed even while the next page is still loading.
+    val shouldAutoLoad = items.isNotEmpty() && (pendingCount > 0 || (canLoadMore && !isLoadingMore))
     LaunchedEffect(gridState.firstVisibleItemIndex, items.size, shouldAutoLoad) {
         if (!shouldAutoLoad) return@LaunchedEffect
-        val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@LaunchedEffect
-        if (lastVisible >= items.size - 6) {
+        val visibleItems = gridState.layoutInfo.visibleItemsInfo
+        val lastVisible = visibleItems.lastOrNull()?.index ?: return@LaunchedEffect
+        val aheadThreshold = maxOf(DISCOVER_LOAD_MORE_MIN_AHEAD, visibleItems.size * DISCOVER_LOAD_MORE_SCREENS_AHEAD)
+        if (lastVisible >= items.size - 1 - aheadThreshold) {
             onLoadMore()
         }
     }
@@ -817,3 +820,9 @@ private fun DiscoverActionCard(
         )
     }
 }
+
+/** Load more Discover results while at least this many posters are still below the viewport. */
+private const val DISCOVER_LOAD_MORE_MIN_AHEAD = 36
+
+/** ...or while fewer than this many screenfuls of posters are left below, whichever is larger. */
+private const val DISCOVER_LOAD_MORE_SCREENS_AHEAD = 3

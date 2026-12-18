@@ -149,6 +149,12 @@ import kotlinx.coroutines.flow.debounce
 
 private const val MODERN_HORIZONTAL_FOCUS_DEBOUNCE_MS = 140L
 private const val POSTER_PREFETCH_DISTANCE = 1
+
+/** Start fetching the next page while at least this many posters are still ahead of the viewport. */
+private const val HOME_ROW_LOAD_MORE_MIN_AHEAD = 24
+
+/** ...or while fewer than this many screenfuls of posters are left ahead, whichever is larger. */
+private const val HOME_ROW_LOAD_MORE_SCREENS_AHEAD = 4
 private const val NESTED_PREFETCH_COUNT = 2
 
 /** How far a home card pops out when focused: 5%, a slight lift that stays clear of neighbours. */
@@ -665,14 +671,24 @@ internal fun ModernRowSection(
                 snapshotFlow {
                     val layoutInfo = rowListState.layoutInfo
                     val total = layoutInfo.totalItemsCount
-                    val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    lastVisible to total
+                    // Only rows the user has started scrolling fetch ahead, so idle rows cost nothing.
+                    val hasScrolled = rowListState.firstVisibleItemIndex > 0 ||
+                        rowListState.firstVisibleItemScrollOffset > 0
+                    val visibleItems = layoutInfo.visibleItemsInfo
+                    val lastVisible = if (hasScrolled) visibleItems.lastOrNull()?.index ?: 0 else -1
+                    val aheadThreshold = maxOf(
+                        HOME_ROW_LOAD_MORE_MIN_AHEAD,
+                        visibleItems.size * HOME_ROW_LOAD_MORE_SCREENS_AHEAD
+                    )
+                    Triple(lastVisible, total, aheadThreshold)
                 }
                     .distinctUntilChanged()
-                    .collect { (lastVisible, total) ->
-                        if (total <= 0) return@collect
+                    .collect { (lastVisible, total, aheadThreshold) ->
+                        if (total <= 0 || lastVisible < 0) return@collect
                         val rowState = currentRowState.value
-                        val isNearEnd = lastVisible >= total - 4
+                        // Stay several screens ahead so holding the D-pad never reaches the end
+                        // before the next page lands.
+                        val isNearEnd = lastVisible >= total - 1 - aheadThreshold
                         if (!isNearEnd) {
                             loadMoreRequestedTotals.remove(rowState.key)
                             return@collect
