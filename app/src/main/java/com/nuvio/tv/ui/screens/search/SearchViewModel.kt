@@ -1160,6 +1160,11 @@ class SearchViewModel @Inject constructor(
                 pendingDiscoverResults = remaining
             )
         }
+        // Refill the hidden buffer in the background before it runs dry, so the next reveal is instant.
+        val state = _uiState.value
+        if (remaining.size < DISCOVER_SHOW_MORE_BATCH && state.discoverHasMore && !state.discoverLoadingMore) {
+            fetchDiscoverContent(reset = false)
+        }
     }
 
     private fun loadMoreDiscoverResults() {
@@ -1216,7 +1221,6 @@ class SearchViewModel @Inject constructor(
 
             val currentPage = if (reset) 1 else state.discoverPage + 1
             val skip = if (currentPage <= 1) 0 else (currentPage - 1) * selectedCatalog.skipStep
-            val visibleCountBeforeRequest = state.discoverResults.size
             val extraArgs = buildMap<String, String> {
                 state.selectedDiscoverGenre?.takeIf { it.isNotBlank() }?.let { put("genre", it) }
             }
@@ -1257,6 +1261,9 @@ class SearchViewModel @Inject constructor(
                         } else {
                             rawDeduped
                         }
+                        // Read now, not at request time: more results may have been revealed
+                        // from the buffer while this page was loading.
+                        val visibleCountBeforeRequest = _uiState.value.discoverResults.size
                         val shouldRevealBatch = !reset && revealBatchAfterNextDiscoverFetch
                         val visibleLimit = if (reset) {
                             DISCOVER_INITIAL_LIMIT

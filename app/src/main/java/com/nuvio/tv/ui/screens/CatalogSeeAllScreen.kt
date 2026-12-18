@@ -156,13 +156,16 @@ fun CatalogSeeAllScreen(
     // Load more when scrolling near the bottom
     LaunchedEffect(gridState, catalogRow?.items?.size) {
         snapshotFlow {
-            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val visibleItems = gridState.layoutInfo.visibleItemsInfo
+            val lastVisible = visibleItems.lastOrNull()?.index ?: 0
             val total = gridState.layoutInfo.totalItemsCount
-            lastVisible to total
+            // Stay several screens ahead so a fast scroll never reaches the end before the next page lands.
+            val aheadThreshold = maxOf(CATALOG_LOAD_MORE_MIN_AHEAD, visibleItems.size * CATALOG_LOAD_MORE_SCREENS_AHEAD)
+            Triple(lastVisible, total, aheadThreshold)
         }
             .distinctUntilChanged()
-            .collect { (lastVisible, total) ->
-                if (total > 0 && lastVisible >= total - 10) {
+            .collect { (lastVisible, total, aheadThreshold) ->
+                if (total > 0 && lastVisible >= total - 1 - aheadThreshold) {
                     val row = catalogRow
                     if (row != null && row.hasMore && !row.isLoading) {
                         if (serverCatalog != null) {
@@ -403,3 +406,9 @@ fun CatalogSeeAllScreen(
         )
     }
 }
+
+/** Start fetching the next page while at least this many posters are still below the viewport. */
+private const val CATALOG_LOAD_MORE_MIN_AHEAD = 36
+
+/** ...or while fewer than this many screenfuls of posters are left below, whichever is larger. */
+private const val CATALOG_LOAD_MORE_SCREENS_AHEAD = 3
