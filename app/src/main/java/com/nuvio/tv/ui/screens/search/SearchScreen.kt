@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -598,7 +597,7 @@ fun SearchScreen(
             .v2PageAtmosphere(NuvioTheme.colors.Background),
         contentAlignment = Alignment.TopCenter
     ) {
-        val listState = rememberLazyListState()
+        val listState = com.nuvio.tv.ui.components.rememberRowsListState()
 
         // Step back within Search before falling through to the root handler.
         val focusedRowKey = lastFocusedRowKey
@@ -857,7 +856,7 @@ fun SearchScreen(
 
                             val listState = searchRowStates.getOrPut(catalogKey) {
                                 val saved = viewModel.savedRowScrollPositions[catalogKey]
-                                LazyListState(
+                                com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
                                     firstVisibleItemIndex = saved?.first ?: 0,
                                     firstVisibleItemScrollOffset = saved?.second ?: 0
                                 )
