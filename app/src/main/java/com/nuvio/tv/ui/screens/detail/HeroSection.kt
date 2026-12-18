@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +45,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
+import kotlin.math.roundToInt
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.isUnspecified
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -149,6 +156,10 @@ fun HeroContentSection(
         }
     }
     var logoLoadFailed by remember(meta.logo) { mutableStateOf(false) }
+    // Width, in px, of the logo as drawn (or of the text title) so the tagline can center under it.
+    var logoBoxSize by remember(meta.logo) { mutableStateOf(IntSize.Zero) }
+    var logoIntrinsicSize by remember(meta.logo) { mutableStateOf(Size.Unspecified) }
+    var titleTextWidthPx by remember(meta.name) { mutableIntStateOf(0) }
     val shouldShowLogo =
         !meta.logo.isNullOrBlank() &&
             !logoLoadFailed &&
@@ -172,7 +183,7 @@ fun HeroContentSection(
 
     // Animate logo properties for trailer mode
     val logoHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) 60.dp else 100.dp,
+        targetValue = if (isTrailerPlaying) 76.dp else 136.dp,
         animationSpec = tween(600),
         label = "logoHeight"
     )
@@ -182,7 +193,7 @@ fun HeroContentSection(
         label = "logoPadding"
     )
     val logoMaxWidth by animateFloatAsState(
-        targetValue = if (isTrailerPlaying) 0.25f else 0.4f,
+        targetValue = if (isTrailerPlaying) 0.32f else 0.52f,
         animationSpec = tween(600),
         label = "logoWidth"
     )
@@ -197,7 +208,9 @@ fun HeroContentSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(heroHeight),
+            // A minimum, not a fixed height: a long tagline or synopsis grows the hero instead
+            // of squeezing the meta row at its bottom (the age/status badge got clipped).
+            .heightIn(min = heroHeight),
         verticalArrangement = Arrangement.Bottom
     ) {
         Column(
@@ -215,10 +228,12 @@ fun HeroContentSection(
                     model = logoModel,
                     contentDescription = meta.name,
                     onError = { logoLoadFailed = true },
+                    onSuccess = { logoIntrinsicSize = it.painter.intrinsicSize },
                     modifier = Modifier
                         .height(logoHeight)
                         .fillMaxWidth(logoMaxWidth)
-                        .padding(bottom = logoBottomPadding),
+                        .padding(bottom = logoBottomPadding)
+                        .onSizeChanged { logoBoxSize = it },
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart
                 )
@@ -233,7 +248,9 @@ fun HeroContentSection(
                         text = meta.name,
                         style = MaterialTheme.typography.displayMedium,
                         color = NuvioTheme.colors.TextPrimary,
-                        modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
+                        modifier = Modifier
+                            .padding(bottom = NuvioTheme.spacing.sm)
+                            .onSizeChanged { titleTextWidthPx = it.width }
                     )
                 }
             }
@@ -260,12 +277,17 @@ fun HeroContentSection(
             ) {
                 Column {
                     if (!meta.tagline.isNullOrBlank()) {
-                        DetailTagline(
-                            tagline = meta.tagline,
-                            modifier = Modifier
-                                .fillMaxWidth(0.6f)
-                                .padding(bottom = NuvioTheme.spacing.md)
-                        )
+                        val titleWidthPx = if (shouldShowLogo) {
+                            drawnLogoWidthPx(logoBoxSize, logoIntrinsicSize)
+                        } else {
+                            titleTextWidthPx
+                        }
+                        CenteredUnderTitle(
+                            titleWidthPx = titleWidthPx,
+                            modifier = Modifier.padding(bottom = NuvioTheme.spacing.md)
+                        ) {
+                            DetailTagline(tagline = meta.tagline)
+                        }
                     }
 
                     Row(
@@ -400,6 +422,42 @@ fun HeroContentSection(
                 }
             }
         }
+    }
+}
+
+/** Width of a ContentScale.Fit image as drawn in [box]; the box's width until the image is known. */
+private fun drawnLogoWidthPx(box: IntSize, intrinsic: Size): Int {
+    if (box.width <= 0 || box.height <= 0) return 0
+    if (intrinsic.isUnspecified || intrinsic.width <= 0f || intrinsic.height <= 0f) return box.width
+    val scale = minOf(box.width / intrinsic.width, box.height / intrinsic.height)
+    return (intrinsic.width * scale).roundToInt().coerceAtMost(box.width)
+}
+
+/**
+ * Places [content] centered under a start-aligned title [titleWidthPx] wide. The block is
+ * at most 60% of the row (and at least 36%, so a narrow logo doesn't make it a sliver);
+ * when it is wider than the title it can't center without passing the start edge, so it
+ * stays as near center as that edge allows.
+ */
+@Composable
+private fun CenteredUnderTitle(
+    titleWidthPx: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier.fillMaxWidth()) { measurables, constraints ->
+        val rowWidth = constraints.maxWidth
+        val maxWidth = if (titleWidthPx > 0) {
+            titleWidthPx.coerceIn((rowWidth * 0.36f).toInt(), (rowWidth * 0.6f).toInt())
+        } else {
+            (rowWidth * 0.6f).toInt()
+        }
+        val placeable = measurables.first().measure(
+            constraints.copy(minWidth = 0, maxWidth = maxWidth, minHeight = 0)
+        )
+        val center = if (titleWidthPx > 0) titleWidthPx / 2 else placeable.width / 2
+        val x = (center - placeable.width / 2).coerceIn(0, (rowWidth - placeable.width).coerceAtLeast(0))
+        layout(rowWidth, placeable.height) { placeable.placeRelative(x, 0) }
     }
 }
 
