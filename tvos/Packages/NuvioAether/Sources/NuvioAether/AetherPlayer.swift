@@ -188,10 +188,38 @@ public final class AetherPlayer: ObservableObject {
         if isLive && settings.timeshiftMinutes > 0 {
             o.dvrWindowSeconds = Double(settings.timeshiftMinutes * 60)
         }
-        if !isLive {
-            // About 4 s a segment.
-            o.forwardBufferSegments = max(4, min(2700, settings.cacheSeconds / 4))
+        // Faster start. The engine's own probe reads up to 50 MB and analyses up to 60 s (15 s live)
+        // before it starts; mpv here reads FFmpeg's 5 MB and analyses 1 s. Tracks the container
+        // declares (Matroska, MP4) are found within the smaller budget; a late sparse stream is the
+        // only thing it can miss, and the engine logs that rather than failing.
+        if isLive {
+            // Live keeps the engine's byte budget: joining mid-GOP on high-bitrate HEVC needs it to
+            // reach the next parameter sets. The 15 s analysis is what makes channels slow.
+            o.maxAnalyzeDuration = 4 * 1_000_000
+            // Start on one finished segment of 2 s or more instead of waiting for a second one.
+            o.liveStartupSingleSegmentMinimumSeconds = 2
+        } else {
+            o.probesize = 8 * 1024 * 1024
+            o.maxAnalyzeDuration = 3 * 1_000_000
+            // 2 s segments: a start or a far seek waits for half as much video.
+            o.vodSegmentDuration = 2
+            // About 2 s a segment.
+            o.forwardBufferSegments = max(8, min(5400, settings.cacheSeconds / 2))
+            // Start once 1.5 s is buffered and filling faster than it plays, instead of waiting out
+            // AVPlayer's own (much longer) estimate.
+            o.vodStartsPromptly = true
+            // Read Matroska's index (behind the media) together with the head: one round trip less.
+            o.sourceTailPrefetchBytes = 512 * 1024
+            // Resuming: fetch only the first 4 MB before seeking, so the seek reuses the connection.
+            o.boundsResumedHeadFetch = true
+            // Pressing Resume again after leaving plays from the segments already fetched.
+            o.retainsSessionCacheAfterStop = true
         }
+        // The player draws no scrub thumbnails, so don't spend bandwidth on a second reader for them.
+        o.generatesBackgroundScrubPreviews = false
+        // Profile 7 FEL curve folding holds a GOP back before the first frame (0.5-4 s per start or
+        // seek); keep it for viewers who chose the highest-quality Dolby Vision option.
+        o.foldsDolbyVisionFEL = settings.dualLayerDolbyVision
         o.matchContentEnabled = matchContent
         o.autoplay = autoplay
         o.preferredAudioLanguages = settings.audioLanguages
