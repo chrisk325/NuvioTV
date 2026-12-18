@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -119,7 +118,7 @@ fun GridHomeContent(
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0
 ) {
-    val gridState = rememberLazyGridState(
+    val gridState = com.nuvio.tv.ui.components.rememberPosterGridState(
         initialFirstVisibleItemIndex = gridFocusState.verticalScrollIndex,
         initialFirstVisibleItemScrollOffset = gridFocusState.verticalScrollOffset
     )
@@ -138,9 +137,9 @@ fun GridHomeContent(
     val cwRowFocusRequester = remember { FocusRequester() }
     val upcomingRowFocusRequester = remember { FocusRequester() }
     val nextUpRowFocusRequester = remember { FocusRequester() }
-    val cwListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val upcomingListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val nextUpListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val cwListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val upcomingListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val nextUpListState = com.nuvio.tv.ui.components.rememberCardRowState()
 
     // Improved Back navigation for CW/Upcoming rows: scroll to first item
     val contentHasFocus = remember { mutableStateOf(false) }

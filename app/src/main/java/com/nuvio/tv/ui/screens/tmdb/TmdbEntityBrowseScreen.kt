@@ -24,11 +24,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -198,7 +196,7 @@ private fun TmdbEntityBrowseContent(
     val focusedItemIndexByRail = remember { mutableMapOf<String, Int>() }
     val railFocusRequesters = remember { mutableMapOf<String, MutableMap<Int, FocusRequester>>() }
     val railListStates = remember { mutableMapOf<String, LazyListState>() }
-    val railsListState = rememberLazyListState()
+    val railsListState = com.nuvio.tv.ui.components.rememberRowsListState()
     val firstCardFocusRequester = remember(data.header.id) { FocusRequester() }
     var initialFocusRequested by rememberSaveable(data.header.id) { mutableStateOf(false) }
 
@@ -288,9 +286,8 @@ private fun TmdbEntityBrowseContent(
                                 initialFocusRequester = if (railIndex == 0) firstCardFocusRequester else null,
                                 shouldRequestInitialFocus = railIndex == 0 && !initialFocusRequested && pendingRestoreItemId == null,
                                 rowListState = railListStates.getOrPut(railKey) {
-                                    LazyListState(
-                                        firstVisibleItemIndex = rememberedFocusedIndex,
-                                        prefetchStrategy = LazyListPrefetchStrategy(nestedPrefetchItemCount = 2)
+                                    com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
+                                        firstVisibleItemIndex = rememberedFocusedIndex
                                     )
                                 },
                                 itemFocusRequesters = railFocusRequesters.getOrPut(railKey) { mutableMapOf() },

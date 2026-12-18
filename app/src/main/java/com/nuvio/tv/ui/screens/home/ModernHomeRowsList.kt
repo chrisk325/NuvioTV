@@ -275,6 +275,11 @@ internal fun ModernHomeRowsList(
         targetOffset = sharedPlaceholderShimmerOffsetState
     )
     val lastRapidNavRowKeyRef = remember { arrayOfNulls<String>(1) }
+    // Keys follow the row, not its position, so a row loading in or dropping out above does not
+    // re-key (and so dispose and recompose) every row below it.
+    val lazyRowKeys = remember(carouselRows) {
+        com.nuvio.tv.ui.components.uniqueRowKeys(carouselRows.list.map { it.key })
+    }
 
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides verticalRowBringIntoViewSpec,
@@ -368,7 +373,7 @@ internal fun ModernHomeRowsList(
         ) {
             itemsIndexed(
                 items = carouselRows.list,
-                key = { index, row -> "${row.key}_$index" },
+                key = { index, row -> lazyRowKeys.getOrNull(index) ?: "${row.key}_$index" },
                 contentType = { _, row ->
                     when {
                         row.key == MODERN_CONTINUE_WATCHING_ROW_KEY || row.key == MODERN_UPCOMING_ROW_KEY -> "modern_cw_row"

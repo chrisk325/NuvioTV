@@ -102,10 +102,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
@@ -1405,16 +1403,17 @@ private fun MetaDetailsContent(
     val canPlayEpisode = remember(playbackAvailability, meta.apiType, meta.id) {
         { video: Video -> playbackAvailability.canStream(meta.apiType, video.id, meta.id, video) }
     }
-    val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
-    val listState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val castRowListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val crewRowListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val moreLikeThisListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val trailerListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val collectionListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val commentsListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val networkLogosListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
-    val productionLogosListState = rememberLazyListState(prefetchStrategy = nestedPrefetchStrategy)
+    // Each list gets its own state and prefetch strategy: these used to share one strategy
+    // instance, whose per-list bookkeeping made the lists cancel and skip each other's prefetches.
+    val listState = com.nuvio.tv.ui.components.rememberRowsListState()
+    val castRowListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val crewRowListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val moreLikeThisListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val trailerListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val collectionListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val commentsListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val networkLogosListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val productionLogosListState = com.nuvio.tv.ui.components.rememberCardRowState()
     var lastFocusedCastKey by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }
     var lastFocusedCrewKey by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }
     var lastFocusedMoreLikeItemId by rememberSaveable(meta.id) { mutableStateOf<String?>(null) }

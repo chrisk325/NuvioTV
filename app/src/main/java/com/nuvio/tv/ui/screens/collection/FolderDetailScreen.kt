@@ -21,11 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -414,7 +411,7 @@ private fun TabbedGridContent(
             ) {
                 mutableStateOf(tabFocusState.focusedItemKey)
             }
-            val gridState = rememberLazyGridState(
+            val gridState = com.nuvio.tv.ui.components.rememberPosterGridState(
                 initialFirstVisibleItemIndex = tabFocusState.verticalScrollIndex,
                 initialFirstVisibleItemScrollOffset = tabFocusState.verticalScrollOffset
             )
@@ -611,13 +608,11 @@ private fun RowsContent(
         true
     }
     
-    // Nested prefetch: pre-compose cards in nested LazyRows to prevent frame spikes
-    val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
-    
-    val columnListState = rememberLazyListState(
+    // Cache window: rows ahead are composed in idle frame time (with their first cards), rows
+    // just scrolled past stay composed, so no row is built inside the frame it appears in.
+    val columnListState = com.nuvio.tv.ui.components.rememberRowsListState(
         initialFirstVisibleItemIndex = focusState.verticalScrollIndex,
-        initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset,
-        prefetchStrategy = nestedPrefetchStrategy
+        initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset
     )
     val rowStates = remember { mutableMapOf<String, LazyListState>() }
     val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -833,7 +828,7 @@ private fun RowsContent(
                     }
                     catalogRow != null -> {
                         val listState = rowStates.getOrPut(rowKey) {
-                            LazyListState(
+                            com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
                                 firstVisibleItemIndex = focusState.catalogRowScrollStates[rowKey] ?: 0
                             )
                         }

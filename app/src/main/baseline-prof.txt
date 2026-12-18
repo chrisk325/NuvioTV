@@ -37787,3 +37787,11 @@ Lretrofit2/http/DELETE;
 Lretrofit2/http/GET;
 Lretrofit2/http/Path;
 Lretrofit2/http/Url;
+HSPLandroidx/compose/foundation/lazy/LazyListCacheWindowStrategy;->**(**)**
+HSPLandroidx/compose/foundation/lazy/LazyListCacheWindowScope;->**(**)**
+HSPLandroidx/compose/foundation/lazy/grid/LazyGridCacheWindowPrefetchStrategy;->**(**)**
+HSPLandroidx/compose/foundation/lazy/layout/CacheWindowLogic;->**(**)**
+HSPLandroidx/compose/foundation/lazy/layout/FractionLazyLayoutCacheWindow;->**(**)**
+HSPLandroidx/compose/foundation/lazy/layout/LazyLayoutCacheWindowKt;->**(**)**
+HSPLcom/nuvio/tv/ui/components/NuvioLazyCaching;->**(**)**
+HSPLcom/nuvio/tv/ui/components/NuvioLazyCachingKt;->**(**)**

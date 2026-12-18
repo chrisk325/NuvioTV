@@ -63,7 +63,6 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -500,7 +499,7 @@ internal fun DiscoverGrid(
     filterKey: String = ""
 ) {
     val restoreFocusRequester = remember { FocusRequester() }
-    val gridState = rememberLazyGridState()
+    val gridState = com.nuvio.tv.ui.components.rememberPosterGridState()
     var pendingFocusOnNewItemIndex by remember { mutableStateOf<Int?>(null) }
 
     // Scroll to top only when the filter combination actually changes (not on initial composition / back navigation).

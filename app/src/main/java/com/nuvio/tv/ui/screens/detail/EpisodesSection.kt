@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -527,7 +526,6 @@ fun EpisodesRow(
     val isOverlayOpen = optionsEpisode != null
     val cardMetrics = rememberEpisodeCardMetrics(posterCardCornerRadiusDp)
     val density = LocalDensity.current
-    val rowPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
     val initialEpisodeIndex = remember(dedupedEpisodes, restoreEpisodeId, scrollToEpisodeId, anchorEpisodeId) {
         val initialEpisodeId = restoreEpisodeId ?: scrollToEpisodeId ?: anchorEpisodeId
         val targetIndex = dedupedEpisodes.indexOfFirst { it.id == initialEpisodeId }
@@ -537,9 +535,8 @@ fun EpisodesRow(
             targetIndex.coerceAtLeast(0)
         }
     }
-    val lazyListState = rememberLazyListState(
-        initialFirstVisibleItemIndex = initialEpisodeIndex,
-        prefetchStrategy = rowPrefetchStrategy
+    val lazyListState = com.nuvio.tv.ui.components.rememberCardRowState(
+        initialFirstVisibleItemIndex = initialEpisodeIndex
     )
     val episodeWindowIds = remember(dedupedEpisodes) { dedupedEpisodes.map { it.id } }
     lazyListState.keepDetailRowWindow(

@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -116,6 +115,7 @@ import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.PLACEHOLDER_IMAGE_URL
 import com.nuvio.tv.domain.model.isPlaceholder
 import com.nuvio.tv.ui.components.raiseOnFocusWithin
+import com.nuvio.tv.ui.components.NuvioLazyCaching
 import com.nuvio.tv.ui.components.ContinueWatchingCard
 import com.nuvio.tv.ui.components.continueWatchingArtworkWidth
 import com.nuvio.tv.ui.components.continueWatchingImageCacheKey
@@ -155,7 +155,6 @@ private const val HOME_ROW_LOAD_MORE_MIN_AHEAD = 24
 
 /** ...or while fewer than this many screenfuls of posters are left ahead, whichever is larger. */
 private const val HOME_ROW_LOAD_MORE_SCREENS_AHEAD = 4
-private const val NESTED_PREFETCH_COUNT = 2
 
 /** How far a home card pops out when focused: 5%, a slight lift that stays clear of neighbours. */
 private const val MODERN_CARD_FOCUSED_SCALE = 1.05f
@@ -609,10 +608,7 @@ internal fun ModernRowSection(
                 ?.let { anchor -> row.items.list.indexOfFirst { it.key == anchor } }
                 ?.takeIf { it >= 0 }
                 ?: focusStateCatalogRowScrollIndex
-            LazyListState(
-                firstVisibleItemIndex = restoredIndex,
-                prefetchStrategy = LazyListPrefetchStrategy(nestedPrefetchItemCount = NESTED_PREFETCH_COUNT)
-            )
+            NuvioLazyCaching.cardRowState(firstVisibleItemIndex = restoredIndex)
         }
 
         val firstItemKey = row.items.list.firstOrNull()?.key

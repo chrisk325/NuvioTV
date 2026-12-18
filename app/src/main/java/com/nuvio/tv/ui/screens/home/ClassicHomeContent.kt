@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -150,16 +148,13 @@ fun ClassicHomeContent(
         null
     }
 
-    // Nested prefetch: when LazyColumn prefetches a row ahead of scrolling,
-    // pre-compose up to 2 ContentCards in its nested LazyRow across multiple frames.
-    // This spreads the composition work and prevents frame spikes when a new row scrolls in.
-    val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
-
+    // Cache window: rows ahead of the viewport are composed in idle frame time (their nested
+    // LazyRows prefetch the cards the previous rows showed), and rows just scrolled past stay
+    // composed, so a new row never has to be built inside the frame it appears in.
     val scope = rememberCoroutineScope()
-    val columnListState = rememberLazyListState(
+    val columnListState = com.nuvio.tv.ui.components.rememberRowsListState(
         initialFirstVisibleItemIndex = focusState.verticalScrollIndex,
-        initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset,
-        prefetchStrategy = nestedPrefetchStrategy
+        initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset
     )
     val verticalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, columnListState) {
         val topInsetPx = with(density) { CLASSIC_ROW_HEADER_FOCUS_INSET.toPx() }
@@ -228,9 +223,9 @@ fun ClassicHomeContent(
     // Saveable so the rows come back where they were left after navigating away and
     // returning. The restorer picks the first visible card when the remembered one is
     // off screen, so the scroll has to survive too, not just the index.
-    val cwListState = rememberLazyListState()
-    val upcomingListState = rememberLazyListState()
-    val nextUpListState = rememberLazyListState()
+    val cwListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val upcomingListState = com.nuvio.tv.ui.components.rememberCardRowState()
+    val nextUpListState = com.nuvio.tv.ui.components.rememberCardRowState()
     val lastFocusedCwIndex = rememberSaveable { mutableIntStateOf(-1) }
     val lastFocusedUpcomingIndex = rememberSaveable { mutableIntStateOf(-1) }
     val lastFocusedNextUpIndex = rememberSaveable { mutableIntStateOf(-1) }
@@ -294,6 +289,19 @@ fun ClassicHomeContent(
         } else {
             uiState.catalogRows.filter { it.items.isNotEmpty() }.map { HomeRow.Catalog(it) }
         }
+    }
+    // Keys follow the row rather than its position: a catalog loading in or an empty one dropping
+    // out no longer re-keys, and so rebuilds, every row below it.
+    val lazyHomeRowKeys = remember(visibleHomeRows) {
+        com.nuvio.tv.ui.components.uniqueRowKeys(
+            visibleHomeRows.map { row ->
+                when (row) {
+                    is HomeRow.Catalog -> row.row.stableKey()
+                    is HomeRow.CollectionRow -> "collection_${row.collection.id}"
+                    is HomeRow.PlaceholderCatalog -> row.stableCatalogKey
+                }
+            }
+        )
     }
     val visibleRowKeys = remember(visibleHomeRows) {
         visibleHomeRows.mapTo(mutableSetOf()) { row ->
@@ -891,11 +899,8 @@ fun ClassicHomeContent(
         itemsIndexed(
             items = visibleHomeRows,
             key = { index, item ->
-                when (item) {
-                    is HomeRow.Catalog -> {
-                        val r = item.row
-                        "${r.stableKey()}_$index"
-                    }
+                lazyHomeRowKeys.getOrNull(index) ?: when (item) {
+                    is HomeRow.Catalog -> "${item.row.stableKey()}_$index"
                     is HomeRow.CollectionRow -> "collection_${item.collection.id}"
                     is HomeRow.PlaceholderCatalog -> "${item.stableCatalogKey}_$index"
                 }
@@ -936,7 +941,7 @@ fun ClassicHomeContent(
                     }
 
                     val listState = rowStates.getOrPut(catalogKey) {
-                        LazyListState(
+                        com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
                             firstVisibleItemIndex = focusState.catalogRowScrollStates[catalogKey] ?: 0
                         )
                     }
@@ -1001,7 +1006,7 @@ fun ClassicHomeContent(
                         -1
                     }
                     val listState = rowStates.getOrPut(collectionKey) {
-                        LazyListState(
+                        com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
                             firstVisibleItemIndex = focusState.catalogRowScrollStates[collectionKey] ?: 0
                         )
                     }

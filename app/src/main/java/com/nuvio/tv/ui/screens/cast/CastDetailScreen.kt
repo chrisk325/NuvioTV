@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -582,7 +581,7 @@ private fun FilmographyRow(
     val hasRequestedInitialFocus = remember(credits) { mutableStateOf(false) }
     val restoreFocusRequester = remember { FocusRequester() }
     var restorePending by remember { mutableStateOf(false) }
-    val lazyListState = rememberLazyListState()
+    val lazyListState = com.nuvio.tv.ui.components.rememberCardRowState()
 
     LaunchedEffect(restoreFocusToken) {
         if (restoreFocusToken <= 0 || restoreItemId == null) {

@@ -57,7 +57,7 @@ fun GridContinueWatchingSection(
     focusedItemIndex: Int = -1,
     lastFocusedIndex: MutableIntState = remember { mutableIntStateOf(-1) },
     focusRequesters: MutableMap<Int, FocusRequester> = remember { mutableMapOf() },
-    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberCardRowState(
         initialFirstVisibleItemIndex = (lastFocusedIndex.intValue - 1).coerceAtLeast(0)
     ),
     onItemFocused: (Int) -> Unit = {},
