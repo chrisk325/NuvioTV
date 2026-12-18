@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -172,7 +173,7 @@ fun HeroContentSection(
 
     // Animate logo properties for trailer mode
     val logoHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) 60.dp else 100.dp,
+        targetValue = if (isTrailerPlaying) 76.dp else 136.dp,
         animationSpec = tween(600),
         label = "logoHeight"
     )
@@ -182,7 +183,7 @@ fun HeroContentSection(
         label = "logoPadding"
     )
     val logoMaxWidth by animateFloatAsState(
-        targetValue = if (isTrailerPlaying) 0.25f else 0.4f,
+        targetValue = if (isTrailerPlaying) 0.32f else 0.52f,
         animationSpec = tween(600),
         label = "logoWidth"
     )
@@ -197,7 +198,9 @@ fun HeroContentSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(heroHeight),
+            // A minimum, not a fixed height: a long tagline or synopsis grows the hero instead
+            // of squeezing the meta row at its bottom (the age/status badge got clipped).
+            .heightIn(min = heroHeight),
         verticalArrangement = Arrangement.Bottom
     ) {
         Column(

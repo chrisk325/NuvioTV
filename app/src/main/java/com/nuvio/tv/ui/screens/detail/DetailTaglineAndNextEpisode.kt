@@ -70,8 +70,6 @@ internal fun DetailTagline(
             textDirection = text.contentTextDirection(),
         ),
         color = NuvioTheme.colors.TextPrimary.copy(alpha = 0.82f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
     )
 }
 
