@@ -263,12 +263,15 @@ fun HeroContentSection(
             ) {
                 Column {
                     if (!meta.tagline.isNullOrBlank()) {
-                        DetailTagline(
-                            tagline = meta.tagline,
+                        // The box caps the width; the text hugs its widest line and centers
+                        // every line within it, so a short tagline still sits under the logo.
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.6f)
                                 .padding(bottom = NuvioTheme.spacing.md)
-                        )
+                        ) {
+                            DetailTagline(tagline = meta.tagline)
+                        }
                     }
 
                     Row(
