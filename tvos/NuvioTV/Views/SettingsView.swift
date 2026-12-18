@@ -229,6 +229,7 @@ private struct PlayerSettingsPane: View {
             Section {
                 ChoiceRow(title: "Video engine",
                           options: [(AppSettings.companion.ENGINE_MPV, "mpv (MKV, ASS, all codecs)"),
+                                    (AppSettings.companion.ENGINE_AETHER, "AetherEngine (HDR / Dolby Vision, Atmos, all codecs)"),
                                     (AppSettings.companion.ENGINE_AVPLAYER, "Apple player (HLS/MP4)"),
                                     (AppSettings.companion.ENGINE_INFUSE, "Infuse (external app)"),
                                     (AppSettings.companion.ENGINE_VLC, "VLC (external app)")],
@@ -237,7 +238,11 @@ private struct PlayerSettingsPane: View {
             } header: {
                 Text("Playback engine")
             } footer: {
-                Text("mpv plays MKV, every FFmpeg codec and styled ASS/SSA subtitles. Apple's player only handles HLS and MP4. Infuse / VLC open the stream in that app (it must be installed); progress, skip intro, add-on subtitles and auto-play next stay in Nuvio's own players.")
+                Text("mpv plays MKV, every FFmpeg codec and styled ASS/SSA subtitles. AetherEngine plays the same files through Apple's own video pipeline where it can (true Dolby Vision, HDR10+, Atmos) and decodes the rest itself (AV1, VC-1, WMV, RealMedia, DTS, TrueHD, PGS subtitles…), for movies, series and Live TV, with the same controls as mpv. Apple's player only handles HLS and MP4. Infuse / VLC open the stream in that app (it must be installed); progress, skip intro, add-on subtitles and auto-play next stay in Nuvio's own players.")
+            }
+
+            if s.settings.playerEngine == AppSettings.companion.ENGINE_AETHER {
+                AetherSettingsSection(binder: s)
             }
 
             Section {
@@ -255,7 +260,7 @@ private struct PlayerSettingsPane: View {
                           selection: s.bind({ $0.secondaryAudioLanguage }, { $0.secondaryAudioLanguage = $1 }))
                 NumberRow(title: "Audio delay", unit: "ms", step: 50, range: -5000...5000,
                           value: s.bind({ Int($0.audioDelayMs) }, { $0.audioDelayMs = Int32($1) }))
-                ChoiceRow(title: "Dialogue boost (mpv)",
+                ChoiceRow(title: "Dialogue boost (mpv / AetherEngine)",
                           options: DialogueEnhancer.levels.enumerated().map { (String($0.offset), $0.element) },
                           selection: s.bind({ String($0.dialogueBoost) }, { $0.dialogueBoost = Int32($1) ?? 0 }))
             } header: {
@@ -291,6 +296,57 @@ private struct PlayerSettingsPane: View {
             }
         }
         .padding(.horizontal, 30)
+    }
+}
+
+/// Settings ▸ Player while AetherEngine is the video engine.
+private struct AetherSettingsSection: View {
+    @ObservedObject var binder: SettingsBinder
+
+    var body: some View {
+        let s = binder
+        Section {
+            ChoiceRow(title: "Atmos / DTS:X heights",
+                      options: [("off", "Off (lossless 7.1)"), ("5.1.2", "5.1.2"), ("5.1.4", "5.1.4"),
+                                ("7.1.2", "7.1.2"), ("7.1.4", "7.1.4"), ("9.1.6", "9.1.6")],
+                      selection: s.bind({ $0.aetherObjectAudio }, { $0.aetherObjectAudio = $1 }))
+            ChoiceRow(title: "Audio passthrough (experimental)",
+                      options: [("off", "Off"), ("lossy", "Dolby Digital (+) and DTS core"),
+                                ("lossless", "Also TrueHD and DTS-HD MA / DTS:X")],
+                      selection: s.bind({ $0.aetherPassthrough }, { $0.aetherPassthrough = $1 }))
+            Toggle("Night mode", isOn: s.bind({ $0.aetherNightMode }, { $0.aetherNightMode = $1 }))
+            Toggle("Downmix to stereo", isOn: s.bind({ $0.aetherStereoDownmix }, { $0.aetherStereoDownmix = $1 }))
+        } header: {
+            Text("AetherEngine audio")
+        } footer: {
+            Text("Atmos / DTS:X heights renders TrueHD Atmos and DTS:X with their height channels into the speaker layout you pick (needs tvOS 26 and an Atmos receiver or soundbar); off sends them as lossless 7.1. Passthrough sends the original audio to an HDMI receiver to decode (on-demand titles at normal speed). Night mode evens out loud and quiet scenes. Downmix to stereo is for TV speakers and stereo soundbars.")
+        }
+
+        Section {
+            ChoiceRow(title: "Upscaling",
+                      options: [("off", "Off"), ("sd", "Below 1080p"), ("hd", "Below 4K (1080p too)")],
+                      selection: s.bind({ $0.aetherUpscale }, { $0.aetherUpscale = $1 }))
+            Toggle("Anime upscaler", isOn: s.bind({ $0.aetherLineArtUpscale }, { $0.aetherLineArtUpscale = $1 }))
+                .disabled(s.settings.aetherUpscale == "off")
+            Toggle("Tone map bright HDR10", isOn: s.bind({ $0.aetherToneMap }, { $0.aetherToneMap = $1 }))
+            Toggle("Dolby Vision Profile 7 FEL (dual layer)",
+                   isOn: s.bind({ $0.aetherDualLayerDolbyVision }, { $0.aetherDualLayerDolbyVision = $1 }))
+            Toggle("Dolby Vision on TVs without it (experimental)",
+                   isOn: s.bind({ $0.aetherForceDolbyVision }, { $0.aetherForceDolbyVision = $1 }))
+        } header: {
+            Text("AetherEngine picture")
+        } footer: {
+            Text("Upscaling sharpens SDR video to the TV's resolution on the Apple TV (the anime upscaler suits animation). Tone mapping brings HDR10 titles mastered brighter than about 1000 nit down to the TV. Profile 7 FEL composes a UHD Blu-ray's full Dolby Vision enhancement layer (heavy; off plays its base layer with the Dolby Vision metadata). The last option has the Apple TV compose Dolby Vision itself for a TV that only takes HDR10.")
+        }
+
+        Section {
+            NumberRow(title: "Live TV rewind", unit: "min", step: 15, range: 0...120,
+                      value: s.bind({ Int($0.aetherLiveTimeshiftMinutes) }, { $0.aetherLiveTimeshiftMinutes = Int32($1) }))
+        } header: {
+            Text("AetherEngine Live TV")
+        } footer: {
+            Text("Keeps this much of a channel so ◀ / ▶ can rewind and catch up while it plays; 0 plays live only.")
+        }
     }
 }
 
@@ -528,7 +584,7 @@ private struct AboutSettingsPane: View {
                 Text("How Nuvio names itself to add-ons, artwork servers and stream hosts.")
             }
             Section("Built with") {
-                LabeledContent("Player", value: "mpv via MPVKit")
+                LabeledContent("Player", value: "mpv via MPVKit · AetherEngine 7.84 (LGPL-3.0)")
                 LabeledContent("Subtitles", value: "libass")
                 LabeledContent("Decoding", value: "FFmpeg, VideoToolbox")
                 LabeledContent("Shared core", value: "Kotlin Multiplatform")

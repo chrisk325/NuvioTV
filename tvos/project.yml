@@ -4,13 +4,18 @@ name: NuvioTV
 options:
   bundleIdPrefix: com.nuvio
   deploymentTarget:
-    tvOS: "17.0"
+    # 17.4: AetherEngine's floor.
+    tvOS: "17.4"
   createIntermediateGroups: true
 packages:
   # mpv + FFmpeg + libass + libplacebo/MoltenVK (LGPL build). Plays MKV, ASS/SSA, HEVC/AV1, HDR/DV.
   MPVKit:
     url: https://github.com/mpvkit/MPVKit
     exactVersion: 1.0.0
+  # AetherEngine (LGPL-3.0 with an App Store exception), wrapped in Nuvio's own dynamic framework so
+  # its FFmpeg (AetherLib*) never collides with MPVKit's. See Packages/NuvioAether/Package.swift.
+  NuvioAether:
+    path: Packages/NuvioAether
 configFiles:
   Debug: Config/Base.xcconfig
   Release: Config/Base.xcconfig
@@ -79,6 +84,9 @@ targets:
         codeSign: true
       - package: MPVKit
         product: MPVKit
+      - package: NuvioAether
+        product: NuvioAether
+        embed: true
       # Usenet engine (Go, static library; GPL-3.0) and what its Go runtime links against.
       - framework: build/usenet/NuvioUsenet.xcframework
         embed: false

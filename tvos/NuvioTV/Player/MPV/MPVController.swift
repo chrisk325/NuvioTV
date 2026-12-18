@@ -98,6 +98,8 @@ struct MPVLoadOptions {
     var title: String = ""
     /** A separate audio stream played with the video (YouTube trailers' HLS audio playlist). */
     var audioUrl: String? = nil
+    /// A live channel (AetherEngine opens it with its live pipeline).
+    var isLive = false
 }
 
 /// Settings applied before `mpv_initialize` (mirrors AppSettings in the shared core).

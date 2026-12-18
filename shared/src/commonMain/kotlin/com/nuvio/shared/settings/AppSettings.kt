@@ -25,10 +25,72 @@ class AppSettings(private val store: KeyValueStore) {
 
     // --- Player ---------------------------------------------------------------------------
 
-    /** "mpv" (default: MKV, libass, every codec) or "avplayer" (Apple's player, HLS/MP4 only). */
+    /**
+     * "mpv" (default: MKV, libass, every codec), "aether" (AetherEngine: Apple's own decoders and
+     * HDR / Dolby Vision path, FFmpeg for the rest), "avplayer" (Apple's player, HLS/MP4 only), or
+     * an external app ("infuse", "vlc").
+     */
     var playerEngine: String
         get() = str("player.engine", ENGINE_MPV)
         set(value) = put("player.engine", value)
+
+    // --- AetherEngine (only used while playerEngine is "aether") ------------------------------
+
+    /**
+     * TrueHD Atmos / DTS:X with heights rendered into this speaker layout ("5.1.2", "5.1.4",
+     * "7.1.2", "7.1.4", "9.1.6"), or "off" for the lossless 7.1 channel bridge.
+     */
+    var aetherObjectAudio: String
+        get() = str("aether.objectAudio", "off").takeIf { it in AETHER_OBJECT_AUDIO } ?: "off"
+        set(value) = put("aether.objectAudio", value.takeIf { it in AETHER_OBJECT_AUDIO } ?: "off")
+
+    /**
+     * Experimental bitstream passthrough to an HDMI receiver: "off", "lossy" (AC-3, E-AC-3, DTS core)
+     * or "lossless" (also TrueHD and DTS-HD MA / DTS:X whole).
+     */
+    var aetherPassthrough: String
+        get() = str("aether.passthrough", "off").takeIf { it in AETHER_PASSTHROUGH } ?: "off"
+        set(value) = put("aether.passthrough", value.takeIf { it in AETHER_PASSTHROUGH } ?: "off")
+
+    /** "off", "sd" (SDR below 1080p to the display's size) or "hd" (1080p too, with Lanczos). */
+    var aetherUpscale: String
+        get() = str("aether.upscale", "off").takeIf { it in AETHER_UPSCALE } ?: "off"
+        set(value) = put("aether.upscale", value.takeIf { it in AETHER_UPSCALE } ?: "off")
+
+    /** Anime-tuned line-art scaler for the upscale stage instead of the automatic one. */
+    var aetherLineArtUpscale: Boolean
+        get() = bool("aether.lineArt", false)
+        set(value) = put("aether.lineArt", value)
+
+    /** Night mode: dynamic range compression, quiet parts louder and loud parts softer. */
+    var aetherNightMode: Boolean
+        get() = bool("aether.nightMode", false)
+        set(value) = put("aether.nightMode", value)
+
+    /** Downmix to stereo (0 keeps every channel), for TV speakers and soundbars without surround. */
+    var aetherStereoDownmix: Boolean
+        get() = bool("aether.stereo", false)
+        set(value) = put("aether.stereo", value)
+
+    /** Live TV rewind window in minutes (0: live only). */
+    var aetherLiveTimeshiftMinutes: Int
+        get() = int("aether.timeshift", 30)
+        set(value) = put("aether.timeshift", value.coerceIn(0, 120))
+
+    /** Experimental: Dolby Vision Profile 8.1 served as Profile 5 to a TV without Dolby Vision. */
+    var aetherForceDolbyVision: Boolean
+        get() = bool("aether.forceDv", false)
+        set(value) = put("aether.forceDv", value)
+
+    /** Compose Dolby Vision Profile 7 FEL (dual layer) on the GPU instead of the base layer. */
+    var aetherDualLayerDolbyVision: Boolean
+        get() = bool("aether.dualLayerDv", false)
+        set(value) = put("aether.dualLayerDv", value)
+
+    /** Tone map HDR10 titles brighter than the TV down to its peak. */
+    var aetherToneMap: Boolean
+        get() = bool("aether.toneMap", false)
+        set(value) = put("aether.toneMap", value)
 
     var hardwareDecoding: Boolean
         get() = bool("player.hwdec", true)
@@ -330,6 +392,11 @@ class AppSettings(private val store: KeyValueStore) {
     companion object {
         const val ENGINE_MPV = "mpv"
         const val ENGINE_AVPLAYER = "avplayer"
+        /** AetherEngine (built-in, like mpv). */
+        const val ENGINE_AETHER = "aether"
+        val AETHER_OBJECT_AUDIO = listOf("off", "5.1.2", "5.1.4", "7.1.2", "7.1.4", "9.1.6")
+        val AETHER_PASSTHROUGH = listOf("off", "lossy", "lossless")
+        val AETHER_UPSCALE = listOf("off", "sd", "hd")
         /** External players: the stream URL is handed to the app by its URL scheme. */
         const val ENGINE_INFUSE = "infuse"
         const val ENGINE_VLC = "vlc"

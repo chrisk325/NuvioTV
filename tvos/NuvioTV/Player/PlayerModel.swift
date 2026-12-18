@@ -14,12 +14,23 @@ final class PlaybackClock: ObservableObject {
     var remaining: Double { max(0, duration - position) }
 }
 
-/// Drives mpv for one playback session: options from AppSettings, add-on subtitles,
-/// progress saving, track selection, delays and auto-next episode.
+/// Drives the video engine (mpv or AetherEngine) for one playback session: options from
+/// AppSettings, add-on subtitles, progress saving, track selection, delays and auto-next episode.
 @MainActor
 final class PlayerModel: ObservableObject, MPVControllerDelegate {
-    let controller = MPVController()
+    let controller: PlayerBackend
     let clock = PlaybackClock()
+
+    /// [engine] is AppSettings.playerEngine: "aether" plays with AetherEngine, anything else with mpv.
+    init(engine: String = AppSettings.companion.ENGINE_MPV) {
+        controller = engine == AppSettings.companion.ENGINE_AETHER ? AetherBackend() : MPVController()
+    }
+
+    /// The engine's name in error messages.
+    private var engineName: String { controller is AetherBackend ? "AetherEngine" : "mpv" }
+
+    /// Live TV can be rewound (AetherEngine with a timeshift window).
+    var canRewindLive: Bool { request?.isLive == true && controller.canSeekLive }
 
     @Published private(set) var request: PlaybackRequest?
     // Plain (unpublished) copies for logic; the UI reads `clock`.
@@ -201,6 +212,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         subtitleDelay = options.subtitleDelay
         audioDelay = options.audioDelay
         controller.delegate = self
+        (controller as? AetherBackend)?.configure(s)
         guard controller.setup(options) else {
             errorMessage = "The video engine failed to start."
             return
@@ -244,9 +256,11 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
                 self?.finishStarting()
             }
         }
-        holdingForDisplay = playerWindow?.avDisplayManager.isDisplayCriteriaMatchingEnabled == true
+        // AetherEngine holds the start for the TV's mode switch itself.
+        holdingForDisplay = !controller.handlesDisplayCriteria
+            && playerWindow?.avDisplayManager.isDisplayCriteriaMatchingEnabled == true
         // Paused before loading, so the first frame waits for the display switch.
-        controller.setPaused(holdingForDisplay)
+        if !controller.handlesDisplayCriteria { controller.setPaused(holdingForDisplay) }
         // A YouTube trailer opens as its chosen video variant plus its audio playlist: mpv opens
         // every variant of the whole playlist before playing (~30 s).
         let trailerVideo = request.isTrailer ? core?.trailerVideoUrl(url: request.url).flatMap(URL.init(string:)) : nil
@@ -255,9 +269,12 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             headers: request.headers,
             startSeconds: Double(request.startPositionMs) / 1000.0,
             title: request.title,
-            audioUrl: trailerVideo != nil ? core?.trailerAudioUrl(url: request.url) : nil
+            audioUrl: trailerVideo != nil ? core?.trailerAudioUrl(url: request.url) : nil,
+            isLive: request.isLive
         ))
-        if holdingForDisplay {
+        if controller.handlesDisplayCriteria {
+            // Plays on its own once loaded.
+        } else if holdingForDisplay {
             // Never hold forever (no video track, stalled decode, …).
             displayHoldTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 12_000_000_000)
@@ -332,7 +349,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             guard self.request?.id == request.id else { return }
             for (offset, subtitle) in batch.enumerated() {
                 let label = "\(SubtitleLanguages.name(subtitle.lang)) · \(subtitle.addonName)"
-                controller.addSubtitle(url: files[offset] ?? subtitle.url, title: label, lang: subtitle.lang)
+                controller.addSubtitle(url: files[offset] ?? subtitle.url, title: label, lang: subtitle.lang, select: false)
             }
             start += batch.count
             addonSubtitleCount = start
@@ -360,8 +377,8 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
     }
 
     func seek(by seconds: Double) {
-        // Live TV can't be seeked (it crashed some streams).
-        guard request?.isLive != true, seconds.isFinite else { return }
+        // Live TV can't be seeked (it crashed some streams), except within AetherEngine's timeshift window.
+        guard request?.isLive != true || canRewindLive, seconds.isFinite else { return }
         controller.seek(by: seconds)
         position = min(max(0, position + seconds), duration)
         clock.position = position
@@ -716,7 +733,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             return
         }
         finishStarting()
-        errorMessage = "mpv couldn't open this stream (\(message))."
+        errorMessage = "\(engineName) couldn't open this stream (\(message))."
     }
 
     /// Whether a Usenet release is being replaced after it failed (automatic fallback).
@@ -782,7 +799,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             guard isActive, let next = candidates.first else {
                 isFallingBack = false
                 finishStarting()
-                errorMessage = explanation ?? "mpv couldn't open this stream (\(message))."
+                errorMessage = explanation ?? "\(engineName) couldn't open this stream (\(message))."
                 return
             }
             let reason = UsenetEngineKt.usenetFailureReason(kind: kind) ?? "Playback failed"

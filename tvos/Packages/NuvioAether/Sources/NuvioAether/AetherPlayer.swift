@@ -1,0 +1,397 @@
+import AetherEngine
+import AVFoundation
+import Combine
+import Foundation
+import UIKit
+
+/// One audio or subtitle track, as the player's menus show it.
+public struct AetherTrack: Hashable, Sendable {
+    public let id: Int
+    /// "audio" or "sub".
+    public let kind: String
+    public let title: String?
+    public let language: String?
+    /// Codec, with "Atmos" / "DTS:X" when the track carries them.
+    public let codec: String?
+    public let isSelected: Bool
+    public let isExternal: Bool
+    public let isForced: Bool
+    public let isDefault: Bool
+    public let channels: Int?
+}
+
+/// What the transport shows, a few times a second.
+public struct AetherStatus: Sendable {
+    public var position: Double = 0
+    public var duration: Double = 0
+    public var isPaused = false
+    public var isBuffering = true
+    /// Seconds buffered ahead of the playhead.
+    public var bufferedSeconds: Double = 0
+    public var speed: Double = 1
+}
+
+@MainActor
+public protocol AetherPlayerDelegate: AnyObject {
+    func aetherDidUpdate(_ status: AetherStatus)
+    func aetherTracksChanged(_ tracks: [AetherTrack])
+    func aetherDidReachEnd()
+    func aetherDidFail(_ message: String)
+}
+
+/// Settings read when a stream opens. Colours are mpv-style hex: "#RRGGBB" or "#AARRGGBB".
+public struct AetherSettings: Sendable {
+    public var audioLanguages: [String] = []
+    public var subtitleLanguages: [String] = []
+    public var subtitlesEnabled = true
+    public var useForcedSubtitles = true
+    /// "off", or a speaker layout ("5.1.2" … "9.1.6") TrueHD Atmos and DTS:X are rendered into.
+    public var objectAudio = "off"
+    /// "off", "lossy" or "lossless".
+    public var passthrough = "off"
+    /// "off", "sd" or "hd".
+    public var upscale = "off"
+    public var lineArtUpscale = false
+    public var nightMode = false
+    public var stereoDownmix = false
+    /// 0 … 3.
+    public var dialogueBoost = 0
+    public var audioDelay = 0.0
+    public var subtitleDelay = 0.0
+    /// Live TV rewind window; 0 is live only.
+    public var timeshiftMinutes = 30
+    public var forceDolbyVision = false
+    public var dualLayerDolbyVision = false
+    public var toneMap = false
+    /// Forward buffer for on-demand streams, in seconds.
+    public var cacheSeconds = 120
+    public var subtitleStyle = AetherSubtitleStyle()
+
+    public init() {}
+}
+
+/// How the player draws text subtitles (picture subtitles are drawn as they are).
+public struct AetherSubtitleStyle: Equatable, Sendable {
+    public var scale = 1.0
+    public var bold = false
+    public var color = "#FFFFFF"
+    /// 0 … 100 % of `color`.
+    public var brightness = 100
+    public var outlineColor = "#000000"
+    public var outlineWidth = 2.0
+    public var backgroundColor = "#00000000"
+    /// 0 = top … 100 = bottom of the screen.
+    public var position = 95
+    /// Draw every subtitle in this style, ignoring the colours and fonts a styled track asks for.
+    public var overrideStyled = false
+
+    public init() {}
+}
+
+/// Picture fill modes of the player's aspect button.
+public enum AetherAspect: String, Sendable {
+    case fit, zoom, stretch, ratio16x9, ratio4x3
+}
+
+/// AetherEngine driven for one playback session.
+@MainActor
+public final class AetherPlayer: ObservableObject {
+    public weak var delegate: AetherPlayerDelegate?
+
+    /// Nil when the engine could not be created.
+    let engine: AetherEngine?
+    @Published var style = AetherSubtitleStyle()
+    /// Positive shows subtitles later.
+    @Published var subtitleDelay: Double = 0
+    @Published var aspect: AetherAspect = .fit
+
+    private var settings = AetherSettings()
+    private var cancellables = Set<AnyCancellable>()
+    private var loadTask: Task<Void, Never>?
+    private var ticker: Timer?
+    private var speed: Double = 1
+    private var generation = 0
+    private var reportedEnd = false
+    private var reportedFailure = false
+    private var lastLoad: (url: URL, headers: [String: String], isLive: Bool, matchContent: Bool)?
+    private var lastRetune = Date.distantPast
+    private var lastTracks: [AetherTrack] = []
+
+    public init() {
+        engine = try? AetherEngine()
+        guard let engine else { return }
+        engine.videoGravity = .resizeAspect
+        Publishers.CombineLatest4(engine.$audioTracks, engine.$subtitleTracks,
+                                  engine.$activeAudioTrackIndex, engine.$activeSubtitleTrackIndex)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] audio, subs, audioIndex, subIndex in
+                MainActor.assumeIsolated {
+                    self?.publishTracks(audio: audio, subtitles: subs, audioIndex: audioIndex, subtitleIndex: subIndex)
+                }
+            }
+            .store(in: &cancellables)
+        engine.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                MainActor.assumeIsolated { self?.stateChanged(state) }
+            }
+            .store(in: &cancellables)
+        // A live channel the engine could not revive: open it again (once a minute at most).
+        engine.liveSourceReset
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in
+                MainActor.assumeIsolated { self?.retune() }
+            }
+            .store(in: &cancellables)
+    }
+
+    /// Whether the engine started.
+    public var isAvailable: Bool { engine != nil }
+
+    public func configure(_ settings: AetherSettings) {
+        self.settings = settings
+        style = settings.subtitleStyle
+        subtitleDelay = settings.subtitleDelay
+        engine?.setSoftwareSubtitleDelay(settings.subtitleDelay)
+    }
+
+    // MARK: Loading
+
+    public func load(url: URL, headers: [String: String], startSeconds: Double, isLive: Bool,
+                     matchContent: Bool, startPaused: Bool) {
+        guard let engine else { return }
+        generation += 1
+        let current = generation
+        reportedEnd = false
+        reportedFailure = false
+        speed = 1
+        lastLoad = (url, headers, isLive, matchContent)
+        let options = loadOptions(headers: headers, isLive: isLive, matchContent: matchContent, autoplay: !startPaused)
+        loadTask?.cancel()
+        startTicker()
+        loadTask = Task { @MainActor [weak self] in
+            do {
+                _ = try await engine.load(url: url, startPosition: startSeconds > 1 && !isLive ? startSeconds : nil, options: options)
+            } catch is CancellationError {
+                // A newer load replaced this one.
+            } catch {
+                guard let self, self.generation == current else { return }
+                self.fail(error.localizedDescription)
+            }
+        }
+    }
+
+    private func loadOptions(headers: [String: String], isLive: Bool, matchContent: Bool, autoplay: Bool) -> LoadOptions {
+        var o = LoadOptions()
+        o.httpHeaders = headers
+        o.isLive = isLive
+        if isLive && settings.timeshiftMinutes > 0 {
+            o.dvrWindowSeconds = Double(settings.timeshiftMinutes * 60)
+        }
+        if !isLive {
+            // About 4 s a segment.
+            o.forwardBufferSegments = max(4, min(2700, settings.cacheSeconds / 4))
+        }
+        o.matchContentEnabled = matchContent
+        o.autoplay = autoplay
+        o.preferredAudioLanguages = settings.audioLanguages
+        o.preferredSubtitleLanguages = settings.subtitlesEnabled ? settings.subtitleLanguages : []
+        o.audioDelaySeconds = settings.audioDelay
+        o.audioShaping = shaping()
+        o.confirmAtmos = !isLive
+        if let layout = SpatialSpeakerLayout(rawValue: settings.objectAudio) {
+            o.objectAudioRendering = .render(layout)
+        }
+        o.audioBitstreamPassthrough = settings.passthrough != "off"
+        o.audioBitstreamPassthroughLossless = settings.passthrough == "lossless"
+        o.upscalesLowResolutionVideo = settings.upscale != "off"
+        o.upscalesFullHDVideo = settings.upscale == "hd"
+        if settings.lineArtUpscale { o.upscaleScaler = .lineArt }
+        o.forceDolbyVisionOnNonDVDisplay = settings.forceDolbyVision
+        o.preferDualLayerDolbyVision = settings.dualLayerDolbyVision
+        if settings.toneMap {
+            o.videoProcessing = VideoProcessingOptions(targetPeakNits: Self.displayPeakNits)
+        }
+        return o
+    }
+
+    /// The peak titles are tone mapped to: tvOS cannot report the TV's own (its EDR headroom reads 1.0
+    /// in every mode), and 1000 nit is what most HDR10 TVs reach.
+    private static let displayPeakNits = 1000.0
+
+    private func shaping() -> AudioShaping {
+        let dialogue = [0.0, 4.0, 8.0, 12.0][max(0, min(3, settings.dialogueBoost))]
+        return AudioShaping(maxChannels: settings.stereoDownmix ? 2 : nil,
+                            dialogueGainDB: dialogue,
+                            compressor: settings.nightMode ? .night : nil,
+                            lfeMixDB: settings.stereoDownmix ? 0 : nil)
+    }
+
+    private func retune() {
+        guard let last = lastLoad, last.isLive, Date().timeIntervalSince(lastRetune) > 60 else {
+            fail("The channel stopped.")
+            return
+        }
+        lastRetune = Date()
+        load(url: last.url, headers: last.headers, startSeconds: 0, isLive: true, matchContent: last.matchContent, startPaused: false)
+    }
+
+    // MARK: Transport
+
+    public func play() { engine?.play() }
+    public func pause() { engine?.pause() }
+    public func setPaused(_ paused: Bool) { paused ? pause() : play() }
+
+    public func seek(to seconds: Double) {
+        guard let engine else { return }
+        Task { @MainActor in await engine.seek(to: max(0, seconds)) }
+    }
+
+    public func seek(by seconds: Double) {
+        guard let engine else { return }
+        seek(to: engine.clock.currentTime + seconds)
+    }
+
+    /// Whether a live channel can be rewound (a timeshift window is kept).
+    public var canSeekLive: Bool { settings.timeshiftMinutes > 0 }
+
+    public func setSpeed(_ value: Double) {
+        speed = value
+        engine?.setRate(Float(value))
+    }
+
+    public func selectAudio(_ id: Int) { engine?.selectAudioTrack(index: id) }
+
+    public func selectSubtitle(_ id: Int?) {
+        guard let engine else { return }
+        if let id { engine.selectSubtitleTrack(index: id) } else { engine.clearSubtitle() }
+    }
+
+    /// Adds a subtitle file (local path or address) to the track list without selecting it.
+    public func addSubtitle(url: String, title: String, language: String) {
+        guard let engine else { return }
+        let address = url.hasPrefix("/") ? URL(fileURLWithPath: url) : URL(string: url)
+        guard let address else { return }
+        _ = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: address, name: title, language: language))
+    }
+
+    public func setSubtitleDelay(_ seconds: Double) {
+        subtitleDelay = seconds
+        engine?.setSoftwareSubtitleDelay(seconds)
+    }
+
+    public func setAudioDelay(_ seconds: Double) {
+        guard let engine, abs(engine.audioDelaySeconds - seconds) > 0.0005 else { return }
+        engine.setAudioDelay(seconds)
+    }
+
+    public func setSubtitleScale(_ scale: Double) { style.scale = scale }
+
+    public func setDialogueBoost(_ level: Int) {
+        guard settings.dialogueBoost != level else { return }
+        settings.dialogueBoost = level
+        engine?.setAudioShaping(shaping())
+    }
+
+    public func setSubtitleBrightness(_ percent: Int, color: String) {
+        style.brightness = percent
+        style.color = color
+    }
+
+    public func setSubtitlePosition(_ position: Int) { style.position = position }
+
+    public func setAspect(_ mode: AetherAspect) {
+        aspect = mode
+        switch mode {
+        case .fit: engine?.videoGravity = .resizeAspect
+        case .zoom: engine?.videoGravity = .resizeAspectFill
+        case .stretch, .ratio16x9, .ratio4x3: engine?.videoGravity = .resize
+        }
+    }
+
+    /// Ends the session and hands the TV back its default picture mode.
+    public func destroy() {
+        generation += 1
+        loadTask?.cancel()
+        loadTask = nil
+        ticker?.invalidate()
+        ticker = nil
+        engine?.stop()
+        cancellables.removeAll()
+    }
+
+    // MARK: State
+
+    private func startTicker() {
+        guard ticker == nil else { return }
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        ticker = timer
+    }
+
+    private func tick() {
+        guard let engine else { return }
+        var status = AetherStatus()
+        status.position = engine.clock.currentTime
+        // Live channels have no length to show (as with mpv).
+        status.duration = engine.isLive ? 0 : engine.duration
+        status.isPaused = engine.state == .paused
+        switch engine.playbackPhase {
+        case .loading, .seeking, .rebuffering, .stalled: status.isBuffering = true
+        default: status.isBuffering = engine.isBuffering
+        }
+        status.bufferedSeconds = max(0, engine.clock.bufferedPosition - engine.clock.sourceTime)
+        status.speed = speed
+        delegate?.aetherDidUpdate(status)
+    }
+
+    private func stateChanged(_ state: PlaybackState) {
+        switch state {
+        case .ended:
+            guard !reportedEnd else { return }
+            reportedEnd = true
+            tick()
+            delegate?.aetherDidReachEnd()
+        case .error(let message):
+            fail(message)
+        default:
+            break
+        }
+    }
+
+    private func fail(_ message: String) {
+        guard !reportedFailure else { return }
+        reportedFailure = true
+        delegate?.aetherDidFail(message)
+    }
+
+    private func publishTracks(audio: [TrackInfo], subtitles: [TrackInfo], audioIndex: Int?, subtitleIndex: Int?) {
+        let tracks = audio.map { track(from: $0, kind: "audio", selected: $0.id == audioIndex) }
+            + subtitles.map { track(from: $0, kind: "sub", selected: $0.id == subtitleIndex) }
+        guard tracks != lastTracks else { return }
+        lastTracks = tracks
+        delegate?.aetherTracksChanged(tracks)
+    }
+
+    private func track(from info: TrackInfo, kind: String, selected: Bool) -> AetherTrack {
+        var codec = info.codec.isEmpty ? nil : info.codec
+        if kind == "audio" {
+            if info.isDTSX { codec = (codec.map { "\($0) " } ?? "") + "DTS:X" }
+            if info.isAtmos || info.trueHDAtmos == .atmos { codec = (codec.map { "\($0) " } ?? "") + "Atmos" }
+        }
+        return AetherTrack(
+            id: info.id,
+            kind: kind,
+            title: info.name.isEmpty ? nil : info.name,
+            language: info.language,
+            codec: codec,
+            isSelected: selected,
+            isExternal: info.isExternal,
+            isForced: info.isForced,
+            isDefault: info.isDefault,
+            channels: info.channels > 0 ? info.channels : nil
+        )
+    }
+}

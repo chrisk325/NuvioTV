@@ -1,7 +1,7 @@
 import SwiftUI
 import NuvioShared
 
-/// Picks the engine from settings: mpv (default) or Apple's AVPlayer.
+/// Picks the engine from settings: mpv (default), AetherEngine, Apple's AVPlayer or an external app.
 struct PlayerContainer: View {
     @EnvironmentObject private var app: AppModel
     let request: PlaybackRequest
@@ -19,7 +19,8 @@ struct PlayerContainer: View {
             } else if engine == AppSettings.companion.ENGINE_AVPLAYER {
                 AVPlayerScreen(request: request)
             } else {
-                PlayerScreen(request: request)
+                // mpv, or AetherEngine with the same screen and controls.
+                PlayerScreen(request: request, engine: engine)
             }
         }
         // A Home hero trailer stops before anything plays.
@@ -45,7 +46,12 @@ struct PlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     let request: PlaybackRequest
 
-    @StateObject private var model = PlayerModel()
+    @StateObject private var model: PlayerModel
+
+    init(request: PlaybackRequest, engine: String = AppSettings.companion.ENGINE_MPV) {
+        self.request = request
+        _model = StateObject(wrappedValue: PlayerModel(engine: engine))
+    }
     @State private var controlsVisible = true
     @State private var panel: PlayerPanel?
     @State private var scrubTarget: Double?
@@ -62,7 +68,7 @@ struct PlayerScreen: View {
 
     var body: some View {
         ZStack {
-            MPVVideoView(controller: model.controller, onScrub: handleSwipe)
+            PlayerVideoView(backend: model.controller, onScrub: handleSwipe)
                 .ignoresSafeArea()
                 .background(WindowReader { window in
                     // Only remember a real window; leaving the screen reports nil.
@@ -237,7 +243,8 @@ struct PlayerScreen: View {
                         HStack(spacing: 16) {
                             Text("LIVE").font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 6)
                                 .liquidGlass(in: Capsule(), tint: .red.opacity(0.75))
-                            Text("▲ / ▼ to change channel").font(.caption).foregroundStyle(.secondary)
+                            Text(model.canRewindLive ? "▲ / ▼ to change channel · ◀ / ▶ to rewind" : "▲ / ▼ to change channel")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     } else {
                         TimelineBar(clock: model.clock, scrubTarget: scrubTarget, isFocused: focus == .scrubber)
@@ -623,8 +630,12 @@ struct PlayerScreen: View {
             default: break
             }
         }
-        // Live TV: left / right only bring up the controls; there is nothing to seek.
+        // Live TV: left / right only bring up the controls; there is nothing to seek (except in
+        // AetherEngine's timeshift window, where they skip back and forward).
         if model.request?.isLive == true {
+            if model.canRewindLive, direction == .left || direction == .right {
+                model.seek(by: direction == .left ? -seekStep : seekStep)
+            }
             showControls(focusScrubber: true)
             return
         }
@@ -636,7 +647,13 @@ struct PlayerScreen: View {
     }
 
     private func handleMoveOnScrubber(_ direction: MoveCommandDirection) {
-        if model.request?.isLive == true { scheduleHide(); return }
+        if model.request?.isLive == true {
+            if model.canRewindLive, direction == .left || direction == .right {
+                model.seek(by: direction == .left ? -seekStep : seekStep)
+            }
+            scheduleHide()
+            return
+        }
         switch direction {
         case .left: stepScrub(-seekStep)
         case .right: stepScrub(seekStep)

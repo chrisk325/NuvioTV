@@ -189,11 +189,11 @@ jobs:
 
       # MPVKit's prebuilt FFmpeg / mpv libraries are big downloads from its GitHub releases, which
       # sometimes fail for a moment (e.g. HTTP 618). Kept between runs, and retried when they fail.
-      - name: Cache Swift packages (MPVKit)
+      - name: Cache Swift packages (MPVKit, AetherEngine)
         uses: actions/cache@v5
         with:
           path: tvos/build/spm
-          key: spm-${{ runner.os }}-${{ hashFiles('tvos/project.yml') }}
+          key: spm-${{ runner.os }}-${{ hashFiles('tvos/project.yml', 'tvos/Packages/*/Package.swift') }}
           restore-keys: spm-${{ runner.os }}-
 
       - name: Resolve Swift packages (with retries)
