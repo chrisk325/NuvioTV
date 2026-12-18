@@ -43,6 +43,8 @@ data class MetaDto(
     @Json(name = "behaviorHints") val behaviorHints: MetaBehaviorHintsDto? = null,
     @Json(name = "trailerStreams") val trailerStreams: List<TrailerStreamDto>? = null,
     @Json(name = "app_extras") val appExtras: AppExtrasDto? = null,
+    // Some addons put the age rating at the top level; others send a different shape, so stay tolerant.
+    @Json(name = "certification") val certification: Any? = null,
     @Json(name = "_rawPosterUrl") val rawPosterUrl: String? = null,
     @Json(name = "_hasPoster") val hasPoster: Boolean? = null,
     @Json(name = "_hasBackground") val hasBackground: Boolean? = null,

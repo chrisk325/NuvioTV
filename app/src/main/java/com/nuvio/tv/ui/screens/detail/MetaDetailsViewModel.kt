@@ -1749,6 +1749,10 @@ class MetaDetailsViewModel @Inject constructor(
             ) {
                 extras = extras.copy(productionCompanies = enrichment.productionCompanies)
             }
+            // Some providers (TVDB for many shows) carry no age rating; TMDB's fills the gap.
+            if (enrichment?.ageRating != null && meta.ageRating.isNullOrBlank()) {
+                extras = extras.copy(ageRating = enrichment.ageRating)
+            }
             return extras
         }
 

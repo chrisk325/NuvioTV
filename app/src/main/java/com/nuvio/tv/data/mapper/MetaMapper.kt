@@ -51,7 +51,8 @@ fun MetaDto.toDomain(episodeLabel: String = "Episode"): Meta {
         networks = emptyList(),
         ageRating = listOf(
             appExtras?.certificationLocal,
-            appExtras?.certification
+            appExtras?.certification,
+            certification as? String
         ).firstNotNullOfOrNull { value ->
             value?.trim()?.takeIf(String::isNotBlank)
         },
