@@ -228,6 +228,22 @@ internal object AioMetaEngine {
         }
     }
 
+    /**
+     * The certification for [settings]' country (then the US, then any) from a TMDB details
+     * response that appended `release_dates` (movies) or `content_ratings` (series).
+     */
+    fun tmdbCertification(settings: AioMetadataSettings, details: JsonObject, isMovie: Boolean): String? {
+        val certifications = if (isMovie) {
+            movieCertifications(details)
+        } else {
+            details.obj("content_ratings")?.objects("results").orEmpty().mapNotNull { rating ->
+                val code = rating.str("iso_3166_1") ?: return@mapNotNull null
+                code to (rating.str("rating") ?: return@mapNotNull null)
+            }.toMap()
+        }
+        return certifications[settings.certificationCountry()] ?: certifications["US"] ?: certifications.values.firstOrNull()
+    }
+
     private fun movieCertifications(details: JsonObject): Map<String, String> =
         details.obj("release_dates")?.objects("results").orEmpty().mapNotNull { country ->
             val code = country.str("iso_3166_1") ?: return@mapNotNull null
@@ -556,7 +572,7 @@ internal object AioMetaEngine {
             data.int("runtime")?.takeIf { it > 0 }?.let { put("runtime", formatRuntime(it)) }
             imdbRating?.let { put("imdbRating", it) }
             certification?.let { put("certification", it) }
-            putTvdbCredits(settings, data)
+            putTvdbCredits(settings, data, certification)
             putTvdbTrailers(data)
             putJsonObject("behaviorHints") { put("defaultVideoId", imdbId ?: "tvdb:$tvdbId") }
         }
@@ -605,7 +621,7 @@ internal object AioMetaEngine {
             data.str("originalLanguage")?.let { put("language", it) }
             imdbRating?.let { put("imdbRating", it) }
             certification?.let { put("certification", it) }
-            putTvdbCredits(settings, data)
+            putTvdbCredits(settings, data, certification)
             putTvdbTrailers(data)
             videos?.let { put("videos", JsonArray(it)) }
             putJsonObject("behaviorHints") { put("hasScheduledVideos", ongoing) }
@@ -631,6 +647,7 @@ internal object AioMetaEngine {
         }
         return ratings.firstOrNull { it.str("country") == country3 }?.str("name")
             ?: ratings.firstOrNull { it.str("country") == "usa" }?.str("name")
+            ?: ratings.firstNotNullOfOrNull { it.str("name") }
     }
 
     private suspend fun tvdbEpisodes(
@@ -745,7 +762,7 @@ internal object AioMetaEngine {
         }
     }
 
-    private fun JsonObjectBuilder.putTvdbCredits(settings: AioMetadataSettings, data: JsonObject) {
+    private fun JsonObjectBuilder.putTvdbCredits(settings: AioMetadataSettings, data: JsonObject, certification: String?) {
         val characters = data.objects("characters")
         val actors = characters.filter { it.str("peopleType") == "Actor" || it.int("type") == 3 }
             .sortedBy { it.int("sort") ?: Int.MAX_VALUE }
@@ -756,6 +773,8 @@ internal object AioMetaEngine {
         putStrings("director", directors)
         putStrings("writer", writers)
         putJsonObject("app_extras") {
+            // The apps read the age rating from here, as on the TMDB metas.
+            certification?.let { put("certification", it) }
             putJsonArray("cast") {
                 actors.forEach { actor ->
                     val personName = actor.str("personName") ?: return@forEach
