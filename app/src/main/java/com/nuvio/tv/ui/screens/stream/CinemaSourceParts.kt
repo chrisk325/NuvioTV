@@ -87,6 +87,7 @@ private val RowFill = Color.White.copy(alpha = 0.1f)
 // Each result is a card; its badges sit along the bottom.
 private val RowShape = RoundedCornerShape(14.dp)
 private val BadgeShape = RoundedCornerShape(50)
+private val FocusedBadgeBackdrop = Color(0xFF0A0C0C)
 private val Ghost = Color.White.copy(alpha = 0.13f)
 
 /** The title's name, then the episode or the year, length and genres, and where it will resume. */
@@ -398,6 +399,8 @@ internal fun SourceBadgeStrip(
             StreamBadgeChips(
                 badges = streamBadges,
                 focused = focused,
+                // A focused card turns light; badge artwork is usually white.
+                imageBackdrop = if (focused) FocusedBadgeBackdrop else null,
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = if (shown.isEmpty()) 0.dp else 6.dp)
