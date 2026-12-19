@@ -891,33 +891,24 @@ internal fun ModernRowSection(
                     size: Float,
                     containerSize: Float
                 ): Float {
+                    // Keep the focused card in the middle of the row. The list clamps at its ends,
+                    // so the first and last few cards still sit at the row's edges.
                     val childSize = abs(size)
-                    if (isRtl) {
-                        val childSmallerThanParent = childSize <= containerSize
-                        val initialTarget = containerSize - parentStartOffsetPx.toFloat()
-                        val targetForTrailingEdge =
-                            if (childSmallerThanParent && initialTarget < childSize) {
-                                childSize
-                            } else {
-                                initialTarget
-                            }
-                        val distance = (offset + size) - targetForTrailingEdge
-                        return if (abs(distance) < 1f) 0f else distance
-                    } else {
-                        val childSmallerThanParent = childSize <= containerSize
-                        val initialTarget = parentStartOffsetPx.toFloat()
-                        val spaceAvailable = containerSize - initialTarget
-
-                        val targetForLeadingEdge =
-                            if (childSmallerThanParent && spaceAvailable < childSize) {
-                                containerSize - childSize
-                            } else {
-                                initialTarget
-                            }
-
-                        val distance = offset - targetForLeadingEdge
+                    if (childSize > containerSize - 2f * parentStartOffsetPx) {
+                        // Too wide to centre with the row padding on both sides: align to the start.
+                        val distance = if (isRtl) {
+                            (offset + size) - (containerSize - parentStartOffsetPx.toFloat())
+                        } else {
+                            offset - parentStartOffsetPx.toFloat()
+                        }
                         return if (abs(distance) < 1f) 0f else distance
                     }
+                    val distance = if (isRtl) {
+                        (offset + size) - (containerSize + childSize) / 2f
+                    } else {
+                        offset - (containerSize - childSize) / 2f
+                    }
+                    return if (abs(distance) < 1f) 0f else distance
                 }
             }
         }
