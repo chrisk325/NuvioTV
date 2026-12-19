@@ -3781,84 +3781,86 @@ private fun ControlButton(
     var isFocused by remember { mutableStateOf(false) }
     val isV2 = com.nuvio.tv.ui.v2.appearance.LocalV2Appearance.current != null
 
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier
-            .size(NuvioTheme.spacing.xxxl)
-            .then(
-                if (focusRequester != null) Modifier.focusRequester(focusRequester)
-                else Modifier
-            )
-            .then(
-                if (upFocusRequester != null) {
-                    Modifier.focusProperties { up = upFocusRequester }
-                } else {
-                    Modifier
+    WithPlayerButtonHint(contentDescription, isFocused && enabled) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier
+                .size(NuvioTheme.spacing.xxxl)
+                .then(
+                    if (focusRequester != null) Modifier.focusRequester(focusRequester)
+                    else Modifier
+                )
+                .then(
+                    if (upFocusRequester != null) {
+                        Modifier.focusProperties { up = upFocusRequester }
+                    } else {
+                        Modifier
+                    }
+                )
+                .onPreviewKeyEvent { keyEvent ->
+                    if (
+                        onUpKey != null &&
+                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                        keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP
+                    ) {
+                        onUpKey.invoke()
+                        true
+                    } else if (
+                        upFocusRequester != null &&
+                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                        keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP
+                    ) {
+                        try {
+                            upFocusRequester.requestFocus()
+                        } catch (_: Exception) {}
+                        true
+                    } else if (
+                        onDownKey != null &&
+                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                        keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                    ) {
+                        onDownKey.invoke()
+                        true
+                    } else {
+                        false
+                    }
                 }
-            )
-            .onPreviewKeyEvent { keyEvent ->
-                if (
-                    onUpKey != null &&
-                    keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP
-                ) {
-                    onUpKey.invoke()
-                    true
-                } else if (
-                    upFocusRequester != null &&
-                    keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP
-                ) {
-                    try {
-                        upFocusRequester.requestFocus()
-                    } catch (_: Exception) {}
-                    true
-                } else if (
-                    onDownKey != null &&
-                    keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
-                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
-                ) {
-                    onDownKey.invoke()
-                    true
-                } else {
-                    false
+                .onFocusChanged {
+                    isFocused = it.isFocused
+                    if (it.isFocused) onFocused?.invoke()
                 }
-            }
-            .onFocusChanged {
-                isFocused = it.isFocused
-                if (it.isFocused) onFocused?.invoke()
-            }
-            .then(
-                if (isV2) {
-                    // V2 glass transport button: accent bloom focus instead of a white disc.
-                    Modifier
-                        .nuvioV2Focus(isFocused, CircleShape, hardwareShadow = false)
-                        .nuvioGlass(GlassRole.CONTROL, isFocused, CircleShape)
-                } else {
-                    Modifier
-                }
+                .then(
+                    if (isV2) {
+                        // V2 glass transport button: accent bloom focus instead of a white disc.
+                        Modifier
+                            .nuvioV2Focus(isFocused, CircleShape, hardwareShadow = false)
+                            .nuvioGlass(GlassRole.CONTROL, isFocused, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            colors = IconButtonDefaults.colors(
+                containerColor = Color.Transparent,
+                focusedContainerColor = if (isV2) Color.Transparent else Color.White,
+                contentColor = contentColor,
+                focusedContentColor = if (isV2) Color.White else Color.Black
             ),
-        colors = IconButtonDefaults.colors(
-            containerColor = Color.Transparent,
-            focusedContainerColor = if (isV2) Color.Transparent else Color.White,
-            contentColor = contentColor,
-            focusedContentColor = if (isV2) Color.White else Color.Black
-        ),
-        shape = IconButtonDefaults.shape(shape = CircleShape)
-    ) {
-        if (iconPainter != null) {
-            Icon(
-                painter = iconPainter,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(NuvioTheme.spacing.xl)
-            )
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(28.dp)
-            )
+            shape = IconButtonDefaults.shape(shape = CircleShape)
+        ) {
+            if (iconPainter != null) {
+                Icon(
+                    painter = iconPainter,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(NuvioTheme.spacing.xl)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }
@@ -4830,7 +4832,7 @@ private fun SpeedSelectionDialog(
         Box(
             modifier = Modifier
                 .playerControlsBrightness(brightness)
-                .width(300.dp)
+                .width(380.dp)
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
@@ -4884,7 +4886,7 @@ private fun DiscTitlesDialog(
     NuvioDialogWindow(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
-                .width(460.dp)
+                .width(580.dp)
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
@@ -4993,7 +4995,7 @@ private fun MoreActionsDialog(
     NuvioDialogWindow(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
-                .width(360.dp)
+                .width(460.dp)
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))

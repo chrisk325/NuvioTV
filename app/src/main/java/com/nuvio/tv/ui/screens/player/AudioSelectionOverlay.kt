@@ -176,7 +176,7 @@ internal fun AudioSelectionOverlay(
     ) {
         Column(
             modifier = Modifier
-                .width(724.dp)
+                .width(850.dp)
                 .align(Alignment.BottomStart)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.Bottom
@@ -193,7 +193,7 @@ internal fun AudioSelectionOverlay(
                 verticalAlignment = Alignment.Top,
                 modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
             ) {
-                Column(modifier = Modifier.width(444.dp)) {
+                Column(modifier = Modifier.width(560.dp)) {
                     AudioTracksContent(
                         tracks = tracks,
                         selectedIndex = selectedIndex,

@@ -296,6 +296,15 @@ internal object MatroskaChapterParser {
     private const val ID_CHAPTER_FLAG_ENABLED = 0x4598L
     private const val ID_CHAPTER_DISPLAY = 0x80L
     private const val ID_CHAP_STRING = 0x85L
+    private const val ID_CHAP_LANGUAGE = 0x437CL
+    private const val ID_CHAP_LANGUAGE_BCP47 = 0x437DL
+    /** Java gives the terminology code; Matroska files often use the bibliographic one. */
+    private val ISO_639_2_B = mapOf(
+        "deu" to "ger", "fra" to "fre", "nld" to "dut", "zho" to "chi", "ces" to "cze", "ell" to "gre",
+        "fas" to "per", "ron" to "rum", "slk" to "slo", "sqi" to "alb", "hye" to "arm", "eus" to "baq",
+        "mya" to "bur", "kat" to "geo", "isl" to "ice", "mkd" to "mac", "msa" to "may", "mri" to "mao",
+        "cym" to "wel", "bod" to "tib"
+    )
 
     data class TopLevelLayout(
         /** Absolute offset where the Segment payload starts; SeekHead positions are relative to it. */
@@ -358,7 +367,10 @@ internal object MatroskaChapterParser {
      * The chapters of the default edition (else the first one shown), from a whole Chapters element.
      * Hidden and disabled chapters are left out; nested chapters are not listed.
      */
-    fun parseChapters(chapters: ByteArray): List<PlayerChapter> {
+    fun parseChapters(
+        chapters: ByteArray,
+        preferredLanguages: List<String> = deviceLanguages()
+    ): List<PlayerChapter> {
         val root = MatroskaAfrProbe.readElement(chapters, 0L) ?: return emptyList()
         if (root.id != ID_CHAPTERS) return emptyList()
         val editions = children(chapters, root).filter { it.id == ID_EDITION_ENTRY }
@@ -375,12 +387,45 @@ internal object MatroskaChapterParser {
                 val startNs = atomChildren.firstOrNull { it.id == ID_CHAPTER_TIME_START }
                     ?.let { readUnsigned(chapters, it) }
                     ?: return@mapNotNull null
-                val title = atomChildren.firstOrNull { it.id == ID_CHAPTER_DISPLAY }
-                    ?.let { display -> children(chapters, display).firstOrNull { it.id == ID_CHAP_STRING } }
-                    ?.let { readUtf8(chapters, it) }
-                    ?.takeIf { it.isNotBlank() }
+                val title = chapterName(chapters, atomChildren, preferredLanguages)
                 PlayerChapter(startMs = startNs / 1_000_000L, title = title)
             }
+    }
+
+    /** The device's language as both codes Matroska uses for it (e.g. "de" and "ger"/"deu"), then English. */
+    internal fun deviceLanguages(): List<String> {
+        val locale = java.util.Locale.getDefault()
+        val iso3 = runCatching { locale.isO3Language }.getOrNull().orEmpty()
+        return listOfNotNull(locale.language, iso3, ISO_639_2_B[iso3], "en", "eng")
+            .map { it.lowercase() }.filter { it.isNotBlank() }.distinct()
+    }
+
+    /**
+     * The chapter's name. A chapter can carry one name per language: the first in [preferredLanguages]
+     * wins, else the first name given at all, so a blank or foreign first entry does not hide a usable one.
+     */
+    private fun chapterName(
+        bytes: ByteArray,
+        atomChildren: List<MatroskaAfrProbe.EbmlElement>,
+        preferredLanguages: List<String>
+    ): String? {
+        val names = atomChildren.filter { it.id == ID_CHAPTER_DISPLAY }.mapNotNull { display ->
+            val parts = children(bytes, display)
+            val name = parts.firstOrNull { it.id == ID_CHAP_STRING }
+                ?.let { readUtf8(bytes, it) }
+                ?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val languages = parts.filter { it.id == ID_CHAP_LANGUAGE || it.id == ID_CHAP_LANGUAGE_BCP47 }
+                .mapNotNull { readUtf8(bytes, it)?.lowercase()?.substringBefore('-') }
+                // ChapLanguage defaults to English when a name gives none.
+                .ifEmpty { listOf("eng") }
+            name to languages
+        }
+        if (names.isEmpty()) return null
+        for (language in preferredLanguages) {
+            names.firstOrNull { (_, languages) -> language in languages }?.let { return it.first }
+        }
+        return names.first().first
     }
 
     private fun flag(bytes: ByteArray, parent: MatroskaAfrProbe.EbmlElement, id: Long, default: Boolean): Boolean =

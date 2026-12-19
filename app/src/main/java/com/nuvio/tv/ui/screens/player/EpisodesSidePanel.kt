@@ -130,7 +130,7 @@ internal fun EpisodesSidePanel(
     Box(
         modifier = if (LocalCinemaStyle.current) modifier.playerSideSheet() else modifier
             .fillMaxHeight()
-            .width(520.dp)
+            .width(PlayerSidePanelWidth)
             .v2Surface(
                 shape = RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg),
                 original = NuvioTheme.colors.BackgroundElevated

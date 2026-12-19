@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.ui.zIndex
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import android.view.KeyEvent
@@ -175,7 +176,8 @@ internal fun CinemaPlayerControls(
         ) {
             val titleAlpha = animateFloatAsState(if (scrubbing) 0f else 1f, tween(200), label = "playerTitle")
             Row(
-                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = titleAlpha.value },
+                // Above the scrubber, so the hint under a focused button is drawn over it.
+                modifier = Modifier.fillMaxWidth().zIndex(1f).graphicsLayer { alpha = titleAlpha.value },
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
@@ -699,36 +701,38 @@ private fun RoundButton(
         if (pressed) CinemaTokens.cardPress(true) else CinemaTokens.buttonFocus(focused),
         label = "playerPill"
     )
-    Surface(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        interactionSource = interactions,
-        modifier = modifier
-            .height(33.dp).widthIn(min = 33.dp, max = 140.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .graphicsLayer { scaleX = lift.value; scaleY = lift.value }
-            .then(if (open) Modifier else Modifier.border(0.75.dp, Color.White.copy(alpha = 0.07f), CircleShape)),
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (open) ControlOpen else ControlFill,
-            contentColor = Color.White,
-            focusedContainerColor = CinemaTokens.GlassFocused,
-            focusedContentColor = CinemaTokens.TextOnLight,
-            pressedContainerColor = CinemaTokens.GlassFocused,
-            pressedContentColor = CinemaTokens.TextOnLight
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = 1f)
-    ) {
-        Row(
-            Modifier.align(Alignment.Center).animateContentSize(
-                androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 150f)
-            ).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+    WithPlayerButtonHint(label, focused) {
+        Surface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            interactionSource = interactions,
+            modifier = modifier
+                .height(33.dp).widthIn(min = 33.dp, max = 140.dp)
+                .onFocusChanged { focused = it.isFocused }
+                .graphicsLayer { scaleX = lift.value; scaleY = lift.value }
+                .then(if (open) Modifier else Modifier.border(0.75.dp, Color.White.copy(alpha = 0.07f), CircleShape)),
+            shape = ClickableSurfaceDefaults.shape(CircleShape),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = if (open) ControlOpen else ControlFill,
+                contentColor = Color.White,
+                focusedContainerColor = CinemaTokens.GlassFocused,
+                focusedContentColor = CinemaTokens.TextOnLight,
+                pressedContainerColor = CinemaTokens.GlassFocused,
+                pressedContentColor = CinemaTokens.TextOnLight
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = 1f)
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp))
-            if (focused && (icon == CinemaGlyphs.Layers || icon == CinemaGlyphs.Episodes)) {
-                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.align(Alignment.Center).animateContentSize(
+                    androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 150f)
+                ).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp))
+                if (focused && (icon == CinemaGlyphs.Layers || icon == CinemaGlyphs.Episodes)) {
+                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

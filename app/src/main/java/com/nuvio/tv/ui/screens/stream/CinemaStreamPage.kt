@@ -640,6 +640,7 @@ private fun SourceMenuPanel(
         page = which,
         rows = rows(which),
         open = menu != null,
+        width = 226.dp,
         modifier = Modifier
             .padding(top = 118.dp)
             .offset { IntOffset((right - width).roundToInt(), 0) }
