@@ -39,6 +39,43 @@ class MatroskaChapterParserTest {
         assertEquals(listOf("Opening", "Part A", null), parsed.map { it.title })
     }
 
+    private fun display(title: String, language: String?): ByteArray =
+        if (language == null) element(0x80L, text(0x85L, title))
+        else element(0x80L, text(0x85L, title), text(0x437CL, language))
+
+    private fun namedAtom(startMs: Long, vararg displays: ByteArray): ByteArray =
+        element(0xB6L, uint(0x91L, startMs * 1_000_000L), *displays)
+
+    @Test
+    fun `the name in the preferred language wins over the first one`() {
+        val parsed = MatroskaChapterParser.parseChapters(
+            chapters(element(0x45B9L,
+                namedAtom(0L, display("Anfang", "ger"), display("Opening", "eng")),
+                namedAtom(5_000L, display("Ende", "ger"), display("Ending", "eng"))
+            )),
+            preferredLanguages = listOf("en", "eng")
+        )
+        assertEquals(listOf("Opening", "Ending"), parsed.map { it.title })
+    }
+
+    @Test
+    fun `a name without a language counts as English`() {
+        val parsed = MatroskaChapterParser.parseChapters(
+            chapters(element(0x45B9L, namedAtom(0L, display("Début", "fre"), display("Opening", null)))),
+            preferredLanguages = listOf("en", "eng")
+        )
+        assertEquals("Opening", parsed.single().title)
+    }
+
+    @Test
+    fun `a blank first name falls through to the next one`() {
+        val parsed = MatroskaChapterParser.parseChapters(
+            chapters(element(0x45B9L, namedAtom(0L, display(" ", "eng"), display("Prologue", "jpn")))),
+            preferredLanguages = listOf("en", "eng")
+        )
+        assertEquals("Prologue", parsed.single().title)
+    }
+
     @Test
     fun `hidden and disabled chapters are left out`() {
         val parsed = MatroskaChapterParser.parseChapters(
