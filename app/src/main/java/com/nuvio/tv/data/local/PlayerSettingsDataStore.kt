@@ -407,6 +407,10 @@ data class PlayerSettings(
     val vodCacheEnabled: Boolean = DEFAULT_VOD_CACHE_ENABLED,
     val vodCacheSizeMode: VodCacheSizeMode = DEFAULT_VOD_CACHE_SIZE_MODE,
     val vodCacheSizeMb: Int = DEFAULT_VOD_CACHE_SIZE_MB,
+    /** Disk read-ahead: downloads ahead of the player into the VOD disk cache (needs the cache on). */
+    val readAheadEnabled: Boolean = DEFAULT_READ_AHEAD_ENABLED,
+    val readAheadConnections: Int = DEFAULT_READ_AHEAD_CONNECTIONS,
+    val readAheadStartBufferSeconds: Int = DEFAULT_READ_AHEAD_START_BUFFER_SECONDS,
     val useParallelConnections: Boolean = DEFAULT_USE_PARALLEL_CONNECTIONS,
     val parallelConnectionCount: Int = DEFAULT_PARALLEL_CONNECTION_COUNT,
     val parallelChunkSizeKb: Int = DEFAULT_PARALLEL_CHUNK_SIZE_KB,
@@ -486,6 +490,12 @@ data class PlayerSettings(
         const val LARGE_TARGET_BUFFER_MAX_MB = 2048
         const val DEFAULT_VOD_CACHE_ENABLED = false
         const val DEFAULT_VOD_CACHE_SIZE_MB = 500
+        const val DEFAULT_READ_AHEAD_ENABLED = true
+        const val DEFAULT_READ_AHEAD_CONNECTIONS = 1
+        const val MIN_READ_AHEAD_CONNECTIONS = 1
+        const val MAX_READ_AHEAD_CONNECTIONS = 8
+        const val DEFAULT_READ_AHEAD_START_BUFFER_SECONDS = 20
+        const val MAX_READ_AHEAD_START_BUFFER_SECONDS = 60
         const val MIN_VOD_CACHE_SIZE_MB = 100
         const val MAX_VOD_CACHE_SIZE_MB = 65_536
         val DEFAULT_VOD_CACHE_SIZE_MODE: VodCacheSizeMode = VodCacheSizeMode.AUTO
@@ -764,6 +774,9 @@ class PlayerSettingsDataStore @Inject constructor(
 
     // Network Keys
     private val vodCacheEnabledKey = booleanPreferencesKey("vod_cache_enabled")
+    private val readAheadEnabledKey = booleanPreferencesKey("read_ahead_enabled")
+    private val readAheadConnectionsKey = intPreferencesKey("read_ahead_connections")
+    private val readAheadStartBufferSecondsKey = intPreferencesKey("read_ahead_start_buffer_seconds")
     private val vodCacheSizeModeKey = stringPreferencesKey("vod_cache_size_mode")
     private val vodCacheSizeMbKey = intPreferencesKey("vod_cache_size_mb")
     private val useParallelConnectionsKey = booleanPreferencesKey("use_parallel_connections")
@@ -1209,6 +1222,11 @@ class PlayerSettingsDataStore @Inject constructor(
                 externalPlayerSendSkipSegments = prefs[externalPlayerSendSkipSegmentsKey] ?: false,
                 subtitleOrganizationMode = parseSubtitleOrganizationMode(prefs[subtitleOrganizationModeKey]),
                 vodCacheEnabled = prefs[vodCacheEnabledKey] ?: PlayerSettings.DEFAULT_VOD_CACHE_ENABLED,
+                readAheadEnabled = prefs[readAheadEnabledKey] ?: PlayerSettings.DEFAULT_READ_AHEAD_ENABLED,
+                readAheadConnections = (prefs[readAheadConnectionsKey] ?: PlayerSettings.DEFAULT_READ_AHEAD_CONNECTIONS)
+                    .coerceIn(PlayerSettings.MIN_READ_AHEAD_CONNECTIONS, PlayerSettings.MAX_READ_AHEAD_CONNECTIONS),
+                readAheadStartBufferSeconds = (prefs[readAheadStartBufferSecondsKey] ?: PlayerSettings.DEFAULT_READ_AHEAD_START_BUFFER_SECONDS)
+                    .coerceIn(0, PlayerSettings.MAX_READ_AHEAD_START_BUFFER_SECONDS),
                 vodCacheSizeMode = prefs[vodCacheSizeModeKey]?.let {
                     runCatching { VodCacheSizeMode.valueOf(it) }.getOrDefault(PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MODE)
                 } ?: PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MODE,
@@ -2036,6 +2054,16 @@ class PlayerSettingsDataStore @Inject constructor(
             prefs[vodCacheEnabledKey] = enabled
             if (enabled) prefs[backBufferDurationMsKey] = 0
         }
+    }
+    suspend fun setReadAheadEnabled(enabled: Boolean) { store().edit { it[readAheadEnabledKey] = enabled } }
+    suspend fun setReadAheadConnections(count: Int) {
+        store().edit {
+            it[readAheadConnectionsKey] =
+                count.coerceIn(PlayerSettings.MIN_READ_AHEAD_CONNECTIONS, PlayerSettings.MAX_READ_AHEAD_CONNECTIONS)
+        }
+    }
+    suspend fun setReadAheadStartBufferSeconds(seconds: Int) {
+        store().edit { it[readAheadStartBufferSecondsKey] = seconds.coerceIn(0, PlayerSettings.MAX_READ_AHEAD_START_BUFFER_SECONDS) }
     }
     suspend fun setVodCacheSizeMode(mode: VodCacheSizeMode) { store().edit { it[vodCacheSizeModeKey] = mode.name } }
     suspend fun setVodCacheSizeMb(mb: Int) { store().edit { it[vodCacheSizeMbKey] = mb.coerceIn(PlayerSettings.MIN_VOD_CACHE_SIZE_MB, PlayerSettings.MAX_VOD_CACHE_SIZE_MB) } }

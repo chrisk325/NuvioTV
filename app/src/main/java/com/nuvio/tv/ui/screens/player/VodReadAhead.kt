@@ -85,7 +85,9 @@ internal object VodReadAhead {
         upstreamFactory: DataSource.Factory,
         uri: Uri,
         key: String,
-        leadCapBytes: Long
+        leadCapBytes: Long,
+        workers: Int = DEFAULT_WORKERS,
+        startBufferSeconds: Int = DEFAULT_START_BUFFER_SECONDS
     ) {
         synchronized(lock) {
             stopLocked()
@@ -98,8 +100,8 @@ internal object VodReadAhead {
                 Log.i(TAG, "off: cache leaves ${leadCapBytes / MB} MB of lead, below ${MIN_LEAD_CAP_BYTES / MB} MB")
                 return
             }
-            Log.i(TAG, "start: leadCap=${leadCapBytes / MB} MB")
-            prefetcher = Prefetcher(cache, upstreamFactory, uri, key, leadCapBytes).also { it.start() }
+            Log.i(TAG, "start: leadCap=${leadCapBytes / MB} MB workers=$workers startBuffer=${startBufferSeconds}s")
+            prefetcher = Prefetcher(cache, upstreamFactory, uri, key, leadCapBytes, workers, startBufferSeconds).also { it.start() }
         }
     }
 
@@ -144,18 +146,58 @@ internal object VodReadAhead {
 
     // ── Prefetch thread ──────────────────────────────────────────────────────────────────────
 
+    /**
+     * Downloads ahead of the player over [workers] connections at once. A single connection tops
+     * out at what one TCP window over the round trip carries, and many hosts also cap each
+     * connection, so one sequential writer left most of a fast line idle. Each worker claims its own
+     * hole (a [CHUNK_BYTES] range nobody else is fetching) so no two workers fetch the same bytes,
+     * and each writes through its own cache source, since a cache source is not thread safe.
+     */
     private class Prefetcher(
         private val cache: Cache,
         private val upstreamFactory: DataSource.Factory,
         private val uri: Uri,
         private val key: String,
-        private val leadCapBytes: Long
-    ) : Thread("VodReadAhead") {
+        private val leadCapBytes: Long,
+        workers: Int,
+        startBufferSeconds: Int
+    ) {
 
         @Volatile private var running = true
-        @Volatile private var currentWriter: CacheWriter? = null
 
-        private val cacheDataSource: CacheDataSource = CacheDataSource.Factory()
+        private val workerCount = workers.coerceIn(MIN_WORKERS, MAX_WORKERS)
+        private val startAboveRamMs = startBufferSeconds.coerceAtLeast(0) * 1000L
+        private val stopBelowRamMs = startAboveRamMs / 2
+        private val threads: List<Worker> = List(workerCount) { Worker(it) }
+
+        // Ranges being fetched right now: start -> end (exclusive). Guarded by itself.
+        private val claims = HashMap<Long, Long>()
+
+        @Volatile private var contentLength = -1L
+        private var lengthWaitStartedMs = -1L
+        private val lengthLock = Any()
+
+        @Volatile private var allowed = false
+        private val allowLock = Any()
+
+        // Link estimate, bits per second: the sum of what each busy worker is pulling.
+        @Volatile private var linkBps = -1.0
+        private val workerBps = DoubleArray(workerCount) { -1.0 }
+        private val workerSampleAtMs = LongArray(workerCount) { -1L }
+        private val rateLock = Any()
+        private var lastSampleAtMs = -1L
+        private var lastSampleFrontier = -1L
+
+        fun start() {
+            threads.forEach { it.start() }
+        }
+
+        fun shutdown() {
+            running = false
+            threads.forEach { it.cancel() }
+        }
+
+        private fun newCacheDataSource(): CacheDataSource = CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(upstreamFactory)
             .setCacheWriteDataSinkFactory(
@@ -166,126 +208,158 @@ internal object VodReadAhead {
             .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
             .createDataSource()
 
-        private val copyBuffer = ByteArray(COPY_BUFFER_BYTES)
+        private inner class Worker(private val index: Int) : Thread("VodReadAhead-$index") {
 
-        private var contentLength = -1L
-        private var lengthWaitStartedMs = -1L
-        private var allowed = false
-        private var consecutiveFailures = 0
+            @Volatile private var currentWriter: CacheWriter? = null
+            private val cacheDataSource = newCacheDataSource()
+            private val copyBuffer = ByteArray(COPY_BUFFER_BYTES)
+            private var consecutiveFailures = 0
 
-        // Link estimate, bits per second.
-        private var linkBps = -1.0
-        private var lastSampleAtMs = -1L
-        private var lastSampleFrontier = -1L
+            init {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY - 1
+            }
 
-        init {
-            isDaemon = true
-            priority = Thread.NORM_PRIORITY - 1
-        }
+            fun cancel() {
+                currentWriter?.cancel()
+                interrupt()
+            }
 
-        fun shutdown() {
-            running = false
-            currentWriter?.cancel()
-            interrupt()
-        }
+            override fun run() {
+                // Stagger the extra workers a little so they do not all open at the same instant.
+                if (index > 0 && !sleepQuietly(index * WORKER_STAGGER_MS)) return
+                while (running) {
+                    try {
+                        step()
+                    } catch (e: InterruptedException) {
+                        if (!running) break
+                    } catch (e: InterruptedIOException) {
+                        if (!running) break
+                    } catch (e: IOException) {
+                        consecutiveFailures++
+                        val backoffMs = (FAILURE_BACKOFF_MS shl (consecutiveFailures - 1).coerceAtMost(4))
+                            .coerceAtMost(MAX_FAILURE_BACKOFF_MS)
+                        Log.w(TAG, "worker $index chunk failed ($consecutiveFailures): ${e.message}; retry in ${backoffMs}ms")
+                        if (!sleepQuietly(backoffMs)) break
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "worker $index unexpected: ${t.message}")
+                        if (!sleepQuietly(MAX_FAILURE_BACKOFF_MS)) break
+                    }
+                }
+                if (index == 0) Log.i(TAG, "stopped")
+            }
 
-        override fun run() {
-            while (running) {
+            private fun step() {
+                val state = playbackStateProvider?.invoke()
+                val frontier = frontierBytes
+                // Bookkeeping that needs doing once, not once per connection.
+                if (index == 0) sampleStallRate(state, frontier, anyWriting())
+
+                val length = resolveContentLength(probe = index == 0)
+                if (state == null || length <= 0L || frontier < 0L || state.durationMs <= 0L) {
+                    sleep(POLL_MS)
+                    return
+                }
+                if (index == 0) updateHint(state, length, frontier)
+
+                if (!updateAllowed(state)) {
+                    sleep(POLL_MS)
+                    return
+                }
+
+                val from = frontier + GAP_AHEAD_OF_PLAYER_BYTES
+                val until = minOf(length, frontier + leadCapBytes)
+                val claim = claimHole(from, until)
+                if (claim == null) {
+                    sleep(IDLE_MS)
+                    return
+                }
                 try {
-                    step()
-                } catch (e: InterruptedException) {
-                    if (!running) break
+                    fetch(claim.first, claim.second - claim.first, length)
+                } finally {
+                    synchronized(claims) { claims.remove(claim.first) }
+                }
+                consecutiveFailures = 0
+            }
+
+            private fun fetch(position: Long, length: Long, contentLength: Long) {
+                val spec = DataSpec.Builder()
+                    .setUri(uri)
+                    .setKey(key)
+                    .setPosition(position)
+                    .setLength(length)
+                    .build()
+                val startedMs = SystemClock.elapsedRealtime()
+                var newBytes = 0L
+                lateinit var writer: CacheWriter
+                writer = CacheWriter(cacheDataSource, spec, copyBuffer) { _, bytesCached, newBytesCached ->
+                    newBytes += newBytesCached
+                    if (shouldAbandon(position, length, bytesCached)) writer.cancel()
+                }
+                currentWriter = writer
+                try {
+                    writer.cache()
                 } catch (e: InterruptedIOException) {
-                    if (!running) break
-                } catch (e: IOException) {
-                    consecutiveFailures++
-                    val backoffMs = (FAILURE_BACKOFF_MS shl (consecutiveFailures - 1).coerceAtMost(4))
-                        .coerceAtMost(MAX_FAILURE_BACKOFF_MS)
-                    Log.w(TAG, "chunk failed ($consecutiveFailures): ${e.message}; retry in ${backoffMs}ms")
-                    if (!sleepQuietly(backoffMs)) break
-                } catch (t: Throwable) {
-                    Log.w(TAG, "unexpected: ${t.message}")
-                    if (!sleepQuietly(MAX_FAILURE_BACKOFF_MS)) break
+                    if (!running) throw e
+                    // Abandoned on purpose: the player caught up, seeked away, or needs the link.
+                } finally {
+                    currentWriter = null
+                    recordChunkRate(index, newBytes, SystemClock.elapsedRealtime() - startedMs)
+                }
+                if (position + length >= contentLength) {
+                    Log.i(TAG, "reached the end of the file")
                 }
             }
-            Log.i(TAG, "stopped")
+
+            fun isWriting(): Boolean = currentWriter != null
+
+            private fun sleepQuietly(ms: Long): Boolean = try {
+                sleep(ms)
+                true
+            } catch (_: InterruptedException) {
+                running
+            }
         }
 
-        private fun step() {
-            val state = playbackStateProvider?.invoke()
-            val frontier = frontierBytes
-            sampleStallRate(state, frontier)
+        private fun anyWriting(): Boolean = threads.any { it.isWriting() }
 
-            val length = resolveContentLength()
-            if (state == null || length <= 0L || frontier < 0L || state.durationMs <= 0L) {
-                sleep(POLL_MS)
-                return
-            }
-            updateHint(state, length, frontier)
-
-            // Below the RAM comfort level the player needs the link more than the disk does, so
-            // only a paused player or one with a healthy RAM buffer shares it with the read-ahead.
+        // Below the RAM comfort level the player needs the link more than the disk does, so
+        // only a paused player or one with a healthy RAM buffer shares it with the read-ahead.
+        private fun updateAllowed(state: PlaybackState): Boolean = synchronized(allowLock) {
             allowed = when {
                 state.userPaused -> true
-                allowed -> state.bufferedAheadMs >= STOP_BELOW_RAM_MS
-                else -> state.bufferedAheadMs >= START_ABOVE_RAM_MS
+                allowed -> state.bufferedAheadMs >= stopBelowRamMs
+                else -> state.bufferedAheadMs >= startAboveRamMs
             }
-            if (!allowed) {
-                sleep(POLL_MS)
-                return
-            }
-
-            val from = frontier + GAP_AHEAD_OF_PLAYER_BYTES
-            val until = minOf(length, frontier + leadCapBytes)
-            val hole = findHole(from, until)
-            if (hole == null) {
-                sleep(IDLE_MS)
-                return
-            }
-            fetch(hole.first, minOf(CHUNK_BYTES, hole.second), length)
-            consecutiveFailures = 0
+            allowed
         }
 
-        private fun findHole(from: Long, until: Long): Pair<Long, Long>? {
+        /**
+         * Claims the first range in [from, until) that is neither cached nor being fetched by
+         * another worker, at most [CHUNK_BYTES] long. Null when there is nothing left to fetch.
+         */
+        private fun claimHole(from: Long, until: Long): Pair<Long, Long>? = synchronized(claims) {
             var position = from
             while (position < until) {
-                val cached = cache.getCachedLength(key, position, until - position)
-                when {
-                    cached > 0L -> position += cached
-                    cached < 0L -> return position to -cached
-                    else -> return position to (until - position)
+                val claimedEnd = claims.entries.firstOrNull { position >= it.key && position < it.value }?.value
+                if (claimedEnd != null) {
+                    position = claimedEnd
+                    continue
                 }
+                val cached = cache.getCachedLength(key, position, until - position)
+                if (cached > 0L) {
+                    position += cached
+                    continue
+                }
+                val holeLength = if (cached < 0L) -cached else until - position
+                // Stop short of the next range another worker holds.
+                val nextClaimStart = claims.keys.filter { it > position }.minOrNull() ?: Long.MAX_VALUE
+                val end = minOf(position + holeLength, position + CHUNK_BYTES, nextClaimStart, until)
+                if (end <= position) return@synchronized null
+                claims[position] = end
+                return@synchronized position to end
             }
-            return null
-        }
-
-        private fun fetch(position: Long, length: Long, contentLength: Long) {
-            val spec = DataSpec.Builder()
-                .setUri(uri)
-                .setKey(key)
-                .setPosition(position)
-                .setLength(length)
-                .build()
-            val startedMs = SystemClock.elapsedRealtime()
-            var newBytes = 0L
-            lateinit var writer: CacheWriter
-            writer = CacheWriter(cacheDataSource, spec, copyBuffer) { _, bytesCached, newBytesCached ->
-                newBytes += newBytesCached
-                if (shouldAbandon(position, length, bytesCached)) writer.cancel()
-            }
-            currentWriter = writer
-            try {
-                writer.cache()
-            } catch (e: InterruptedIOException) {
-                if (!running) throw e
-                // Abandoned on purpose: the player caught up, seeked away, or needs the link.
-            } finally {
-                currentWriter = null
-                recordChunkRate(newBytes, SystemClock.elapsedRealtime() - startedMs)
-            }
-            if (position + length >= contentLength) {
-                Log.i(TAG, "reached the end of the file")
-            }
+            null
         }
 
         private fun shouldAbandon(position: Long, length: Long, bytesCached: Long): Boolean {
@@ -301,34 +375,39 @@ internal object VodReadAhead {
                 if (frontier > position + length) return true
             }
             val state = playbackStateProvider?.invoke() ?: return false
-            return !state.userPaused && state.bufferedAheadMs < STOP_BELOW_RAM_MS
+            return !state.userPaused && state.bufferedAheadMs < stopBelowRamMs
         }
 
-        private fun resolveContentLength(): Long {
-            if (contentLength > 0L) return contentLength
-            val stored = runCatching { ContentMetadata.getContentLength(cache.getContentMetadata(key)) }
-                .getOrDefault(C.LENGTH_UNSET.toLong())
-            if (stored > 0L) {
-                contentLength = stored
-                return stored
+        private fun resolveContentLength(probe: Boolean): Long {
+            val known = contentLength
+            if (known > 0L) return known
+            synchronized(lengthLock) {
+                if (contentLength > 0L) return contentLength
+                val stored = runCatching { ContentMetadata.getContentLength(cache.getContentMetadata(key)) }
+                    .getOrDefault(C.LENGTH_UNSET.toLong())
+                if (stored > 0L) {
+                    contentLength = stored
+                    return stored
+                }
+                val reported = reportedContentLength
+                if (reported > 0L) {
+                    storeContentLength(reported)
+                    return reported
+                }
+                if (!probe) return -1L
+                // The player learns the length on its first open; ask the server only if it has not
+                // after a while, since this probe competes with the player's startup.
+                val now = SystemClock.elapsedRealtime()
+                if (lengthWaitStartedMs < 0L) lengthWaitStartedMs = now
+                if (now - lengthWaitStartedMs < LENGTH_PROBE_DELAY_MS) return -1L
+                lengthWaitStartedMs = now
             }
-            val reported = reportedContentLength
-            if (reported > 0L) {
-                storeContentLength(reported)
-                return reported
-            }
-            // The player learns the length on its first open; ask the server only if it has not
-            // after a while, since this probe competes with the player's startup.
-            val now = SystemClock.elapsedRealtime()
-            if (lengthWaitStartedMs < 0L) lengthWaitStartedMs = now
-            if (now - lengthWaitStartedMs < LENGTH_PROBE_DELAY_MS) return -1L
-            lengthWaitStartedMs = now
-            val probe = upstreamFactory.createDataSource()
+            val probeSource = upstreamFactory.createDataSource()
             try {
-                val opened = probe.open(DataSpec.Builder().setUri(uri).setPosition(0L).build())
-                if (opened > 0L) storeContentLength(opened)
+                val opened = probeSource.open(DataSpec.Builder().setUri(uri).setPosition(0L).build())
+                if (opened > 0L) synchronized(lengthLock) { storeContentLength(opened) }
             } finally {
-                runCatching { probe.close() }
+                runCatching { probeSource.close() }
             }
             return contentLength
         }
@@ -345,9 +424,9 @@ internal object VodReadAhead {
 
         // While the player is stalled the read-ahead stands aside, so how fast the read point
         // moves is how fast the link delivers.
-        private fun sampleStallRate(state: PlaybackState?, frontier: Long) {
+        private fun sampleStallRate(state: PlaybackState?, frontier: Long, writing: Boolean) {
             val now = SystemClock.elapsedRealtime()
-            if (state == null || !state.isBuffering || frontier < 0L || currentWriter != null) {
+            if (state == null || !state.isBuffering || frontier < 0L || writing) {
                 lastSampleAtMs = -1L
                 return
             }
@@ -361,16 +440,27 @@ internal object VodReadAhead {
             val bytes = frontier - lastSampleFrontier
             lastSampleAtMs = now
             lastSampleFrontier = frontier
-            if (bytes > 0L) addRateSample(bytes * 8_000.0 / elapsedMs)
+            if (bytes > 0L) {
+                val bps = bytes * 8_000.0 / elapsedMs
+                linkBps = if (linkBps < 0.0) bps else linkBps * (1.0 - RATE_EWMA_ALPHA) + bps * RATE_EWMA_ALPHA
+            }
         }
 
-        private fun recordChunkRate(bytes: Long, elapsedMs: Long) {
+        private fun recordChunkRate(worker: Int, bytes: Long, elapsedMs: Long) {
             if (bytes < MIN_RATE_SAMPLE_BYTES || elapsedMs <= 0L) return
-            addRateSample(bytes * 8_000.0 / elapsedMs)
-        }
-
-        private fun addRateSample(bps: Double) {
-            linkBps = if (linkBps < 0.0) bps else linkBps * (1.0 - RATE_EWMA_ALPHA) + bps * RATE_EWMA_ALPHA
+            val bps = bytes * 8_000.0 / elapsedMs
+            synchronized(rateLock) {
+                val previous = workerBps[worker]
+                workerBps[worker] = if (previous < 0.0) bps else previous * (1.0 - RATE_EWMA_ALPHA) + bps * RATE_EWMA_ALPHA
+                val now = SystemClock.elapsedRealtime()
+                workerSampleAtMs[worker] = now
+                // The connections share the link, so the link is what the recently busy ones add up to.
+                var sum = 0.0
+                for (i in 0 until workerCount) {
+                    if (workerBps[i] > 0.0 && now - workerSampleAtMs[i] <= WORKER_RATE_FRESH_MS) sum += workerBps[i]
+                }
+                if (sum > 0.0) linkBps = sum
+            }
         }
 
         private fun updateHint(state: PlaybackState, length: Long, frontier: Long) {
@@ -401,13 +491,6 @@ internal object VodReadAhead {
                 smoothMinutes = if (coversRest) -1 else (targetLead / drainBytesPerSec / 60.0).toInt()
             )
         }
-
-        private fun sleepQuietly(ms: Long): Boolean = try {
-            sleep(ms)
-            true
-        } catch (_: InterruptedException) {
-            running
-        }
     }
 
     private const val MB = 1024L * 1024L
@@ -420,8 +503,15 @@ internal object VodReadAhead {
     private const val GAP_AHEAD_OF_PLAYER_BYTES = 32L * MB
     private const val MIN_GAP_BYTES = 8L * MB
     private const val STREAMING_READ_BYTES = 1L * MB
-    private const val START_ABOVE_RAM_MS = 20_000L
-    private const val STOP_BELOW_RAM_MS = 10_000L
+    // Settings defaults: one connection, starting once the RAM buffer holds 20 s (and standing
+    // aside again below half of that).
+    const val DEFAULT_WORKERS = 1
+    const val MIN_WORKERS = 1
+    const val MAX_WORKERS = 8
+    const val DEFAULT_START_BUFFER_SECONDS = 20
+    val START_BUFFER_SECONDS_OPTIONS = listOf(0, 5, 10, 20, 30, 60)
+    private const val WORKER_STAGGER_MS = 150L
+    private const val WORKER_RATE_FRESH_MS = 15_000L
     private const val POLL_MS = 500L
     private const val IDLE_MS = 1_000L
     private const val FAILURE_BACKOFF_MS = 2_000L

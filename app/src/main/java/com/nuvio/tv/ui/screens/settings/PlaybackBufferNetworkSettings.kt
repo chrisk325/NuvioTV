@@ -317,6 +317,37 @@ private fun DiskCacheControls(
         )
     }
 
+    SettingsToggleRow(
+        title = stringResource(R.string.playback_read_ahead),
+        subtitle = stringResource(R.string.playback_read_ahead_sub),
+        checked = settings.readAheadEnabled,
+        onToggle = { onUpdate { setReadAheadEnabled(!settings.readAheadEnabled) } },
+        expandSubtitleOnFocus = true,
+        modifier = Modifier.padding(start = NuvioTheme.spacing.xxl)
+    )
+    if (settings.readAheadEnabled) {
+        SliderSettingsItem(
+            title = stringResource(R.string.playback_read_ahead_connections),
+            subtitle = stringResource(R.string.playback_read_ahead_connections_sub),
+            value = settings.readAheadConnections,
+            valueText = settings.readAheadConnections.toString(),
+            minValue = PlayerSettings.MIN_READ_AHEAD_CONNECTIONS,
+            maxValue = PlayerSettings.MAX_READ_AHEAD_CONNECTIONS,
+            step = 1,
+            onValueChange = { count -> onUpdate { setReadAheadConnections(count) } }
+        )
+        SliderSettingsItem(
+            title = stringResource(R.string.playback_read_ahead_start_buffer),
+            subtitle = stringResource(R.string.playback_read_ahead_start_buffer_sub),
+            value = settings.readAheadStartBufferSeconds,
+            valueText = "${settings.readAheadStartBufferSeconds} s",
+            minValue = 0,
+            maxValue = PlayerSettings.MAX_READ_AHEAD_START_BUFFER_SECONDS,
+            step = 5,
+            onValueChange = { seconds -> onUpdate { setReadAheadStartBufferSeconds(seconds) } }
+        )
+    }
+
     val rangeInfo = stringResource(R.string.playback_cache_info_range, PlayerSettings.MIN_VOD_CACHE_SIZE_MB, maxManualCacheMb)
     val autoInfo = stringResource(R.string.playback_cache_info_auto)
     val headroomInfo = stringResource(R.string.playback_cache_info_manual_headroom, VOD_CACHE_FREE_SPACE_RESERVE_MB.toInt())

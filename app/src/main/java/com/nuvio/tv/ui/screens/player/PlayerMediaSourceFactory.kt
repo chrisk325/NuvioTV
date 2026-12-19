@@ -137,6 +137,9 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
     var bufferEngineEnabled: Boolean = false
     var bufferBudgetManaged: Boolean = PlayerSettings.DEFAULT_BUFFER_BUDGET_MANAGED
     var vodCacheEnabled: Boolean = PlayerSettings.DEFAULT_VOD_CACHE_ENABLED
+    var readAheadEnabled: Boolean = PlayerSettings.DEFAULT_READ_AHEAD_ENABLED
+    var readAheadConnections: Int = PlayerSettings.DEFAULT_READ_AHEAD_CONNECTIONS
+    var readAheadStartBufferSeconds: Int = PlayerSettings.DEFAULT_READ_AHEAD_START_BUFFER_SECONDS
     var vodCacheSizeMode: VodCacheSizeMode = PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MODE
     var vodCacheSizeMb: Int = PlayerSettings.DEFAULT_VOD_CACHE_SIZE_MB
 
@@ -418,7 +421,7 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 // plain write-through cache.
                 val readAheadFits =
                     readAheadLeadCapBytes(configuredVodCacheMaxBytes) >= VodReadAhead.MIN_LEAD_CAP_BYTES
-                if (!bdav && readAheadFits) readAheadCache = cache
+                if (!bdav && readAheadFits && readAheadEnabled) readAheadCache = cache
                 buildVodCacheDataSourceFactory(
                     progressiveUpstreamFactory,
                     cache,
@@ -445,7 +448,9 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 ),
                 uri = Uri.parse(url),
                 key = readAheadKey,
-                leadCapBytes = readAheadLeadCapBytes(configuredVodCacheMaxBytes)
+                leadCapBytes = readAheadLeadCapBytes(configuredVodCacheMaxBytes),
+                workers = readAheadConnections,
+                startBufferSeconds = readAheadStartBufferSeconds
             )
         } else {
             VodReadAhead.stop(this)
