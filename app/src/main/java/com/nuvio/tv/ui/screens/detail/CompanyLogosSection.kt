@@ -62,6 +62,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nuvio.tv.domain.model.MetaCompany
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -247,8 +248,12 @@ private fun CompanyLogoCard(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val logoWidthPx = remember(density) { with(density) { 140.dp.roundToPx() } }
-    val logoHeightPx = remember(density) { with(density) { NuvioTheme.spacing.huge.roundToPx() } }
+    // Cinema mode shows the logos larger so they read from across the room.
+    val cinema = LocalCinemaStyle.current
+    val cardWidth = if (cinema) 230.dp else 140.dp
+    val cardHeight = if (cinema) 92.dp else NuvioTheme.spacing.huge
+    val logoWidthPx = remember(density, cardWidth) { with(density) { cardWidth.roundToPx() } }
+    val logoHeightPx = remember(density, cardHeight) { with(density) { cardHeight.roundToPx() } }
     val logoModel = remember(context, company.logo, logoWidthPx, logoHeightPx) {
         company.logo?.let { logo ->
             ImageRequest.Builder(context)
@@ -267,8 +272,8 @@ private fun CompanyLogoCard(
             }
         },
         modifier = Modifier
-            .width(140.dp)
-            .height(NuvioTheme.spacing.huge)
+            .width(cardWidth)
+            .height(cardHeight)
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
@@ -302,7 +307,7 @@ private fun CompanyLogoCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(NuvioTheme.spacing.huge)
+                .height(cardHeight)
                 .clip(RoundedCornerShape(NuvioTheme.radii.sm))
                 .background(Color.White),
         contentAlignment = Alignment.Center
@@ -314,7 +319,7 @@ private fun CompanyLogoCard(
                     onError = { logoLoadFailed = true },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = if (cinema) 18.dp else 14.dp, vertical = if (cinema) 12.dp else 10.dp),
                     contentScale = ContentScale.Fit
                 )
             } else {

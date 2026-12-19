@@ -502,9 +502,9 @@ internal fun CinemaLoadingPage(
 
 /* ---- Over the artwork ---- */
 
-private val MetaStyle = cinemaText(12f, 14f, FontWeight.SemiBold)
-private val DetailStyle = cinemaText(12f, 14f, FontWeight.Medium)
-private val BadgeStyle = cinemaText(7.5f, 10f, FontWeight.Bold)
+private val MetaStyle = cinemaText(16f, 20f, FontWeight.SemiBold)
+private val DetailStyle = cinemaText(15f, 19f, FontWeight.Medium)
+private val BadgeStyle = cinemaText(11f, 14f, FontWeight.Bold)
 private val Faint = Color.White.copy(alpha = 0.45f)
 
 @Composable
@@ -520,7 +520,7 @@ internal fun CinemaFactBadge(text: String, filled: Boolean = false) {
                 if (filled) Modifier.background(Color.White.copy(alpha = 0.6f), shape)
                 else Modifier.border(0.75.dp, Faint, shape)
             )
-            .padding(horizontal = 3.5.dp, vertical = 1.dp)
+            .padding(horizontal = 5.dp, vertical = 1.5.dp)
     )
 }
 
@@ -536,7 +536,7 @@ internal fun CinemaKindLine(meta: Meta, imdb: Float?, tmdb: Float?, modifier: Mo
     val text = remember(meta.genres, kind) {
         (listOfNotNull(kind) + meta.genres.take(2).map { localizedGenreLabel(context, it) }).joinToString(" · ")
     }
-    Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(text, style = MetaStyle, color = Color.White, maxLines = 1)
         imdb?.let { CinemaFactBadge("IMDb " + String.format(java.util.Locale.getDefault(), "%.1f", it)) }
         tmdb?.let { CinemaFactBadge("TMDB " + (it * 10).toInt()) }
@@ -547,10 +547,10 @@ internal fun CinemaKindLine(meta: Meta, imdb: Float?, tmdb: Float?, modifier: Mo
 @Composable
 internal fun CinemaDateLine(parts: List<String>, badges: List<String>, modifier: Modifier = Modifier) {
     if (parts.isEmpty() && badges.isEmpty()) return
-    Row(modifier, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+    Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         if (parts.isNotEmpty()) {
             Text(
-                parts.joinToString(" · "), style = DetailStyle, color = Color.White.copy(alpha = 0.62f), maxLines = 1
+                parts.joinToString(" · "), style = DetailStyle, color = Color.White.copy(alpha = 0.8f), maxLines = 1
             )
         }
         badges.forEach { CinemaFactBadge(it) }
@@ -583,11 +583,11 @@ internal fun CinemaStarring(meta: Meta, modifier: Modifier = Modifier) {
     }
     Text(
         text = text,
-        style = cinemaText(11.5f, 16f, FontWeight.Medium),
+        style = cinemaText(14.5f, 20f, FontWeight.Medium),
         color = Color.White,
-        maxLines = 4,
+        maxLines = 3,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.width(205.dp)
+        modifier = modifier.width(280.dp)
     )
 }
 
