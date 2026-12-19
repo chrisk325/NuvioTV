@@ -2727,6 +2727,7 @@ private fun MetaDetailsContent(
                                 name == "cast_more_like_tabs" -> activePeopleTabFocusRequester
                                 name.startsWith("people_") -> when (PeopleSectionTab.valueOf(name.removePrefix("people_"))) {
                                     PeopleSectionTab.CAST -> castSectionFocusRequester
+                                    PeopleSectionTab.CREW -> crewSectionFocusRequester
                                     PeopleSectionTab.MORE_LIKE_THIS -> moreLikeSectionFocusRequester
                                     PeopleSectionTab.TRAILER -> trailerSectionFocusRequester
                                     PeopleSectionTab.COLLECTION -> collectionSectionFocusRequester

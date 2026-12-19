@@ -166,10 +166,7 @@ private fun NetworkPreview(model: PlayerViewModel, url: String, target: State<Lo
         if (url != model.getCurrentStreamUrl()) return@LaunchedEffect
         var decoder: ExoPlayer? = null
         try {
-            val headers = PlayerPlaybackNetworking.resolvePlaybackHeadersForUrl(url, model.getCurrentHeaders())
-            val http = OkHttpDataSource.Factory(PlayerPlaybackNetworking.playbackHttpClient)
-                .setUserAgent(PlayerPlaybackNetworking.effectiveUserAgent(headers))
-                .setDefaultRequestProperties(headers)
+            val http = PlayerPlaybackNetworking.createHttpDataSourceFactory(model.getCurrentHeaders())
             val preview = ExoPlayer.Builder(context.applicationContext)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(http))
                 .setLoadControl(DefaultLoadControl.Builder()

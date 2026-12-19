@@ -289,6 +289,7 @@ private fun categoryHelp(category: SettingsCategory): String = stringResource(
         SettingsCategory.LAYOUT -> R.string.layout_subtitle
         SettingsCategory.CONTENT_DISCOVERY -> R.string.settings_content_discovery_subtitle
         SettingsCategory.PLAYBACK -> R.string.playback_subtitle
+        SettingsCategory.LIVE_TV -> R.string.settings_live_tv_description
         SettingsCategory.INTEGRATION -> R.string.settings_integrations_section_subtitle
         SettingsCategory.TRACKING -> R.string.settings_tracking_description
         SettingsCategory.ADVANCED -> R.string.settings_advanced_subtitle

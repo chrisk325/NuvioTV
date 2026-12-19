@@ -3250,7 +3250,15 @@ private fun PlayerControlsOverlay(
                 playNext = onPlayNextEpisode,
                 seekTo = onSeekTo,
                 subtitles = onShowSubtitleDialog,
-                toggleSubtitles = onToggleSubtitles,
+                // Turns subtitles off when one is showing, otherwise opens the picker.
+                toggleSubtitles = {
+                    val full = fullUiState
+                    if (full != null && (full.selectedSubtitleTrackIndex >= 0 || full.selectedAddonSubtitle != null)) {
+                        viewModel.onEvent(PlayerEvent.OnDisableSubtitles)
+                    } else {
+                        onShowSubtitleDialog()
+                    }
+                },
                 audio = onShowAudioDialog,
                 more = onToggleMoreActions,
                 setSpeed = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
