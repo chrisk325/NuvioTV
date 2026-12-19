@@ -609,7 +609,7 @@ internal fun CinemaEpisodesMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -
             rows = rows,
             open = visible,
             startKey = startKey,
-            width = if (uiState.showEpisodeStreams || seasonPage) 226.dp else 330.dp,
+            width = if (uiState.showEpisodeStreams || seasonPage) 360.dp else 440.dp,
             modifier = menuPlace(uiState.episodesFromEnd())
         )
     }

@@ -102,13 +102,16 @@ internal val CinemaMenuLift = 147.dp
 /** Distance from the right edge for the menu of the [fromEnd]th round button, counted from the end. */
 internal fun cinemaMenuInset(fromEnd: Int): Dp = 22.dp + 45.dp * fromEnd
 
+/** Side panels in the player: wide enough for full source, track and episode names. */
+internal val PlayerSidePanelWidth = 600.dp
+
 @Composable
 internal fun Modifier.playerSideSheet(): Modifier {
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val shape = if (cinema) RoundedCornerShape(CinemaTokens.PanelRadius)
         else RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg)
     return this.then(if (cinema) Modifier.padding(vertical = 18.dp).padding(end = 22.dp) else Modifier)
-        .fillMaxHeight().width(520.dp).clip(shape)
+        .fillMaxHeight().width(PlayerSidePanelWidth).clip(shape)
         .overVideoPanel(NuvioTheme.colors.BackgroundElevated, shape)
 }
 
@@ -130,7 +133,7 @@ internal fun CinemaPlayerMenu(
     open: Boolean,
     modifier: Modifier = Modifier,
     startKey: String? = null,
-    width: Dp = 226.dp
+    width: Dp = 360.dp
 ) {
     val isOpen by rememberUpdatedState(open)
     Column(

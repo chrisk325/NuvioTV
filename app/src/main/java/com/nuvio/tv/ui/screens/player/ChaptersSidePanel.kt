@@ -79,7 +79,7 @@ internal fun ChaptersSidePanel(
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(520.dp)
+            .width(PlayerSidePanelWidth)
             .then(
                 if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
                     Modifier

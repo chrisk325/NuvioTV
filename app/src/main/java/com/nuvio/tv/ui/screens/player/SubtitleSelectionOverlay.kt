@@ -416,7 +416,7 @@ internal fun SubtitleSelectionOverlay(
         onDismiss = onDismiss,
         modifier = modifier,
         captureKeys = false,
-        contentPadding = PaddingValues(start = 52.dp, end = 52.dp, top = 36.dp, bottom = 76.dp)
+        contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 36.dp, bottom = 76.dp)
     ) {
         LaunchedEffect(visible) {
             if (!visible) return@LaunchedEffect
@@ -691,7 +691,7 @@ private fun SubtitleLanguageRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = 200.dp, title = stringResource(R.string.subtitle_tab_languages)) {
+    RailColumn(width = 210.dp, title = stringResource(R.string.subtitle_tab_languages)) {
         LazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs),
@@ -771,7 +771,7 @@ private fun SubtitleOptionsRail(
         onFocusRequestConsumed()
     }
 
-    RailColumn(width = 300.dp, title = stringResource(R.string.subtitle_dialog_title)) {
+    RailColumn(width = 360.dp, title = stringResource(R.string.subtitle_dialog_title)) {
         when {
             selectedLanguageKey == SubtitleOffLanguageKey -> {
                 OverlayEmptyCard(text = stringResource(R.string.subtitle_none))

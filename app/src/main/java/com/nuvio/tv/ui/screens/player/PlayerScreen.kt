@@ -4830,7 +4830,7 @@ private fun SpeedSelectionDialog(
         Box(
             modifier = Modifier
                 .playerControlsBrightness(brightness)
-                .width(300.dp)
+                .width(380.dp)
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
@@ -4884,7 +4884,7 @@ private fun DiscTitlesDialog(
     NuvioDialogWindow(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
-                .width(460.dp)
+                .width(580.dp)
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
@@ -4993,7 +4993,7 @@ private fun MoreActionsDialog(
     NuvioDialogWindow(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
-                .width(360.dp)
+                .width(460.dp)
                 .cinemaPopIn()
                 .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                 .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(NuvioTheme.radii.xl))
