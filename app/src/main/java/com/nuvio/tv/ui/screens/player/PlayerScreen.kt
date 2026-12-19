@@ -142,6 +142,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nuvio.tv.ui.components.NuvioDialogWindow
@@ -288,6 +289,8 @@ fun PlayerScreen(
     val postPlayRecommendationFocusRequester = remember { FocusRequester() }
     val postPlayRecommendationPlayerWindowFocusRequester = remember { FocusRequester() }
     var skipButtonActuallyVisible by remember { mutableStateOf(false) }
+    // Height of the Cinema controls (title, logo, time line, trays), so the skip pill clears them.
+    var cinemaControlsHeight by remember { mutableStateOf(0.dp) }
     var restoreStreamInfoFocus by remember { mutableStateOf(false) }
     val cinemaStyle = LocalCinemaStyle.current
     val controlsFadeMs = if (cinemaStyle) 300 else PLAYER_CONTROLS_FADE_DURATION_MS
@@ -1576,7 +1579,7 @@ fun PlayerScreen(
         val skipButtonBottomPadding by animateDpAsState(
             targetValue = when {
                 !uiState.showControls -> if (cinemaStyle) 55.dp else 30.dp
-                cinemaStyle -> CinemaPillLift
+                cinemaStyle -> maxOf(CinemaPillLift, cinemaControlsHeight + 12.dp)
                 else -> 122.dp
             },
             animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.fast),
@@ -1652,7 +1655,7 @@ fun PlayerScreen(
                     end = if (cinemaStyle) CinemaTokens.SideMargin else 26.dp,
                     bottom = when {
                         !uiState.showControls -> 30.dp
-                        cinemaStyle -> CinemaPillLift
+                        cinemaStyle -> maxOf(CinemaPillLift, cinemaControlsHeight + 12.dp)
                         else -> 122.dp
                     }
                 )
@@ -1818,7 +1821,8 @@ fun PlayerScreen(
                 },
                 onHideControls = { viewModel.hideControls() },
                 onBack = { exitPlayer() },
-                skipButtonVisible = skipButtonActuallyVisible
+                skipButtonVisible = skipButtonActuallyVisible,
+                onCinemaControlsHeightChanged = { cinemaControlsHeight = it }
             )
         }
 
@@ -3155,9 +3159,11 @@ private fun PlayerControlsOverlay(
     skipButtonVisible: Boolean = false,
     subtitleReportingActive: Boolean = true,
     onSubtitleClearanceChanged: (Float) -> Unit = {},
-    onSubtitleTitleBoundsChanged: (Float, Float) -> Unit = { _, _ -> }
+    onSubtitleTitleBoundsChanged: (Float, Float) -> Unit = { _, _ -> },
+    onCinemaControlsHeightChanged: (Dp) -> Unit = {}
 ) {
     val density = LocalDensity.current
+    val latestCinemaHeightCallback by rememberUpdatedState(onCinemaControlsHeightChanged)
     val clearanceOffsetPx = with(density) { (NuvioTheme.spacing.xl - SUBTITLE_CONTROLS_GAP).toPx() }
     val subtitleGapPx = with(density) { SUBTITLE_CONTROLS_GAP.toPx() }
     val latestClearanceCallback by rememberUpdatedState(onSubtitleClearanceChanged)
@@ -3242,6 +3248,9 @@ private fun PlayerControlsOverlay(
                 val top = coordinates.boundsInRoot().top
                 if (rootHeight > 0) {
                     controlsClearancePx = (rootHeight - top - clearanceOffsetPx).coerceAtLeast(0f)
+                    if (cinema) {
+                        latestCinemaHeightCallback(with(density) { (rootHeight - top).coerceAtLeast(0f).toDp() })
+                    }
                 }
             }
         if (cinema) {
