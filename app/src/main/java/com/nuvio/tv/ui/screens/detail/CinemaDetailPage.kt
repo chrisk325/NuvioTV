@@ -154,15 +154,17 @@ internal object CinemaDetailSize {
     val HeroShort = 50.dp
     val ButtonsBottom = 31.5.dp
     val SeasonRow = 30.dp
-    val EpisodeWidth = 205.dp
-    val EpisodeHeight = 115.dp
-    val EpisodeTextHeight = 106.dp
+    // Episodes are as wide as the landscape posters, with room for a longer description.
+    val EpisodeWidth = 320.dp
+    val EpisodeHeight = 180.dp
+    val EpisodeTextHeight = 140.dp
+    val TrailerWidth = 205.dp
     val TrailerHeight = 139.dp
     val Person = 130.dp
     /** Where the middle of a row's pictures rests, from the top of the screen. */
     const val CENTRE = 0.5f
     val SeasonsAnchor = 151.dp
-    val EpisodesAnchor = 121.dp
+    val EpisodesAnchor = 172.dp
 }
 
 /** A rounded card that opens out to the whole screen. Its lower corners are always off screen. */

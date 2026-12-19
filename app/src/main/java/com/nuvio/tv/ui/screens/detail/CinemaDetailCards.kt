@@ -189,14 +189,14 @@ internal fun CinemaEpisode(
                     .focusProperties { canFocus = focusEnabled }
             ) {
                 val ink = Color.White.copy(alpha = if (textFocused) 0.78f else 0.5f)
-                Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
                     Text(label.uppercase(Locale.getDefault()), style = EpisodeNumber, color = ink, maxLines = 1)
                     Text(
                         title, style = EpisodeTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         episode.overview?.trim().orEmpty(), style = EpisodeText, color = ink,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis
+                        maxLines = 4, overflow = TextOverflow.Ellipsis
                     )
                     val line = remember(episode.released, rating) {
                         listOfNotNull(
@@ -211,9 +211,9 @@ internal fun CinemaEpisode(
     }
 }
 
-private val EpisodeNumber = cinemaText(10f, 14f)
-private val EpisodeTitle = cinemaText(13f, 16f, FontWeight.SemiBold)
-private val EpisodeText = cinemaText(11f, 14.5f)
+private val EpisodeNumber = cinemaText(11.5f, 16f)
+private val EpisodeTitle = cinemaText(15.5f, 19f, FontWeight.SemiBold)
+private val EpisodeText = cinemaText(12.5f, 17f)
 
 @Composable
 private fun episodeLabel(episode: Video): String {
@@ -242,7 +242,7 @@ internal fun CinemaTrailer(
         with(density) {
             cardArtRequest(
                 context, item.poster,
-                CinemaDetailSize.EpisodeWidth.roundToPx(), CinemaDetailSize.TrailerHeight.roundToPx(),
+                CinemaDetailSize.TrailerWidth.roundToPx(), CinemaDetailSize.TrailerHeight.roundToPx(),
                 shadeFrom = 0.5f, shadeTo = 0.5f, frost = true
             ).newBuilder().crossfade(200).build()
         }
@@ -253,7 +253,7 @@ internal fun CinemaTrailer(
         containerColor = com.nuvio.tv.ui.screens.home.cinema.CardBlank,
         cinemaScale = 1.1f,
         modifier = Modifier
-            .size(CinemaDetailSize.EpisodeWidth, CinemaDetailSize.TrailerHeight)
+            .size(CinemaDetailSize.TrailerWidth, CinemaDetailSize.TrailerHeight)
             .focusRequester(focusRequester)
             .onFocusChanged {
                 focused = it.isFocused
