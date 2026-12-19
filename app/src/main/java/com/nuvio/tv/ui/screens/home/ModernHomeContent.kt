@@ -593,6 +593,9 @@ fun ModernHomeContent(
     }
     // Written from the scope below the same way rememberUpdatedState would be, for the dispose save.
     val latestActiveRowHolder = remember { mutableStateOf<HeroCarouselRow?>(null) }
+    // Opens a title's details and hands the hero on screen to that page; set by the hero scope
+    // below, and also used by the Continue Watching options dialog's Details action.
+    val navigateToDetailWithHeroHolder = remember { arrayOfNulls<(String, String, String) -> Unit>(1) }
 
     IsolatedReadScope {
         val activeRow = activeRowState.value
@@ -1168,6 +1171,7 @@ fun ModernHomeContent(
                     latestOnNavigateToDetail.value(itemId, itemType, addonBaseUrl)
                 }
             }
+            navigateToDetailWithHeroHolder[0] = onNavigateToDetailWithHero
 
             ModernHomeRowsList(
                 carouselRows = carouselRows,
@@ -1268,7 +1272,12 @@ fun ModernHomeContent(
                 optionsItem.value = null
             },
             onDetails = {
-                onNavigateToDetail(selectedOptionsItem.contentId(), selectedOptionsItem.contentType(), "")
+                // The dialog is opened from the focused card, so the hero is showing this title.
+                (navigateToDetailWithHeroHolder[0] ?: onNavigateToDetail)(
+                    selectedOptionsItem.contentId(),
+                    selectedOptionsItem.contentType(),
+                    ""
+                )
                 optionsItem.value = null
             },
             onStartFromBeginning = {
