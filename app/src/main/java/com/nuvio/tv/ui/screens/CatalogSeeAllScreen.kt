@@ -140,7 +140,7 @@ fun CatalogSeeAllScreen(
     // The Cinema look shows a catalog as its own page of shelves.
     if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
         val shelves = remember(catalogRow) {
-            catalogRow?.let(com.nuvio.tv.ui.screens.home.cinema::collectionShelves).orEmpty()
+            catalogRow?.let { com.nuvio.tv.ui.screens.home.cinema.collectionShelves(it) }.orEmpty()
         }
         val state = com.nuvio.tv.ui.screens.home.cinema.CinemaShelvesState(
             title = catalogRow?.catalogName ?: stringResource(R.string.catalog_see_all_title_fallback),

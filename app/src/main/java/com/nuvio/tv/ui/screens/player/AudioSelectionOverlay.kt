@@ -877,7 +877,7 @@ private fun StepCard(
 }
 
 @Composable
-private fun nightModeLevelLabel(mode: NightMode): String = when (mode) {
+internal fun nightModeLevelLabel(mode: NightMode): String = when (mode) {
     NightMode.OFF -> stringResource(R.string.audio_night_mode_off)
     NightMode.LIGHT -> stringResource(R.string.audio_night_mode_light)
     NightMode.MEDIUM -> stringResource(R.string.audio_night_mode_medium)
@@ -894,7 +894,7 @@ private enum class AudioControlFocusTarget {
     Persist
 }
 
-private fun formatAudioDelay(delayMs: Int): String {
+internal fun formatAudioDelay(delayMs: Int): String {
     return if (delayMs == 0) {
         String.format(Locale.US, "%.3fs", 0f)
     } else {

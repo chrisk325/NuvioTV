@@ -521,7 +521,6 @@ private class LightweightCardChromeNode(
 ) : FocusEventModifierNode,
     KeyInputModifierNode,
     DrawModifierNode,
-    CardFocusVisual,
     Modifier.Node() {
 
     private var focused: Boolean = false

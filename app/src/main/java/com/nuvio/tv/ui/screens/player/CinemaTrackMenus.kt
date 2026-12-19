@@ -169,7 +169,7 @@ internal fun CinemaSubtitleMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -
                 addonSubtitles = addons,
                 preferredLanguage = style.preferredLanguage,
                 secondaryPreferredLanguage = style.secondaryPreferredLanguage,
-                showOnlyPreferredLanguages = style.filtersToPreferredLanguages,
+                showOnlyPreferredLanguages = style.showOnlyPreferredLanguages,
                 currentLanguageKey = language,
                 noneLabel = off,
                 unknownLabel = unknown
