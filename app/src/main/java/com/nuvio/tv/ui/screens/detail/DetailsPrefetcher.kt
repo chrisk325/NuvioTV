@@ -31,6 +31,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class DetailsPrefetcher @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val metaRepository: MetaRepository,
     private val tmdbService: TmdbService,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore
@@ -40,6 +41,7 @@ class DetailsPrefetcher @Inject constructor(
 
     fun prefetch(preview: MetaPreview) {
         ListedPreviews.remember(preview)
+        preloadBackdrop(preview)
         val type = preview.apiType
         val id = preview.id
         if (type.isBlank() || id.isBlank()) return
@@ -74,6 +76,31 @@ class DetailsPrefetcher @Inject constructor(
         jobs[key] = job
         job.invokeOnCompletion { jobs.remove(key, job) }
     }
+
+    /**
+     * Starts decoding the card's backdrop at the size the details page draws it, into the
+     * background loader's memory cache, so the page opens on it rather than on a plain colour.
+     */
+    private fun preloadBackdrop(preview: MetaPreview) {
+        val url = preview.backdropUrl?.takeIf { it.isNotBlank() } ?: return
+        if (lastPreloadedBackdrop == url) return
+        lastPreloadedBackdrop = url
+        runCatching {
+            val configuration = context.resources.configuration
+            val density = context.resources.displayMetrics.density
+            // Matches the page: screenWidthDp.dp.roundToPx().
+            val widthPx = kotlin.math.round(configuration.screenWidthDp * density).toInt()
+            val heightPx = kotlin.math.round(configuration.screenHeightDp * density).toInt()
+            if (widthPx <= 0 || heightPx <= 0) return
+            val loader = com.nuvio.tv.core.cache.ImageCache.loaderFor(
+                com.nuvio.tv.core.cache.CacheType.Backgrounds, context
+            )
+            loader.enqueue(detailsBackdropRequest(context, url, widthPx, heightPx))
+        }.onFailure { Log.w(TAG, "Backdrop preload failed", it) }
+    }
+
+    @Volatile
+    private var lastPreloadedBackdrop: String? = null
 
     /** As the details page does: a TMDB id is looked up by its IMDb id when TMDB knows it. */
     private suspend fun resolveLookupId(id: String, type: String): String {
