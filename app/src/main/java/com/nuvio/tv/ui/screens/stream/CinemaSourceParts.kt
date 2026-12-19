@@ -1,0 +1,460 @@
+package com.nuvio.tv.ui.screens.stream
+
+import android.view.KeyEvent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Text
+import com.nuvio.tv.R
+import com.nuvio.tv.core.streams.StreamReleaseQuality
+import com.nuvio.tv.ui.components.LightweightBoxCard
+import com.nuvio.tv.ui.components.SourceChipItem
+import com.nuvio.tv.ui.components.SourceChipStatus
+import com.nuvio.tv.ui.components.StreamBadgeChips
+import com.nuvio.tv.ui.screens.home.cinema.CinemaPill
+import com.nuvio.tv.ui.screens.home.cinema.cinemaText
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.util.localizedGenreLabel
+import java.util.Locale
+import kotlin.math.roundToInt
+
+internal object SourceText {
+    val Heading = cinemaText(20f, 25f, FontWeight.Bold)
+    val Pill = cinemaText(12f, 16f, FontWeight.SemiBold)
+    val Height = cinemaText(15.5f, 20f, FontWeight.Bold)
+    val Title = cinemaText(13f, 17f, FontWeight.SemiBold)
+    val Detail = cinemaText(10.5f, 15f)
+    val Size = cinemaText(12f, 16f, FontWeight.SemiBold)
+    val Badge = cinemaText(8.5f, 11f, FontWeight.Bold)
+    val FactTitle = cinemaText(15f, 19f, FontWeight.Bold)
+    val Fact = cinemaText(11.5f, 15.5f)
+    val File = cinemaText(11f, 15.5f)
+    val Line = cinemaText(12f, 16f)
+    val EmptyTitle = cinemaText(17f, 22f, FontWeight.Bold)
+}
+
+private val Muted = Color.White.copy(alpha = 0.58f)
+private val RowFill = Color.White.copy(alpha = 0.1f)
+private val RowShape = RoundedCornerShape(50)
+private val BadgeShape = RoundedCornerShape(50)
+private val Ghost = Color.White.copy(alpha = 0.13f)
+
+/** The title's name, then the episode or the year, length and genres, and where it will resume. */
+@Composable
+internal fun SourceTitleLines(state: StreamScreenUiState, resumeText: String?) {
+    val context = LocalContext.current
+    val season = state.season
+    val episode = state.episode
+    val episodic = state.isEpisode && season != null && episode != null
+    val genres = remember(state.genres, context) {
+        state.genres.orEmpty().split(",", "•", "·").map { it.trim() }.filter { it.isNotEmpty() }.take(2)
+            .joinToString(" · ") { localizedGenreLabel(context, it) }
+    }
+    val length = state.runtime?.toString()?.takeIf { it.isNotBlank() && it != "0" }
+        ?.let { if (it.all(Char::isDigit)) "$it min" else it }
+    val first = if (episodic) {
+        listOfNotNull(
+            stringResource(R.string.stream_episode_label, season ?: 0, episode ?: 0),
+            state.episodeName?.takeIf { it.isNotBlank() }
+        ).joinToString(" · ")
+    } else ""
+    val second = listOfNotNull(
+        state.year?.toString()?.takeIf { it.isNotBlank() && !episodic },
+        length,
+        genres.takeIf { !episodic && it.isNotEmpty() },
+        resumeText
+    ).joinToString(" · ")
+    Text(state.title, style = SourceText.FactTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (first.isNotEmpty()) {
+        Text(
+            first, style = SourceText.Line, color = Color.White, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)
+        )
+    }
+    if (second.isNotEmpty()) {
+        Text(
+            second, style = SourceText.Fact, color = Muted, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)
+        )
+    }
+}
+
+/** The result under focus, or how the search is going. */
+@Composable
+internal fun SourceFacts(source: CinemaSource?, waiting: Boolean, tabs: List<SourceChipItem>) {
+    Crossfade(source, animationSpec = tween(160), label = "sourceFacts") { shown ->
+        Column {
+            if (shown != null) Facts(shown)
+            else if (waiting) {
+                val total = tabs.size
+                Text(
+                    text = if (total > 0) pluralStringResource(R.plurals.cinema_sources_searching, total, total)
+                    else stringResource(R.string.stream_finding_source),
+                    style = SourceText.FactTitle,
+                    color = Color.White
+                )
+                if (total > 0) Text(
+                    text = stringResource(
+                        R.string.cinema_sources_answered,
+                        tabs.count { it.status != SourceChipStatus.LOADING },
+                        total
+                    ),
+                    style = SourceText.Fact,
+                    color = Muted,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+/** What the rows do not already say about the result under focus. */
+@Composable
+private fun Facts(source: CinemaSource) {
+    val languages = source.languages.map { languageName(it) }
+    Fact(R.string.cinema_sources_video, (listOfNotNull(source.codec) + source.picture).joinToString(" · "))
+    Fact(R.string.cinema_player_language, languages.joinToString(", "))
+    Fact(R.string.cinema_sources_subtitles, source.stream.subtitles.size.takeIf { it > 0 }?.toString())
+    Fact(R.string.cinema_sources_seeders, source.seeders?.toString())
+    val file = source.fileName.ifEmpty { source.name }
+    if (file.isNotEmpty()) Text(
+        file,
+        style = SourceText.File,
+        color = Muted,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 3.dp)
+    )
+    if (source.stream.badges.isNotEmpty()) {
+        StreamBadgeChips(badges = source.stream.badges, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun Fact(label: Int, value: String?) {
+    if (value.isNullOrBlank()) return
+    Row(Modifier.padding(bottom = 5.dp)) {
+        Text(
+            stringResource(label),
+            style = SourceText.Fact,
+            color = Color.White.copy(alpha = 0.5f),
+            maxLines = 1,
+            modifier = Modifier.width(75.dp)
+        )
+        Text(value, style = SourceText.Fact, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun addonName(source: CinemaSource) =
+    source.stream.pluginSourceName?.takeIf { it.isNotBlank() } ?: source.stream.addonName
+
+/** One result. Left and Right go to the previous or next add-on, Up from the first one to the tabs. */
+@Composable
+internal fun SourceRow(
+    source: CinemaSource,
+    note: String?,
+    onFocus: (CinemaSource) -> Unit,
+    onClick: () -> Unit,
+    onSide: (Int) -> Unit,
+    onVertical: (Int, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null
+) {
+    var focused by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    val fill = animateColorAsState(if (focused) CinemaTokens.RowFocused else RowFill, tween(140), label = "sourceFill")
+    val ink = if (focused) CinemaTokens.TextOnLight else Color.White
+    LightweightBoxCard(
+        onClick = onClick,
+        shape = RowShape,
+        containerColor = Color.Transparent,
+        cinemaScale = 1.018f,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onFocus(source)
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val side = when (native.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                    else -> null
+                }
+                val vertical = when (native.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> -1
+                    KeyEvent.KEYCODE_DPAD_DOWN -> 1
+                    else -> null
+                }
+                val select = native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || native.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    native.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (onLongPress != null && select) {
+                    // Hold OK opens the download menu; a short press still plays.
+                    if (native.action == KeyEvent.ACTION_DOWN) {
+                        if (native.repeatCount == 0) held = false
+                        else if (native.repeatCount == 1 && !held) { held = true; onLongPress() }
+                    } else if (native.action == KeyEvent.ACTION_UP) {
+                        if (!held) onClick()
+                        held = false
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                when {
+                    side != null -> {
+                        if (native.repeatCount == 0) onSide(side)
+                        true
+                    }
+                    vertical != null -> {
+                        onVertical(vertical, native.repeatCount > 0)
+                        true
+                    }
+                    else -> false
+                }
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind { drawRect(fill.value) }
+                .padding(horizontal = 22.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                source.heightLabel ?: "–",
+                style = SourceText.Height,
+                color = ink,
+                maxLines = 1,
+                modifier = Modifier.width(64.dp)
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = releaseName(source.release)
+                        ?.let { release -> listOfNotNull(release, source.codec).joinToString(" · ") }
+                        ?: source.name.ifEmpty { stringResource(R.string.stream_unknown) },
+                    style = SourceText.Title,
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val languages = source.languages.take(3).map { languageName(it) }
+                Text(
+                    text = listOf(
+                        note.orEmpty(),
+                        addonName(source),
+                        source.sound.filter { it != "Atmos" }.joinToString(" "),
+                        languages.joinToString(", ")
+                    ).filter { it.isNotEmpty() }.joinToString(" · "),
+                    style = SourceText.Detail,
+                    color = ink.copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            source.picture.forEach { SourceBadge(it, ink) }
+            if ("Atmos" in source.sound) SourceBadge("Atmos", ink)
+            Text(
+                text = source.sizeBytes?.let { sizeText(it) }.orEmpty(),
+                style = SourceText.Size,
+                color = ink,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.width(64.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceBadge(text: String, ink: Color) {
+    Text(
+        text = text,
+        style = SourceText.Badge,
+        color = ink,
+        maxLines = 1,
+        modifier = Modifier
+            .padding(start = 5.dp)
+            .border(0.75.dp, ink.copy(alpha = 0.45f), BadgeShape)
+            .padding(horizontal = 6.dp, vertical = 1.dp)
+    )
+}
+
+/** Stands in for a result that has not arrived. */
+@Composable
+internal fun SourceGhostRow(index: Int) {
+    val pulse = rememberInfiniteTransition(label = "ghost").animateFloat(
+        initialValue = 1f,
+        targetValue = 0.45f,
+        animationSpec = infiniteRepeatable(tween(700, delayMillis = index * 60), RepeatMode.Reverse),
+        label = "ghostAlpha"
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .graphicsLayer { alpha = pulse.value }
+            .background(Color.White.copy(alpha = 0.07f), RowShape)
+            .drawBehind {
+                val bar = 11.dp.toPx()
+                val top = (size.height - bar) / 2f
+                val round = CornerRadius(bar / 2f)
+                drawRoundRect(Ghost, Offset(15.dp.toPx(), top), Size(38.dp.toPx(), bar), round)
+                drawRoundRect(Ghost, Offset(79.dp.toPx(), top), Size(size.width * 0.42f, bar), round)
+            }
+    )
+}
+
+@Composable
+internal fun NoSources(text: String, action: String, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 95.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(stringResource(R.string.cinema_sources_empty), style = SourceText.EmptyTitle, color = Color.White)
+        Text(
+            text = text,
+            style = SourceText.Line,
+            color = Muted,
+            textAlign = TextAlign.Center,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp, bottom = 17.dp).width(400.dp)
+        )
+        SourcePill(onClick = onClick, inset = 18.dp) { ink -> Text(action, style = SourceText.Pill, color = ink) }
+    }
+}
+
+@Composable
+internal fun SourcePill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    inset: Dp = 13.dp,
+    content: @Composable (ink: Color) -> Unit
+) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val pressed by source.collectIsPressedAsState()
+    CinemaPill(
+        highlighted = focused,
+        pressed = pressed,
+        fill = if (selected) Color.White.copy(alpha = 0.26f) else CinemaTokens.GlassControl,
+        modifier = modifier
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = inset),
+        content = content
+    )
+}
+
+@Composable
+internal fun SourceCount(text: String, ink: Color) {
+    Text(
+        text,
+        style = SourceText.Pill,
+        color = ink.copy(alpha = 0.6f),
+        maxLines = 1,
+        modifier = Modifier.padding(start = 5.dp)
+    )
+}
+
+@Composable
+internal fun SourceSpinner(ink: Color, modifier: Modifier) {
+    val turn = rememberInfiniteTransition(label = "spinner").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing)),
+        label = "spinnerTurn"
+    )
+    Box(
+        modifier
+            .graphicsLayer { rotationZ = turn.value }
+            .drawBehind {
+                val stroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
+                drawArc(ink.copy(alpha = 0.25f), 0f, 360f, false, style = stroke)
+                drawArc(ink, -90f, 90f, false, style = stroke)
+            }
+    )
+}
+
+@Composable
+private fun sizeText(bytes: Long): String {
+    val gb = bytes / 1_073_741_824.0
+    return if (gb >= 1.0) stringResource(R.string.unit_size_gb, ((gb * 10).roundToInt() / 10.0).toString())
+    else stringResource(R.string.unit_size_mb, (bytes / 1_048_576.0).roundToInt().toString())
+}
+
+@Composable
+internal fun heightName(height: Int): String =
+    CinemaSource.heightLabel(height) ?: stringResource(R.string.cinema_sources_other)
+
+private fun releaseName(release: StreamReleaseQuality): String? = when (release) {
+    StreamReleaseQuality.REMUX -> "Remux"
+    StreamReleaseQuality.BLURAY -> "Blu-ray"
+    StreamReleaseQuality.WEB_DL -> "WEB-DL"
+    StreamReleaseQuality.WEBRIP -> "WEBRip"
+    StreamReleaseQuality.HDTV -> "HDTV"
+    StreamReleaseQuality.DVD -> "DVD"
+    StreamReleaseQuality.CAM -> "CAM"
+    StreamReleaseQuality.UNKNOWN -> null
+}
+
+@Composable
+internal fun languageName(code: String): String = when (code) {
+    "multi" -> stringResource(R.string.cinema_sources_multi)
+    "dual" -> stringResource(R.string.cinema_sources_dual)
+    else -> {
+        val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+        remember(code, locale) {
+            Locale.forLanguageTag(code).getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }
+        }
+    }
+}

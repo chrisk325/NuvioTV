@@ -5,6 +5,9 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.util.isRtlLayout
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.annotation.RawRes
 import androidx.compose.animation.AnimatedContent
@@ -129,7 +132,7 @@ fun PostPlayRecommendationOverlay(
     val imageLoader = context.imageLoader
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val playPainter = rememberPostPlayRecommendationIcon(R.raw.ic_player_play)
-    val detailsPainter = rememberVectorPainter(Icons.Default.Info)
+    val detailsPainter = rememberVectorPainter(CinemaGlyphs.Info)
     val trailerPainter = rememberPostPlayRecommendationIcon(R.raw.trailer_play_button)
     val opensDetails = remember(recommendation.contentType) {
         resolvePostPlayContentType(recommendation.contentType) == ContentType.SERIES
@@ -404,7 +407,7 @@ fun PostPlayRecommendationOverlay(
                         if (showNavigationButtons) {
                             Spacer(modifier = Modifier.width(buttonSpacing))
                             PostPlayRecommendationNavigationButton(
-                                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                icon = CinemaGlyphs.ChevronLeft,
                                 contentDescription = stringResource(
                                     R.string.player_post_play_previous_recommendation
                                 ),
@@ -423,7 +426,7 @@ fun PostPlayRecommendationOverlay(
                             )
                             Spacer(modifier = Modifier.width(buttonSpacing))
                             PostPlayRecommendationNavigationButton(
-                                icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                icon = CinemaGlyphs.ChevronRight,
                                 contentDescription = stringResource(
                                     R.string.player_post_play_next_recommendation
                                 ),

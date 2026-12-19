@@ -1,5 +1,11 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.components.cinemaGlassBorder
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.components.buttonBlur
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -62,6 +68,8 @@ internal fun RatingActionButton(
     onClick: () -> Unit,
     onFocused: () -> Unit = {}
 ) {
+    val upTarget = LocalHeroActionUp.current
+    val cinema = LocalCinemaStyle.current
     val rated = rating != null
     val twirl = remember { Animatable(0f) }
     var shown by remember { mutableStateOf(rating) }
@@ -81,30 +89,32 @@ internal fun RatingActionButton(
 
     Surface(
         onClick = onClick,
-        modifier = Modifier
+        modifier = Modifier.buttonBlur(shape)
             .onFocusChanged { state ->
                 focused = state.isFocused
                 if (state.isFocused) onFocused()
             }
-            .focusProperties { up = FocusRequester.Cancel }
+            .focusProperties { up = upTarget }
             .semantics {
                 role = Role.Button
                 contentDescription = description
             },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.Secondary,
+            containerColor = if (cinema) CinemaTokens.GlassControl else NuvioTheme.colors.BackgroundCard,
+            focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary,
             contentColor = NuvioTheme.colors.TextPrimary,
-            focusedContentColor = NuvioTheme.colors.OnSecondary
+            focusedContentColor = if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary
         ),
-        border = ClickableSurfaceDefaults.border(
+        border = if (cinema) {
+            ClickableSurfaceDefaults.border(border = cinemaGlassBorder(shape), focusedBorder = Border.None)
+        } else ClickableSurfaceDefaults.border(
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                 shape = shape
             )
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f)
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (cinema) CinemaTokens.BUTTON_FOCUS_SCALE else 1.1f)
     ) {
         Row(
             modifier = Modifier
@@ -121,7 +131,7 @@ internal fun RatingActionButton(
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = if (rated) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                imageVector = if (rated) CinemaGlyphs.Star else CinemaGlyphs.StarLine,
                 contentDescription = null,
                 tint = if (rated && !focused) NuvioTheme.colors.Secondary else LocalContentColor.current,
                 modifier = Modifier

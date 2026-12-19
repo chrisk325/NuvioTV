@@ -1,5 +1,9 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+import androidx.compose.ui.graphics.Color
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -37,6 +41,7 @@ fun RefreshFilterChip(
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val cinema = LocalCinemaStyle.current
     val contentColor = if (isFocused) {
         NuvioTheme.colors.OnSecondary
     } else {
@@ -106,25 +111,26 @@ fun RefreshFilterChip(
             onFocusChanged(it.isFocused)
         },
         colors = FilterChipDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
+            containerColor = (if (cinema) CinemaTokens.GlassFill else NuvioTheme.colors.BackgroundCard),
             focusedContainerColor = NuvioTheme.colors.Secondary,
             contentColor = contentColor,
             focusedContentColor = contentColor
         ),
         border = FilterChipDefaults.border(
             border = Border(
-                border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
+                border = if (cinema) cinemaGlassBorder(RoundedCornerShape(20.dp)).border else BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
                 shape = RoundedCornerShape(20.dp)
             ),
             focusedBorder = Border(
-                border = BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.FocusRing),
+                border = if (cinema) BorderStroke(0.dp, Color.Transparent) else BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.FocusRing),
                 shape = RoundedCornerShape(20.dp)
             )
         ),
+        scale = FilterChipDefaults.scale(focusedScale = if (cinema) CinemaTokens.BUTTON_FOCUS_SCALE else 1.1f),
         shape = FilterChipDefaults.shape(shape = RoundedCornerShape(20.dp))
     ) {
         Icon(
-            imageVector = Icons.Rounded.Refresh,
+            imageVector = CinemaGlyphs.Replay,
             contentDescription = stringResource(R.string.cd_refresh),
             modifier = Modifier
                 .size(20.dp)

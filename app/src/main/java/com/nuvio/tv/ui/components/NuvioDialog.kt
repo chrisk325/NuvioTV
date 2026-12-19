@@ -62,9 +62,15 @@ fun NuvioDialog(
 ) {
     var isReady by remember { mutableStateOf(!suppressFirstKeyUp) }
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp.dp - NuvioTheme.spacing.xxxl).coerceAtLeast(320.dp)
-    val containerShape = RoundedCornerShape(containerCornerRadius)
+    val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
+    val containerShape = RoundedCornerShape(
+        if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.PanelRadius else containerCornerRadius
+    )
     val v2 = com.nuvio.tv.ui.v2.appearance.LocalV2Appearance.current != null
-    val backgroundModifier = if (v2 && containerBrush == null) {
+    val glass = rememberGlassSnapshot(active = cinema)
+    val backgroundModifier = if (cinema) {
+        Modifier.glassPanel(glass, containerShape)
+    } else if (v2 && containerBrush == null) {
         // Nuvio V2: dialogs use the modal glass material of the selected visual style.
         Modifier.nuvioGlass(GlassRole.MODAL, shape = containerShape)
     } else if (containerBrush == null) {
@@ -73,23 +79,26 @@ fun NuvioDialog(
         Modifier.background(containerBrush, containerShape)
     }
 
-    Dialog(
+    NuvioDialogWindow(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
     ) {
         AmbientDialogEffect(onDismiss)
         // A dialog is its own window: the page backdrop cannot be sampled from here.
+        // It also covers the settings picture, so its rows keep their own descriptions.
         androidx.compose.runtime.CompositionLocalProvider(
-            com.nuvio.tv.ui.v2.components.LocalGlassBackdrop provides null
+            com.nuvio.tv.ui.v2.components.LocalGlassBackdrop provides null,
+            com.nuvio.tv.ui.screens.settings.LocalSettingsHelp provides null
         ) {
         Box(
             modifier = Modifier
                 .width(width)
                 .heightIn(max = maxDialogHeight)
-                .clip(containerShape)
+                .cinemaPopIn()
+                .then(if (cinema) Modifier else Modifier.clip(containerShape))
                 .then(backgroundModifier)
                 .then(
-                    if (v2 && containerBorderColor == null) {
+                    if (cinema || (v2 && containerBorderColor == null)) {
                         Modifier
                     } else {
                         Modifier.border(
@@ -145,6 +154,64 @@ fun NuvioDialog(
             }
         }
         }
+    }
+}
+
+@Composable
+internal fun NuvioDialogWindow(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable () -> Unit
+) {
+    Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        CinemaMenuScroll(content)
+    }
+}
+
+@Composable
+internal fun menuInk(focused: Boolean): Color =
+    if (!focused) NuvioTheme.colors.TextPrimary
+    else if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) com.nuvio.tv.ui.theme.CinemaTokens.TextOnLight
+    else NuvioTheme.colors.OnSecondary
+
+@Composable
+internal fun menuFill(focused: Boolean, selected: Boolean = false): Color {
+    val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
+    return when {
+        focused -> if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
+        selected -> if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.GlassFillStrong else NuvioTheme.colors.FocusBackground
+        else -> Color.Transparent
+    }
+}
+
+/** The popup window owns its blur. Capture the activity, never the menu's own text. */
+@Composable
+internal fun NuvioDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier,
+    offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset.Zero,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
+    val glass = rememberGlassSnapshot(cinema && expanded)
+    val shape = RoundedCornerShape(if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.PanelRadius else 14.dp)
+    CinemaMenuScroll {
+        androidx.compose.material3.DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismissRequest,
+            offset = offset,
+            modifier = if (cinema) modifier.glassPanel(glass, shape) else modifier,
+            shape = shape,
+            containerColor = if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.GlassPanelFallback
+                else NuvioTheme.colors.BackgroundCard,
+            tonalElevation = 0.dp,
+            shadowElevation = NuvioTheme.spacing.sm,
+            border = if (cinema) null else androidx.compose.foundation.BorderStroke(
+                NuvioTheme.spacing.hairline, NuvioTheme.colors.Border
+            ),
+            content = content
+        )
     }
 }
 

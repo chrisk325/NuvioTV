@@ -3,6 +3,9 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.v2.components.v2Surface
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.components.overVideoPanel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,9 +80,17 @@ internal fun ChaptersSidePanel(
         modifier = modifier
             .fillMaxHeight()
             .width(520.dp)
-            .v2Surface(
-                shape = RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg),
-                original = NuvioTheme.colors.BackgroundElevated
+            .then(
+                if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+                    Modifier
+                        .clip(RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg))
+                        .overVideoPanel(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg))
+                } else {
+                    Modifier.v2Surface(
+                        shape = RoundedCornerShape(topStart = NuvioTheme.spacing.lg, bottomStart = NuvioTheme.spacing.lg),
+                        original = NuvioTheme.colors.BackgroundElevated
+                    )
+                }
             )
     ) {
         Column(modifier = Modifier.padding(NuvioTheme.spacing.xl)) {
@@ -163,7 +174,7 @@ private fun ChapterItem(
                 Box(modifier = Modifier.width(28.dp), contentAlignment = Alignment.Center) {
                     if (isCurrent) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
+                            imageVector = CinemaGlyphs.Play,
                             contentDescription = stringResource(R.string.cd_current),
                             tint = NuvioTheme.colors.Primary,
                             modifier = Modifier.size(20.dp)

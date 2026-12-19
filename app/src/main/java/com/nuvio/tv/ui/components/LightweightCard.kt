@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -59,8 +60,11 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.contentColorFor
 import androidx.tv.material3.surfaceColorAtElevation
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.remember
 
 /**
  * Drop-in replacement for tv-material `Card` as the home rows configure it: one [shape] and
@@ -81,6 +85,7 @@ fun LightweightCard(
     focusedGlow: Glow = Glow.None,
     focusedScale: Float = 1f,
     suppressFocusChrome: State<Boolean>? = null,
+    cinemaLift: Boolean = LocalCinemaStyle.current,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val cardModifier = buildLightweightCardModifier(
@@ -91,7 +96,8 @@ fun LightweightCard(
         focusedBorder = focusedBorder,
         focusedGlow = focusedGlow,
         focusedScale = focusedScale,
-        suppressFocusChrome = suppressFocusChrome
+        suppressFocusChrome = suppressFocusChrome,
+        cinemaLift = cinemaLift
     )
     CompositionLocalProvider(LocalContentColor provides contentColorFor(containerColor)) {
         Column(modifier = cardModifier, content = content)
@@ -109,6 +115,9 @@ fun LightweightBoxCard(
     focusedScale: Float = 1f,
     suppressFocusChrome: State<Boolean>? = null,
     contentModifier: Modifier = Modifier,
+    cinemaLift: Boolean = LocalCinemaStyle.current,
+    cinemaScale: Float = CinemaTokens.FOCUS_SCALE,
+    cinemaCustomShadow: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val cardModifier = buildLightweightCardModifier(
@@ -120,7 +129,10 @@ fun LightweightBoxCard(
         focusedGlow = focusedGlow,
         focusedScale = focusedScale,
         suppressFocusChrome = suppressFocusChrome,
-        contentModifier = contentModifier
+        contentModifier = contentModifier,
+        cinemaLift = cinemaLift,
+        cinemaScale = cinemaScale,
+        cinemaCustomShadow = cinemaCustomShadow
     )
     CompositionLocalProvider(LocalContentColor provides contentColorFor(containerColor)) {
         Box(modifier = cardModifier, content = content)
@@ -137,8 +149,38 @@ private fun buildLightweightCardModifier(
     focusedGlow: Glow,
     focusedScale: Float,
     suppressFocusChrome: State<Boolean>?,
-    contentModifier: Modifier = Modifier
+    contentModifier: Modifier = Modifier,
+    cinemaLift: Boolean = false,
+    cinemaScale: Float = CinemaTokens.FOCUS_SCALE,
+    cinemaCustomShadow: Boolean = false
 ): Modifier {
+    if (cinemaLift) {
+        val cinemaBridge = remember { LightweightCardFocusBridge() }
+        return modifier
+            .then(LightweightCardFocusElement(bridge = cinemaBridge, onClick = onClick))
+            .focusable(interactionSource = null)
+            .then(
+                CinemaCardVisualElement(
+                    bridge = cinemaBridge,
+                    shape = shape,
+                    focusedScale = cinemaScale,
+                    shadow = when {
+                        cinemaCustomShadow -> CinemaShadowKind.NONE
+                        containerColor.alpha == 1f && shape != CircleShape -> {
+                            if (com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(androidx.compose.ui.platform.LocalContext.current))
+                                CinemaShadowKind.FOCUS_ONLY else CinemaShadowKind.CARD
+                        }
+                        else -> CinemaShadowKind.SYSTEM
+                    }
+                )
+            )
+            .background(containerColor, shape)
+            .graphicsLayer {
+                this.shape = shape
+                clip = true
+            }
+            .then(contentModifier)
+    }
     val hasEligibleGlow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
         focusedGlow != Glow.None &&
         focusedGlow.elevation > 0.dp
@@ -200,7 +242,7 @@ private val SELECT_KEY_CODES = intArrayOf(
 // The shape a Border gets when none is passed; it means "use the card's shape".
 private val DefaultBorderShape = Border(Border.None.border).shape
 
-private class OutlineCache {
+internal class OutlineCache {
     private var outline: Outline? = null
     private var shape: Shape? = null
     private var size = Size.Unspecified
@@ -479,6 +521,7 @@ private class LightweightCardChromeNode(
 ) : FocusEventModifierNode,
     KeyInputModifierNode,
     DrawModifierNode,
+    CardFocusVisual,
     Modifier.Node() {
 
     private var focused: Boolean = false
@@ -624,3 +667,119 @@ private class LightweightCardChromeNode(
         }
     }
 }
+
+/** What a card does when its focus or pressed state changes. */
+internal interface CardFocusVisual {
+    fun onFocusChanged(nowFocused: Boolean)
+    fun onPressChanged(nowPressed: Boolean)
+}
+
+internal class LightweightCardFocusBridge {
+    var focused: Boolean = false
+        private set
+    var pressed: Boolean = false
+        private set
+    var visualNode: CardFocusVisual? = null
+
+    fun updateFocused(nowFocused: Boolean) {
+        if (focused == nowFocused) return
+        focused = nowFocused
+        if (!nowFocused && pressed) {
+            pressed = false
+        }
+        visualNode?.onFocusChanged(nowFocused)
+    }
+
+    fun updatePressed(nowPressed: Boolean) {
+        if (pressed == nowPressed) return
+        pressed = nowPressed
+        visualNode?.onPressChanged(nowPressed)
+    }
+
+    fun clearInteractionState() {
+        focused = false
+        pressed = false
+    }
+}
+
+private data class LightweightCardFocusElement(
+    val bridge: LightweightCardFocusBridge,
+    val onClick: () -> Unit
+) : ModifierNodeElement<LightweightCardFocusNode>() {
+    override fun create() = LightweightCardFocusNode(
+        bridge = bridge,
+        onClick = onClick
+    )
+
+    override fun update(node: LightweightCardFocusNode) {
+        node.update(
+            bridge = bridge,
+            onClick = onClick
+        )
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "lightweightCardFocus"
+    }
+}
+
+private class LightweightCardFocusNode(
+    private var bridge: LightweightCardFocusBridge,
+    private var onClick: () -> Unit
+) : FocusEventModifierNode,
+    KeyInputModifierNode,
+    SemanticsModifierNode,
+    Modifier.Node() {
+
+    override val shouldAutoInvalidate: Boolean = false
+    override val shouldMergeDescendantSemantics: Boolean = true
+
+    fun update(
+        bridge: LightweightCardFocusBridge,
+        onClick: () -> Unit
+    ) {
+        if (this.bridge !== bridge) {
+            this.bridge.clearInteractionState()
+            this.bridge = bridge
+        }
+        this.onClick = onClick
+    }
+
+    override fun onDetach() {
+        bridge.clearInteractionState()
+    }
+
+    override fun onReset() {
+        bridge.clearInteractionState()
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        bridge.updateFocused(focusState.isFocused)
+    }
+
+    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        if (native.keyCode !in SELECT_KEY_CODES) return false
+        when (native.action) {
+            AndroidKeyEvent.ACTION_DOWN -> if (native.repeatCount == 0) {
+                bridge.updatePressed(true)
+            }
+            AndroidKeyEvent.ACTION_UP -> {
+                bridge.updatePressed(false)
+                onClick()
+            }
+        }
+        return true
+    }
+
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        onClick {
+            onClick()
+            true
+        }
+        onLongClick { false }
+    }
+}
+

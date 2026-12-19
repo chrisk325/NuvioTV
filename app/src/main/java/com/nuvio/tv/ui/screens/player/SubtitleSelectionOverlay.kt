@@ -2,6 +2,9 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.util.Log
@@ -85,7 +88,7 @@ import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusIndicator
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncedChip
 
-private const val SubtitleOffLanguageKey = "__off__"
+internal const val SubtitleOffLanguageKey = "__off__"
 private const val SubtitleUnknownLanguageKey = "__unknown__"
 private const val SubtitleFocusTag = "SubtitleFocus"
 
@@ -1352,7 +1355,7 @@ private fun SubtitleOptionCard(
             }
             if (item.isSelected) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = CinemaGlyphs.Tick,
                     contentDescription = null,
                     tint = NuvioTheme.colors.OnSecondary
                 )
@@ -1528,7 +1531,7 @@ internal fun StepperRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         StepperButton(
-            icon = Icons.Default.Remove,
+            icon = CinemaGlyphs.Minus,
             contentDescription = stringResource(R.string.cd_decrease),
             onClick = onDecrease,
             onMoveLeft = onMoveLeft,
@@ -1553,7 +1556,7 @@ internal fun StepperRow(
             )
         }
         StepperButton(
-            icon = Icons.Default.Add,
+            icon = CinemaGlyphs.Plus,
             contentDescription = stringResource(R.string.cd_increase),
             onClick = onIncrease,
             focusRequester = incrementFocusRequester,
@@ -1825,7 +1828,7 @@ private fun overlayCardBorder() = CardDefaults.border(
 
 /** Accessible name for a colour swatch: its own RGB value, as that is the only colour
  *  description available on this screen (there are no per-colour name resources). */
-private fun overlaySwatchColorLabel(color: Color): String {
+internal fun overlaySwatchColorLabel(color: Color): String {
     val rgb = color.toArgb() and 0xFFFFFF
     return "#" + rgb.toString(16).padStart(6, '0').uppercase()
 }
@@ -1954,18 +1957,18 @@ private fun preferredVisibleStartIndex(targetIndex: Int): Int {
     return (targetIndex - 1).coerceAtLeast(0)
 }
 
-private data class SubtitleLanguageRailItem(
+internal data class SubtitleLanguageRailItem(
     val key: String,
     val label: String,
     val count: Int
 )
 
-private enum class SubtitleOptionKind {
+internal enum class SubtitleOptionKind {
     INTERNAL,
     ADDON
 }
 
-private data class SubtitleOptionRailItem(
+internal data class SubtitleOptionRailItem(
     val id: String,
     val kind: SubtitleOptionKind,
     val title: String,
@@ -1977,7 +1980,7 @@ private data class SubtitleOptionRailItem(
     val addonSubtitle: Subtitle? = null
 )
 
-private fun buildSubtitleLanguageRailItems(
+internal fun buildSubtitleLanguageRailItems(
     internalTracks: List<TrackInfo>,
     addonSubtitles: List<Subtitle>,
     preferredLanguage: String,
@@ -2056,7 +2059,7 @@ private fun preferredOverlayLanguageOrder(
     ).distinct()
 }
 
-private fun buildSubtitleOptionRailItems(
+internal fun buildSubtitleOptionRailItems(
     selectedLanguageKey: String,
     internalTracks: List<TrackInfo>,
     addonSubtitles: List<Subtitle>,
@@ -2124,7 +2127,7 @@ private fun buildSubtitleOptionRailItems(
     return internalItems + streamProvidedItems + addonFetchedItems
 }
 
-private fun selectedSubtitleLanguageKey(
+internal fun selectedSubtitleLanguageKey(
     internalTracks: List<TrackInfo>,
     selectedInternalIndex: Int,
     selectedAddonSubtitle: Subtitle?
@@ -2142,7 +2145,7 @@ private fun selectedSubtitleLanguageKey(
     return SubtitleOffLanguageKey
 }
 
-private fun selectedSubtitleOptionId(
+internal fun selectedSubtitleOptionId(
     internalTracks: List<TrackInfo>,
     selectedInternalIndex: Int,
     selectedAddonSubtitle: Subtitle?

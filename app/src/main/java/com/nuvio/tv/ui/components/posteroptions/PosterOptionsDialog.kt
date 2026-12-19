@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components.posteroptions
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -67,8 +68,26 @@ fun PosterOptionsDialog(
     onToggleWatched: () -> Unit,
     extraOptions: @Composable () -> Unit = {},
     /** Opens the list picker: the Nuvio library's statuses and any connected tracker's lists. */
-    onManageLists: () -> Unit = {}
+    onManageLists: () -> Unit = {},
+    onPlay: (() -> Unit)? = null
 ) {
+    if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+        com.nuvio.tv.ui.components.CinemaPosterMenu(
+            title = title,
+            onPlay = onPlay,
+            isInLibrary = isInLibrary,
+            isLibraryPending = isLibraryPending,
+            showManageLists = showManageLists,
+            isWatched = isWatched,
+            isWatchedPending = isWatchedPending,
+            onDismiss = onDismiss,
+            onDetails = onDetails,
+            onToggleLibrary = onToggleLibrary,
+            onToggleWatched = onToggleWatched,
+            onManageLists = onManageLists
+        )
+        return
+    }
     val primaryFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -289,8 +308,15 @@ fun PosterOptionsHost(
     val target = state.target
     if (target != null) {
         val isSeries = isSeriesLikeType(target.apiType)
+        val playPoster = com.nuvio.tv.ui.components.LocalPlayPoster.current
         PosterOptionsDialog(
             title = target.name,
+            onPlay = playPoster?.let { play ->
+                {
+                    controller.dismiss()
+                    play(target, state.addonBaseUrl)
+                }
+            },
             isInLibrary = state.isInLibrary,
             isLibraryPending = state.isLibraryPending,
             showManageLists = true,

@@ -1,0 +1,257 @@
+package com.nuvio.tv.ui.components
+
+import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Text
+import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.util.contentTextDirection
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+internal data class CinemaFilterOption(val label: String, val value: String)
+
+@Composable
+internal fun CinemaLibraryTab(
+    title: String,
+    symbol: ImageVector,
+    chosen: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val light by animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "tabFocus")
+    val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
+    val scale = animateFloatAsState(
+        if (pressed) 0.96f else if (focused) 1.06f else 1f,
+        if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease, label = "tabPress"
+    )
+    Row(
+        modifier.graphicsLayer { scaleX = scale.value; scaleY = scaleX }
+            .glass(RoundedCornerShape(50), if (chosen) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill) { light }
+            .onFocusChanged { focused = it.isFocused }
+            .semantics { selected = chosen }
+            .clickable(interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Icon(symbol, null, Modifier.size(16.dp), tint = ink)
+        Text(title, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun CinemaFilterPicker(
+    title: String,
+    symbol: ImageVector,
+    value: String,
+    selectedValue: String?,
+    expanded: Boolean,
+    options: List<CinemaFilterOption>,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelect: (CinemaFilterOption) -> Unit,
+    blockFocus: Boolean,
+    modifier: Modifier
+) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    var focused by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val light by animateFloatAsState(
+        if (focused && !expanded) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "filterFocus"
+    )
+    val scale = animateFloatAsState(
+        if (pressed) 0.96f else if (focused && !expanded) 1.035f else 1f,
+        if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease, label = "filterPress"
+    )
+    val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
+    Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
+        Row(
+            Modifier.fillMaxWidth()
+                .graphicsLayer { scaleX = scale.value; scaleY = scaleX }
+                .glass(RoundedCornerShape(50), CinemaTokens.GlassFill) { light }
+                .onFocusChanged { focused = it.isFocused }
+                .focusProperties { canFocus = !blockFocus }
+                .clickable(interaction, indication = null, enabled = options.isNotEmpty(), role = Role.Button) {
+                    onExpandedChange(true)
+                }
+                .padding(horizontal = 17.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Icon(symbol, null, Modifier.size(20.dp), tint = ink)
+            Column(Modifier.weight(1f)) {
+                Text(title, color = ink.copy(alpha = 0.68f), fontSize = 11.sp, lineHeight = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(value, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                    lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(CinemaGlyphs.ChevronDown, null, Modifier.size(15.dp), tint = ink)
+        }
+        if (expanded && options.isNotEmpty()) {
+            FilterChoices(title, options, selectedValue, bounds, { onExpandedChange(false) }, onSelect)
+        }
+    }
+}
+
+@Composable
+private fun FilterChoices(
+    title: String,
+    options: List<CinemaFilterOption>,
+    selectedValue: String?,
+    anchor: Rect,
+    onDismiss: () -> Unit,
+    onSelect: (CinemaFilterOption) -> Unit
+) {
+    val glass = rememberGlassSnapshot(true)
+    val initial = options.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
+    var pending by remember { mutableStateOf<CinemaFilterOption?>(null) }
+    var closing by remember { mutableStateOf(false) }
+    val dismiss = { if (!closing) closing = true }
+    // Keep the dialog alive through confirmation and collapse, consuming duplicate OK events.
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(closing) {
+        if (!closing) progress.animateTo(1f, CinemaTokens.choiceExpand)
+        else {
+            if (pending != null) delay(150)
+            progress.animateTo(0f, CinemaTokens.menuClose)
+            val choice = pending
+            if (choice == null) onDismiss() else onSelect(choice)
+        }
+    }
+    NuvioDialogWindow(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window?.setWindowAnimations(0)
+        }
+        AmbientDialogEffect(dismiss)
+        val density = LocalDensity.current
+        val start = remember { FocusRequester() }
+        val state = rememberLazyListState(initialFirstVisibleItemIndex = initial)
+        LaunchedEffect(initial) { start.requestFocusAfterFrames() }
+        BoxWithConstraints(
+            Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.36f * progress.value) }
+                .onPreviewKeyEvent { closing }
+        ) {
+            val width = with(density) { anchor.width.toDp() }.coerceIn(160.dp, maxWidth)
+            val cap = minOf(300.dp, maxHeight - 32.dp)
+            val x = anchor.center.x.roundToInt() - constraints.maxWidth / 2
+            val y = anchor.top.roundToInt().coerceIn(0, constraints.maxHeight - with(density) { cap.roundToPx() })
+            LazyColumn(
+                state = state,
+                modifier = Modifier.align(Alignment.TopCenter).absoluteOffset { IntOffset(x, y) }
+                    .width(width).heightIn(max = cap)
+                    .semantics { paneTitle = title }
+                    .graphicsLayer {
+                        val t = progress.value.coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        alpha = (t * 2f).coerceAtMost(1f)
+                        scaleX = 0.96f + 0.04f * t
+                        scaleY = 0.68f + 0.32f * t
+                    }
+                    .glassPanel(glass, RoundedCornerShape(27.dp)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                itemsIndexed(options, key = { index, item -> "$index-${item.value}" }) { index, option ->
+                    FilterChoiceRow(
+                        option, option.value == (pending?.value ?: selectedValue),
+                        { CinemaTokens.choiceCheckAlpha(progress.value) },
+                        if (index == initial) Modifier.focusRequester(start) else Modifier
+                    ) {
+                        if (!closing) {
+                            pending = option
+                            closing = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterChoiceRow(
+    option: CinemaFilterOption,
+    checked: Boolean,
+    checkAlpha: () -> Float,
+    modifier: Modifier,
+    choose: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press = animateFloatAsState(
+        if (pressed) 0.95f else 1f,
+        if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease, label = "choicePress"
+    )
+    val light by animateFloatAsState(
+        if (focused) 1f else 0f, CinemaTokens.menuFocus(focused), label = "choiceFocus"
+    )
+    val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 33.dp)
+            .graphicsLayer {
+                scaleX = press.value * (1f + 4.dp.toPx() / size.width.coerceAtLeast(1f) * light)
+                scaleY = press.value * (1f + 4.dp.toPx() / size.height.coerceAtLeast(1f) * light)
+            }
+            .drawBehind {
+                drawRoundRect(CinemaTokens.GlassFocused, cornerRadius = CornerRadius(size.height / 2f), alpha = light)
+            }
+            .onFocusChanged { focused = it.isFocused }
+            .semantics { selected = checked }
+            .clickable(interaction, indication = null, role = Role.RadioButton, onClick = choose)
+            .padding(end = 12.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(33.dp), contentAlignment = Alignment.Center) {
+            if (checked) Icon(CinemaGlyphs.Tick, null,
+                Modifier.size(15.dp).graphicsLayer { alpha = checkAlpha() }, tint = ink)
+        }
+        Text(option.label, color = ink, fontSize = 14.sp, lineHeight = 18.sp,
+            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+            style = androidx.compose.ui.text.TextStyle(textDirection = option.label.contentTextDirection()),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

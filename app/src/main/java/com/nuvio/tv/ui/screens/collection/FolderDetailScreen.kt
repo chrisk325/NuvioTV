@@ -995,7 +995,7 @@ private fun FollowLayoutContent(
                 )
             }
         }
-        HomeLayout.MODERN -> ModernHomeContent(
+        HomeLayout.MODERN, HomeLayout.CINEMA -> ModernHomeContent(
             uiState = homeState,
             modernPresentation = homeState.modernHomePresentation,
             focusState = focusState,

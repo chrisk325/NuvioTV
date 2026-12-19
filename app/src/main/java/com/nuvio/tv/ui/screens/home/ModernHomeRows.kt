@@ -880,9 +880,16 @@ internal fun ModernRowSection(
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
         // Focus stays on the middle card; the row clamps, so the end cards reach the edges.
-        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, rowStartPadding, isRtl) {
+        val cinemaRows = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
+        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, rowStartPadding, isRtl, cinemaRows) {
             com.nuvio.tv.ui.components.NuvioScrollDefaults.centeredRowSpec(
-                base = defaultBringIntoViewSpec,
+                // Cinema mode glides along a row on its own spring.
+                base = if (cinemaRows) {
+                    object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+                        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+                        override val scrollAnimationSpec = com.nuvio.tv.ui.theme.CinemaTokens.rowScroll
+                    }
+                } else defaultBringIntoViewSpec,
                 edgePaddingPx = with(density) { rowStartPadding.toPx() },
                 isRtl = isRtl
             )

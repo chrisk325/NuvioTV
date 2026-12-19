@@ -6,6 +6,22 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FrameRateModeSelectionTest {
+    @Test fun uiChoosesHighestRateWithoutChangingResolution() {
+        val current = mode(1, 3840, 2160, 60f)
+        val fast = mode(2, 3840, 2160, 120f)
+        val fastest = mode(3, 3840, 2160, 144f)
+        val smaller = mode(4, 1920, 1080, 240f)
+        assertEquals(fastest, FrameRateUtils.fastestUiMode(current, listOf(fastest, smaller, current, fast)))
+        assertEquals(fast, FrameRateUtils.fastestUiMode(current, listOf(smaller, fast)))
+        assertNull(FrameRateUtils.fastestUiMode(fastest, listOf(fastest, fast)))
+    }
+
+    @Test fun uiAvoidsSwitchesOnFixedAndFractionalRateDisplays() {
+        val current = mode(1, 3840, 2160, 60.000004f)
+        val fractional = mode(2, 3840, 2160, 59.94f)
+        assertNull(FrameRateUtils.fastestUiMode(current, listOf(current)))
+        assertNull(FrameRateUtils.fastestUiMode(fractional, listOf(current, fractional)))
+    }
 
     private val film = 24000f / 1001f
     private val ntsc30 = 30000f / 1001f

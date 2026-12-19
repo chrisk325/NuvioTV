@@ -1,5 +1,6 @@
 package com.nuvio.tv.data.remote.supabase
 
+import com.nuvio.tv.ui.components.AvatarPresets
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -89,8 +90,17 @@ class AvatarRepository @Inject constructor(
     private var lastMemberRefreshAtMs = 0L
 
     suspend fun getAvatarCatalog(hasMemberAccess: Boolean = false): List<AvatarCatalogItem> {
+        val presets = AvatarPresets.catalog(context)
         val hadStandardCache = cachedStandardCatalog != null
-        val standardCatalog = getStandardAvatarCatalog()
+        val standardCatalog = try {
+            presets + getStandardAvatarCatalog()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // The built-in pictures work without the server.
+            Log.w(MemberAvatarTag, "Unable to load avatar catalog", error)
+            return presets
+        }
         if (hadStandardCache) refreshStandardCatalogInBackground()
         if (!hasMemberAccess) return standardCatalog
         val hadMemberCache = cachedMemberCatalog != null
@@ -179,7 +189,8 @@ class AvatarRepository @Inject constructor(
     }
 
     fun getAvatarImageUrl(avatarId: String, catalog: List<AvatarCatalogItem>): String? {
-        return catalog.find { it.id == avatarId }?.imageUrl
+        return AvatarPresets.imageUrl(context, avatarId)
+            ?: catalog.find { it.id == avatarId }?.imageUrl
             ?: latestCachedMemberAvatar(avatarId)?.toFileUriString()
             ?: memberMetadata.firstOrNull { it.id == avatarId }?.let { toMemberCatalogFallbackItem(it).imageUrl }
     }

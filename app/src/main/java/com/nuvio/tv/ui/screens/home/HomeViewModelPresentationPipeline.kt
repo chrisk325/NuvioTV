@@ -170,7 +170,8 @@ internal fun HomeViewModel.observeLayoutPreferencesPipeline() {
         layoutPreferenceDataStore.posterCardCornerRadiusDp
     ) { corePrefs, focusedBackdropPrefs, posterCardWidthDp, posterCardHeightDp, posterCardCornerRadiusDp ->
         LayoutUiPrefs(
-            layout = corePrefs.layout,
+            // Cinema shows the Modern home (hero and rows); its own look lives in the rest of the app.
+            layout = corePrefs.layout.let { if (it == HomeLayout.CINEMA) HomeLayout.MODERN else it },
             heroCatalogKeys = corePrefs.heroCatalogKeys,
             heroSectionEnabled = corePrefs.heroSectionEnabled,
             posterLabelsEnabled = corePrefs.posterLabelsEnabled,

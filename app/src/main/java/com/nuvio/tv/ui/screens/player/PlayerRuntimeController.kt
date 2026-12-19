@@ -237,6 +237,8 @@ class PlayerRuntimeController(
     // Closed on exit (stopAndRelease) or when the ViewModel is cleared, whichever comes first.
     private val playerSession = com.nuvio.tv.core.player.PlayerSessionTracker.open()
 
+    /** True while the Cinema player tray is open, so the controls stay up. */
+    internal var browsingPlayerTray = false
     internal var currentVideoHash: String? = navigationArgs.videoHash
     internal var currentVideoSize: Long? = navigationArgs.videoSize
     internal var currentFilename: String? = navigationArgs.filename

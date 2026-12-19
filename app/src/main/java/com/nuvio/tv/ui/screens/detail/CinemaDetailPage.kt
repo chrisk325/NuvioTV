@@ -1,0 +1,821 @@
+package com.nuvio.tv.ui.screens.detail
+
+import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewResponder
+import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.request.transformations
+import coil3.transform.Transformation
+import com.nuvio.tv.R
+import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.ui.components.LightweightBoxCard
+import com.nuvio.tv.ui.screens.home.cinema.CardPicture
+import com.nuvio.tv.ui.screens.home.cinema.CinemaRowGap
+import com.nuvio.tv.ui.screens.home.cinema.CinemaRowHeader
+import com.nuvio.tv.ui.screens.home.cinema.TitleArt
+import com.nuvio.tv.ui.screens.home.cinema.cardArtRequest
+import com.nuvio.tv.ui.screens.home.cinema.cinemaText
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.util.StackBlur
+import com.nuvio.tv.ui.util.localizedGenreLabel
+
+/** The titles either side of the one that was opened, so Left and Right can page between them. */
+@Immutable
+internal data class CinemaNeighbours(val previous: MetaPreview?, val next: MetaPreview?)
+
+/** The row a title was opened from. Held in memory only; a title opened another way has no neighbours. */
+internal object CinemaShelf {
+    private var titles: List<MetaPreview> = emptyList()
+    private var source: String? = null
+
+    /** True from the moment a neighbour slides in until its page has taken over. */
+    var paging = false
+
+    fun set(items: List<MetaPreview>, addonBaseUrl: String?) {
+        titles = items.toList()
+        source = addonBaseUrl
+        paging = false
+    }
+
+    fun backdropOf(id: String?): String? = titles.firstOrNull { it.id == id }?.backdropUrl
+
+    fun sourceOf(item: MetaPreview): String? = item.sourceAddonBaseUrl ?: source
+
+    fun around(id: String?): CinemaNeighbours? {
+        val at = titles.indexOfFirst { it.id == id }
+        if (at < 0 || titles.size < 2) return null
+        val last = titles.lastIndex
+        val previous = if (at > 0) titles[at - 1] else titles[last].takeIf { last > 1 }
+        val next = if (at < last) titles[at + 1] else titles[0].takeIf { last > 1 }
+        return CinemaNeighbours(previous, next)
+    }
+}
+
+/** How far the page is from its resting card: shared by everything on it that moves along. */
+@Stable
+internal class CinemaPageMotion(
+    /** 0 while the page is a card between its neighbours, 1 once it fills the screen. */
+    val wide: State<Float>,
+    /** 0 with the artwork showing, 1 once the rows have come up over it. */
+    val low: State<Float>,
+    /** How far a neighbour has slid in: -1 previous, 1 next. */
+    val paging: State<Float>,
+    /** While the page is a card its buttons do not look focused. */
+    val framed: Boolean
+)
+
+internal val LocalCinemaPage = staticCompositionLocalOf<CinemaPageMotion?> { null }
+
+/** The settle used by the page as it widens and as its neighbours slide. */
+internal val CinemaPageEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+internal const val CINEMA_PAGE_MS = 250
+
+internal val FrameSide = 60.dp
+internal val FrameTop = 20.dp
+internal val FrameRadius = 18.dp
+private val FramePitch = 860.dp
+
+/** The heights the page is laid out on, for a 540 dp tall screen. */
+internal object CinemaDetailSize {
+    /** What the screen shows of the first row while the artwork is up. */
+    val HeroShort = 50.dp
+    val ButtonsBottom = 31.5.dp
+    val SeasonRow = 30.dp
+    val EpisodeWidth = 205.dp
+    val EpisodeHeight = 115.dp
+    val EpisodeTextHeight = 106.dp
+    val TrailerHeight = 139.dp
+    val Person = 130.dp
+    /** Where the middle of a row's pictures rests, from the top of the screen. */
+    const val CENTRE = 0.5f
+    val SeasonsAnchor = 151.dp
+    val EpisodesAnchor = 121.dp
+}
+
+/** A rounded card that opens out to the whole screen. Its lower corners are always off screen. */
+private class FrameShape(private val wide: State<Float>) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        with(density) {
+            val rest = 1f - wide.value
+            val radius = FrameRadius.toPx() * rest
+            Outline.Rounded(
+                RoundRect(
+                    left = FrameSide.toPx() * rest,
+                    top = FrameTop.toPx() * rest,
+                    right = size.width - FrameSide.toPx() * rest,
+                    bottom = size.height + radius,
+                    cornerRadius = CornerRadius(radius)
+                )
+            )
+        }
+}
+
+/** Clips the artwork to the page's card, [step] cards along from the middle. */
+@Composable
+internal fun Modifier.cinemaFrame(motion: CinemaPageMotion, step: Int = 0): Modifier {
+    val shape = remember(motion.wide) { FrameShape(motion.wide) }
+    val neighbourOffset = com.nuvio.tv.ui.navigation.LocalNeighbourOffset.current
+    return graphicsLayer {
+        val wide = motion.wide.value
+        val resting = step * (FramePitch.toPx() + (neighbourOffset?.value ?: 0f).dp.toPx())
+        translationX = resting - motion.paging.value * FramePitch.toPx() + step * 50.dp.toPx() * wide
+        // Reading the value here makes the outline follow it frame by frame.
+        this.shape = shape
+        clip = wide < 1f
+    }
+}
+
+/** Artwork slides inside its card at under half the card's own speed, by where the card sits on screen. */
+internal fun Modifier.cinemaParallax(motion: CinemaPageMotion, step: Int = 0): Modifier = drawWithContent {
+    // The reference moves the picture by the card's offset in screens times half the card's width.
+    val shift = (motion.paging.value - step) * FramePitch.toPx() * (840f / 1920f)
+    translate(left = shift) { this@drawWithContent.drawContent() }
+}
+
+/** The titles either side, showing at the edges of the screen. */
+@Composable
+internal fun CinemaNeighbourCards(
+    neighbours: CinemaNeighbours?,
+    motion: CinemaPageMotion,
+    widthPx: Int,
+    heightPx: Int
+) {
+    if (neighbours == null) return
+    val gone by remember(motion) { androidx.compose.runtime.derivedStateOf { motion.wide.value >= 1f } }
+    if (gone) return
+    val context = LocalContext.current
+    for ((step, title) in listOf(-1 to neighbours.previous, 1 to neighbours.next)) {
+        val picture = title?.backdropUrl ?: continue
+        val request = remember(picture, widthPx, heightPx) {
+            ImageRequest.Builder(context).data(picture).crossfade(false).size(widthPx, heightPx).build()
+        }
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopEnd,
+            modifier = Modifier
+                .fillMaxSize()
+                .cinemaFrame(motion, step)
+                .drawWithContent {
+                    drawContent()
+                    val arrived = (motion.paging.value * step).coerceIn(0f, 1f)
+                    drawRect(CinemaTokens.Page, alpha = 0.6f * (1f - arrived))
+                }
+                .cinemaParallax(motion, step)
+        )
+    }
+}
+
+/**
+ * The shade text sits on: darkest at the lower left. Baked small and stretched, so it is one
+ * blended draw instead of two full-screen gradients.
+ */
+internal fun cinemaScrim(rtl: Boolean): ImageBitmap {
+    val w = 192
+    val h = 108
+    fun ramp(at: Float, vararg stops: Pair<Float, Float>): Float {
+        if (at <= stops.first().first) return stops.first().second
+        for (i in 1 until stops.size) {
+            val (x1, y1) = stops[i]
+            if (at <= x1) {
+                val (x0, y0) = stops[i - 1]
+                return y0 + (y1 - y0) * (at - x0) / (x1 - x0)
+            }
+        }
+        return stops.last().second
+    }
+    val pixels = IntArray(w * h)
+    for (y in 0 until h) {
+        val v = (y + 0.5f) / h
+        val below = ramp(
+            v, 0.64f to 0f, 0.71f to 0.03f, 0.78f to 0.14f, 0.84f to 0.27f,
+            0.91f to 0.41f, 0.95f to 0.54f, 1f to 0.68f
+        )
+        for (x in 0 until w) {
+            val u = ((if (rtl) w - 1 - x else x) + 0.5f) / w
+            val side = ramp((u * 0.41f - (v - 0.6f) * 0.1f) / 0.1781f, 0f to 0.14f, 1f to 0f)
+            val away = (0.667f - u) / 0.5625f
+            val corner = ramp(
+                kotlin.math.sqrt(v * v + away * away) / 1.88f,
+                0f to 0f, 0.19f to 0.04f, 0.36f to 0.15f, 0.51f to 0.3f, 0.53f to 0.33f,
+                0.65f to 0.49f, 0.77f to 0.67f, 0.89f to 0.85f, 1f to 1f
+            )
+            val alpha = 1f - (1f - below) * (1f - side) * (1f - corner)
+            pixels[y * w + x] = (alpha * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24
+        }
+    }
+    return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** The page's own colour everywhere but the card, so a trailer underneath shows only inside it. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAroundCinemaCard(wide: Float) {
+    val rest = (1f - wide).coerceIn(0f, 1f)
+    val side = FrameSide.toPx() * rest
+    val radius = CornerRadius(FrameRadius.toPx() * rest)
+    val card = androidx.compose.ui.graphics.Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                side, FrameTop.toPx() * rest, size.width - side, size.height + radius.y, radius
+            )
+        )
+    }
+    clipPath(card, androidx.compose.ui.graphics.ClipOp.Difference) { drawRect(CinemaTokens.Page) }
+}
+
+/** The hairline round the top and sides of the page while it is a card; [wide] is 1 when it is not. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinemaCardEdge(wide: Float) {
+    val rest = 1f - wide
+    if (rest <= 0f) return
+    val line = 0.5.dp.toPx()
+    val side = FrameSide.toPx() * rest + line / 2f
+    val top = FrameTop.toPx() * rest + line / 2f
+    val radius = FrameRadius.toPx() * rest
+    drawRoundRect(
+        color = Color.White,
+        topLeft = androidx.compose.ui.geometry.Offset(side, top),
+        size = androidx.compose.ui.geometry.Size(size.width - 2f * side, size.height + radius),
+        cornerRadius = CornerRadius(radius),
+        alpha = 0.08f,
+        style = androidx.compose.ui.graphics.drawscope.Stroke(line)
+    )
+}
+
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStretched(image: ImageBitmap, alpha: Float) {
+    if (alpha <= 0f) return
+    drawImage(
+        image,
+        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+        alpha = alpha,
+        filterQuality = FilterQuality.Low
+    )
+}
+
+/** The artwork as a soft, dark wash behind the rows; made once, at a size that costs nothing to draw. */
+private object SoftBackdrop : Transformation() {
+    override val cacheKey = "cinemaSoftBackdrop1"
+
+    override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
+        val w = 96
+        val h = 54
+        val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val scale = maxOf(w / input.width.toFloat(), h / input.height.toFloat()) * 1.25f
+        val dw = input.width * scale
+        val dh = input.height * scale
+        val left = (w - dw) / 2f
+        val top = (h - dh) / 2f
+        android.graphics.Canvas(small).drawBitmap(
+            input, null, RectF(left, top, left + dw, top + dh), Paint(Paint.FILTER_BITMAP_FLAG)
+        )
+        val pixels = IntArray(w * h)
+        small.getPixels(pixels, 0, w, 0, 0, w, h)
+        small.recycle()
+        StackBlur.blur(pixels, w, h, 9)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = (p shr 16 and 255).toFloat()
+            val g = (p shr 8 and 255).toFloat()
+            val b = (p and 255).toFloat()
+            val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+            fun tone(c: Float) = ((luma + (c - luma) * 1.3f) * 0.62f).toInt().coerceIn(0, 255)
+            pixels[i] = (255 shl 24) or (tone(r) shl 16) or (tone(g) shl 8) or tone(b)
+        }
+        val washed = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        val output = Bitmap.createBitmap(w * 2, h * 2, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(output)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        canvas.drawBitmap(washed, null, RectF(0f, 0f, w * 2f, h * 2f), paint)
+        washed.recycle()
+        // Light falls from the top middle.
+        paint.shader = RadialGradient(
+            0f, 0f, w * 2f,
+            intArrayOf((0.12f * 255).toInt() shl 24, (0.72f * 255).toInt() shl 24),
+            floatArrayOf(0f, 0.55f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.translate(w.toFloat(), 0f)
+        canvas.drawRect(-w.toFloat(), 0f, w.toFloat(), h * 2f, paint)
+        return output
+    }
+}
+
+internal fun softBackdropRequest(context: Context, url: String?): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(url)
+        .crossfade(false)
+        .size(320, 180)
+        .allowHardware(false)
+        .transformations(SoftBackdrop)
+        .build()
+
+/** Centres the pictures of the focused row; the hero and anything asking for nothing stay put. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun rememberCinemaDetailSpec(still: State<Boolean>, canScrollBackward: () -> Boolean): BringIntoViewSpec =
+    remember(still) {
+        object : BringIntoViewSpec {
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override val scrollAnimationSpec = CinemaTokens.productScroll
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                if (still.value || size <= 0.5f) return 0f
+                val distance = offset + size / 2f - containerSize * CinemaDetailSize.CENTRE
+                return when {
+                    kotlin.math.abs(distance) < 1f -> 0f
+                    distance < 0f && !canScrollBackward() -> 0f
+                    else -> distance
+                }
+            }
+        }
+    }
+
+/** Whatever is focused inside, the row rests with the point [anchor] below its top in mid-screen. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.cinemaRowAnchor(anchor: Dp, held: Boolean = false): Modifier {
+    val px = with(LocalDensity.current) { anchor.toPx() }
+    val responder = remember(px, held) {
+        object : BringIntoViewResponder {
+            override fun calculateRectForParent(localRect: Rect): Rect =
+                if (held) Rect.Zero else Rect(localRect.left, px - 10f, localRect.right, px + 10f)
+
+            override suspend fun bringChildIntoView(localRect: () -> Rect?) = Unit
+        }
+    }
+    return bringIntoViewResponder(responder)
+}
+
+/** Fades in as the rows come up over the artwork; used by the first row's title and the season list. */
+internal fun Modifier.showWhenLow(motion: CinemaPageMotion?): Modifier =
+    if (motion == null) this else graphicsLayer { alpha = motion.low.value }
+
+/** A row of the page: its title, then the cards. */
+@Composable
+internal fun CinemaDetailRow(
+    title: String,
+    first: Boolean,
+    modifier: Modifier = Modifier,
+    gap: Dp = CinemaRowGap,
+    content: @Composable () -> Unit
+) {
+    val focused = remember { mutableStateOf(false) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused.value = it.hasFocus }
+            .padding(bottom = gap)
+    ) {
+        Box(Modifier.showWhenLow(LocalCinemaPage.current.takeIf { first }).padding(bottom = 5.dp)) {
+            CinemaRowHeader(title, focused)
+        }
+        content()
+    }
+}
+
+/** The page while its title is fetched: the same card, with nothing on it yet. */
+@Composable
+internal fun CinemaLoadingPage(
+    artworkUrl: String?,
+    neighbours: CinemaNeighbours?,
+    motion: CinemaPageMotion,
+    alpha: () -> Float
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val widthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
+    val heightPx = with(density) { configuration.screenHeightDp.dp.roundToPx() }
+    val scrim = remember { cinemaScrim(false) }
+    val request = remember(artworkUrl, widthPx, heightPx) {
+        ImageRequest.Builder(context).data(artworkUrl).crossfade(false).size(widthPx, heightPx).build()
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }.background(CinemaTokens.Page)
+    ) {
+        CinemaNeighbourCards(neighbours, motion, widthPx, heightPx)
+        Box(Modifier.fillMaxSize().cinemaFrame(motion).background(CinemaTokens.Background)) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopEnd,
+                modifier = Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    drawStretched(scrim, 1f)
+                }
+            )
+        }
+    }
+}
+
+/* ---- Over the artwork ---- */
+
+private val MetaStyle = cinemaText(12f, 14f, FontWeight.SemiBold)
+private val DetailStyle = cinemaText(12f, 14f, FontWeight.Medium)
+private val BadgeStyle = cinemaText(7.5f, 10f, FontWeight.Bold)
+private val Faint = Color.White.copy(alpha = 0.45f)
+
+@Composable
+internal fun CinemaFactBadge(text: String, filled: Boolean = false) {
+    val shape = RoundedCornerShape(2.5.dp)
+    Text(
+        text = text,
+        style = BadgeStyle,
+        maxLines = 1,
+        color = if (filled) CinemaTokens.TextOnLight else Color.White.copy(alpha = 0.7f),
+        modifier = Modifier
+            .then(
+                if (filled) Modifier.background(Color.White.copy(alpha = 0.6f), shape)
+                else Modifier.border(0.75.dp, Faint, shape)
+            )
+            .padding(horizontal = 3.5.dp, vertical = 1.dp)
+    )
+}
+
+/** "TV Show · Drama · Thriller" and the ratings. */
+@Composable
+internal fun CinemaKindLine(meta: Meta, imdb: Float?, tmdb: Float?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val kind = when {
+        meta.type == ContentType.MOVIE -> stringResource(R.string.cinema_kind_movie)
+        meta.type == ContentType.SERIES || meta.type == ContentType.TV -> stringResource(R.string.cinema_kind_show)
+        else -> null
+    }
+    val text = remember(meta.genres, kind) {
+        (listOfNotNull(kind) + meta.genres.take(2).map { localizedGenreLabel(context, it) }).joinToString(" · ")
+    }
+    Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Text(text, style = MetaStyle, color = Color.White, maxLines = 1)
+        imdb?.let { CinemaFactBadge("IMDb " + String.format(java.util.Locale.getDefault(), "%.1f", it)) }
+        tmdb?.let { CinemaFactBadge("TMDB " + (it * 10).toInt()) }
+    }
+}
+
+/** "2022 · 46m · Returning" and the age rating. */
+@Composable
+internal fun CinemaDateLine(parts: List<String>, badges: List<String>, modifier: Modifier = Modifier) {
+    if (parts.isEmpty() && badges.isEmpty()) return
+    Row(modifier, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+        if (parts.isNotEmpty()) {
+            Text(
+                parts.joinToString(" · "), style = DetailStyle, color = Color.White.copy(alpha = 0.62f), maxLines = 1
+            )
+        }
+        badges.forEach { CinemaFactBadge(it) }
+    }
+}
+
+@Composable
+internal fun CinemaStarring(meta: Meta, modifier: Modifier = Modifier) {
+    val names = remember(meta.castMembers, meta.cast) {
+        val people = meta.castMembers
+            .filterNot { it.character in setOf("Creator", "Director", "Writer") }
+            .map { it.name }
+        people.ifEmpty { meta.cast }.take(3).joinToString(", ")
+    }
+    val directors = remember(meta.director) { meta.director.take(2).joinToString(", ") }
+    if (names.isBlank() && directors.isBlank()) return
+    val label = stringResource(R.string.cinema_detail_starring)
+    val directorLabel = stringResource(R.string.cast_role_director)
+    val text: AnnotatedString = remember(names, directors, label, directorLabel) {
+        buildAnnotatedString {
+            fun line(heading: String, people: String) {
+                if (people.isBlank()) return
+                if (length > 0) append("\n")
+                withStyle(SpanStyle(color = Faint)) { append("$heading ") }
+                append(people)
+            }
+            line(label, names)
+            line(directorLabel, directors)
+        }
+    }
+    Text(
+        text = text,
+        style = cinemaText(11.5f, 16f, FontWeight.Medium),
+        color = Color.White,
+        maxLines = 4,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.width(205.dp)
+    )
+}
+
+/** The title's lettering in the middle of the page top while the rows are up. */
+@Composable
+internal fun CinemaPageTitle(meta: Meta, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(50.dp).showWhenLow(LocalCinemaPage.current), Alignment.Center) {
+        TitleArt(
+            name = meta.name, logo = meta.logo, maxWidth = 320.dp, maxHeight = 50.dp, fontSize = 31f,
+            alignment = Alignment.Center
+        )
+    }
+}
+
+/* ---- The last rows ---- */
+
+// Keep the tint inside the clipped content. A platform elevation shadow on
+// transparent text would leave a second rectangle behind the highlight.
+@Composable
+internal fun CinemaTextPanel(
+    modifier: Modifier,
+    onClick: () -> Unit,
+    scale: Float = 1.09f,
+    episode: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val focused = remember { mutableStateOf(false) }
+    val selected = focused.value
+    val lift = animateFloatAsState(
+        if (selected) 1f else 0f,
+        CinemaTokens.cardFocus(selected), label = "textPanel"
+    )
+    LightweightBoxCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(if (episode) 10.dp else 15.dp),
+        containerColor = Color.Transparent,
+        cinemaScale = scale,
+        cinemaCustomShadow = true,
+        modifier = modifier.onFocusChanged { focused.value = it.isFocused },
+        contentModifier = Modifier.drawBehind {
+            drawRect(Color.White, alpha = (if (episode) 0f else 0.2f) + 0.2f * lift.value)
+        }
+    ) { content() }
+}
+
+@Composable
+private fun CinemaPanel(
+    width: Dp,
+    height: Dp,
+    scale: Float,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(Modifier.padding(start = CinemaTokens.SideMargin)) {
+        CinemaTextPanel(Modifier.size(width, height), onClick, scale, content = content)
+    }
+}
+
+/** Where the picture comes from: opens the list of sources. */
+@Composable
+internal fun CinemaHowToWatch(meta: Meta, season: Int?, first: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val request = remember(meta.backdropUrl, density) {
+        with(density) { cardArtRequest(context, meta.backdropUrl, 107.dp.roundToPx(), 59.dp.roundToPx()) }
+    }
+    CinemaDetailRow(stringResource(R.string.cinema_detail_how_to_watch), first) {
+        CinemaPanel(280.dp, 79.dp, 1.07f, onClick) {
+            Row(Modifier.fillMaxSize().padding(10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(107.dp, 59.dp)) {
+                    CardPicture(
+                        request.takeUnless { meta.backdropUrl.isNullOrBlank() }, null,
+                        Modifier.graphicsLayer { shape = RoundedCornerShape(7.dp); clip = true }
+                    )
+                }
+                Column {
+                    Text(
+                        stringResource(R.string.cinema_detail_your_addons),
+                        style = cinemaText(13.5f, 17f, FontWeight.SemiBold), color = Color.White, maxLines = 1
+                    )
+                    Text(
+                        stringResource(R.string.cinema_detail_pick_source),
+                        style = cinemaText(11f, 15f), color = Color.White.copy(alpha = 0.6f), maxLines = 1
+                    )
+                    Text(
+                        if (season != null && season > 0) stringResource(R.string.episodes_season, season)
+                        else stringResource(R.string.cinema_kind_movie),
+                        style = cinemaText(11f, 15f), color = Color.White.copy(alpha = 0.6f), maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The whole synopsis, then the facts. Ends the page. */
+@Composable
+internal fun CinemaAbout(
+    meta: Meta,
+    runtime: String?,
+    first: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    Column(modifier.fillMaxWidth()) {
+        // The card rests near the top so the facts below it are on screen too.
+        Box(Modifier.cinemaRowAnchor(235.dp)) {
+            CinemaDetailRow(stringResource(R.string.cinema_detail_about), first, gap = 24.dp) {
+                CinemaPanel(280.dp, 146.dp, 1.09f, onClick) {
+                    Column(Modifier.fillMaxSize().padding(start = 11.dp, end = 11.dp, top = 9.dp, bottom = 10.dp)) {
+                        Text(
+                            meta.name, style = cinemaText(15.5f, 19f, FontWeight.SemiBold), color = Color.White,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            remember(meta.genres) {
+                                meta.genres.take(3).joinToString(", ") { localizedGenreLabel(context, it) }
+                            },
+                            style = cinemaText(11.5f, 15f), color = Color.White.copy(alpha = 0.55f), maxLines = 1
+                        )
+                        Text(
+                            meta.description.orEmpty(),
+                            style = cinemaText(11.75f, 15f), color = Color.White,
+                            maxLines = 5, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 14.dp)
+                        )
+                    }
+                }
+            }
+        }
+        val facts = buildList {
+            add(stringResource(R.string.cinema_detail_information) to listOf(
+                stringResource(R.string.cinema_detail_released) to
+                    (meta.released?.let(::cinemaDate) ?: meta.releaseInfo),
+                stringResource(R.string.cinema_detail_run_time) to runtime,
+                stringResource(R.string.cinema_detail_rated) to meta.ageRating,
+                stringResource(R.string.cinema_detail_region) to meta.country?.let(::normalizeCountryLabel)
+            ))
+            add(stringResource(R.string.cinema_detail_languages) to listOf(
+                stringResource(R.string.cinema_detail_original_audio) to meta.language?.let(::languageName),
+                stringResource(R.string.cinema_detail_audio) to stringResource(R.string.cinema_detail_audio_value),
+                stringResource(R.string.cinema_detail_subtitles) to stringResource(R.string.cinema_detail_subtitles_value)
+            ))
+            add(stringResource(R.string.cinema_detail_credits) to listOf(
+                stringResource(R.string.cast_role_director) to meta.director.take(3).joinToString(", "),
+                stringResource(R.string.cast_role_writer) to meta.writer.take(3).joinToString(", "),
+                stringResource(R.string.cinema_detail_studio) to
+                    (meta.networks + meta.productionCompanies).take(3).joinToString(", ") { it.name }
+            ))
+        }
+        Row(
+            Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.22f))
+                .padding(start = 40.dp, end = 40.dp, top = 19.dp, bottom = 40.dp),
+            Arrangement.spacedBy(20.dp)
+        ) {
+            facts.forEach { (heading, lines) ->
+                val shown = lines.filter { !it.second.isNullOrBlank() }
+                Column(Modifier.weight(1f)) {
+                    if (shown.isEmpty()) return@Column
+                    Text(
+                        heading, style = cinemaText(18f, 22f, FontWeight.Bold),
+                        color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 17.dp)
+                    )
+                    shown.forEach { (name, value) ->
+                        Text(name, style = cinemaText(11.5f, 15f), color = Color.White.copy(alpha = 0.4f))
+                        Text(
+                            value.orEmpty(), style = cinemaText(11.5f, 15f), color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 14.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun languageName(code: String): String =
+    if (code.length in 2..3) {
+        java.util.Locale(code).getDisplayLanguage(java.util.Locale.getDefault()).ifBlank { code }
+    } else {
+        code
+    }
+
+internal fun cinemaDate(iso: String): String? = runCatching {
+    val day = java.time.LocalDate.parse(iso.take(10))
+    day.format(
+        java.time.format.DateTimeFormatter
+            .ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+            .withLocale(java.util.Locale.getDefault())
+    )
+}.getOrNull()
+
+/** The states behind [CinemaPageMotion], kept by the screen so loading and the page share them. */
+@Composable
+internal fun rememberCinemaPageMotion(framed: Boolean, low: Boolean, paging: Animatable<Float, *>): CinemaPageMotion {
+    val wide = animateFloatAsState(
+        if (framed) 0f else 1f, tween(CINEMA_PAGE_MS, easing = androidx.compose.animation.core.LinearEasing), label = "pageWide"
+    )
+    val frame = com.nuvio.tv.ui.navigation.LocalCardFrame.current
+    androidx.compose.runtime.DisposableEffect(frame, wide) {
+        frame?.value = wide
+        onDispose { frame?.value = null }
+    }
+    val lowState = animateFloatAsState(if (low) 1f else 0f, tween(400), label = "pageLow")
+    return remember(framed, wide, lowState, paging) {
+        CinemaPageMotion(wide, lowState, paging.asState(), framed)
+    }
+}
+
+/** The arrow and words at the top of the card while its trailer plays: Up opens it with controls. */
+@androidx.compose.runtime.Composable
+internal fun CinemaPressUpHint() {
+    val arrow = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    val words = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        arrow.animateTo(1f, androidx.compose.animation.core.tween(500))
+        words.animateTo(1f, androidx.compose.animation.core.tween(300))
+    }
+    val grey = androidx.compose.ui.graphics.Color(0xFFD9D9D9)
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxWidth().padding(top = 32.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+    ) {
+        androidx.compose.foundation.Canvas(
+            Modifier.size(26.dp, 12.dp).graphicsLayer { alpha = arrow.value }
+        ) {
+            val edge = 2.5.dp.toPx()
+            val peak = androidx.compose.ui.geometry.Offset(size.width / 2, edge)
+            for (x in floatArrayOf(edge, size.width - edge)) drawLine(
+                grey, androidx.compose.ui.geometry.Offset(x, size.height - edge), peak, edge,
+                androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        }
+        androidx.tv.material3.Text(
+            androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.cinema_press_up_hint),
+            color = grey,
+            style = androidx.compose.ui.text.TextStyle(
+                fontSize = 12.sp,
+                shadow = androidx.compose.ui.graphics.Shadow(
+                    androidx.compose.ui.graphics.Color(0x80000000), androidx.compose.ui.geometry.Offset(0f, 2f), 5f
+                )
+            ),
+            modifier = Modifier.padding(top = 4.dp).graphicsLayer {
+                alpha = words.value
+                translationY = 10.dp.toPx() * (1f - words.value)
+            }
+        )
+    }
+}

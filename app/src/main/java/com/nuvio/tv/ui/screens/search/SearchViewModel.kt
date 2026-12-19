@@ -1078,6 +1078,7 @@ class SearchViewModel @Inject constructor(
                 discoverSelectionDataStore.setSelectedCatalogKey(catalog.key)
             }
         }
+        if (applyDiscoverRequest()) return
         fetchDiscoverContent(reset = true)
     }
 
@@ -1125,6 +1126,27 @@ class SearchViewModel @Inject constructor(
             discoverSelectionDataStore.setSelectedCatalogKey(catalog.key)
         }
         fetchDiscoverContent(reset = true)
+    }
+
+    /** Opens Discover on a genre picked elsewhere, on the first catalogue that can filter by it. */
+    private fun applyDiscoverRequest(): Boolean {
+        val (genre, type) = DiscoverRequest.take() ?: return false
+        fun DiscoverCatalog.match() = genres.firstOrNull { it.equals(genre, ignoreCase = true) }
+        val catalogs = _uiState.value.discoverCatalogs.filter { it.match() != null }
+        val catalog = catalogs.firstOrNull { it.type.equals(type, ignoreCase = true) } ?: catalogs.firstOrNull() ?: return false
+        _uiState.update {
+            it.copy(
+                selectedDiscoverCatalogKey = catalog.key,
+                selectedDiscoverType = catalog.type,
+                selectedDiscoverGenre = catalog.match(),
+                discoverResults = emptyList(),
+                pendingDiscoverResults = emptyList(),
+                discoverPage = 1,
+                discoverHasMore = true
+            )
+        }
+        fetchDiscoverContent(reset = true)
+        return true
     }
 
     private fun selectDiscoverGenre(genre: String?) {
@@ -1347,3 +1369,14 @@ internal fun resolveDiscoverCatalog(
     catalogs.firstOrNull { it.key == preferredKey }
         ?: catalogs.firstOrNull { it.key == currentKey }
         ?: catalogs.firstOrNull()
+
+/** The genre a tile on Home asked Discover to open on. Taken once. */
+internal object DiscoverRequest {
+    private var next: Pair<String, String>? = null
+
+    fun put(genre: String, type: String) {
+        next = genre to type
+    }
+
+    fun take(): Pair<String, String>? = next.also { next = null }
+}

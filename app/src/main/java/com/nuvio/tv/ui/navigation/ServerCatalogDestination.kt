@@ -20,6 +20,7 @@ internal fun ServerCatalogDestination(
     val homeViewModel: HomeViewModel = hiltViewModel(homeBackStackEntry ?: backStackEntry)
     val serverCatalog: ServerCatalogViewModel = hiltViewModel(backStackEntry)
     CatalogSeeAllScreen(
+        collectionColour = backStackEntry.arguments?.getInt("collectionColour", -1) ?: -1,
         catalogId = "",
         addonId = "",
         type = "",

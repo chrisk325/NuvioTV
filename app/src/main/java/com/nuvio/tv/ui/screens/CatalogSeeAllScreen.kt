@@ -77,6 +77,7 @@ fun CatalogSeeAllScreen(
     catalogId: String,
     addonId: String,
     type: String,
+    collectionColour: Int = -1,
     searchViewModel: SearchViewModel? = null,
     serverCatalog: ServerCatalogViewModel? = null,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -134,6 +135,48 @@ fun CatalogSeeAllScreen(
             isSearchMode -> searchViewModel.requestAioArtwork(row.items)
             else -> viewModel.requestAioArtworkForWholeRow(row)
         }
+    }
+
+    // The Cinema look shows a catalog as its own page of shelves.
+    if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+        val shelves = remember(catalogRow) {
+            catalogRow?.let(com.nuvio.tv.ui.screens.home.cinema::collectionShelves).orEmpty()
+        }
+        val state = com.nuvio.tv.ui.screens.home.cinema.CinemaShelvesState(
+            title = catalogRow?.catalogName ?: stringResource(R.string.catalog_see_all_title_fallback),
+            colour = collectionColour.takeIf { it >= 0 } ?: (catalogRow?.legacyKey() ?: catalogKey).hashCode(),
+            rows = shelves,
+            loading = catalogRow?.isLoading ?: (serverFailed?.value != true)
+        )
+        com.nuvio.tv.ui.screens.home.cinema.CinemaShelvesContent(
+            state = state,
+            posterCardStyle = com.nuvio.tv.ui.screens.home.cinema.CinemaShelfPosters,
+            onNavigateToDetail = onNavigateToDetail,
+            onBackPress = onBackPress,
+            posterOptions = posterOptionsController,
+            isItemWatched = { item ->
+                when {
+                    searchViewModel == null ->
+                        uiState.movieWatchedStatus[com.nuvio.tv.ui.screens.home.homeItemStatusKey(item.id, item.apiType)] == true
+                    item.apiType.equals("series", true) || item.apiType.equals("tv", true) ->
+                        searchWatchedSeriesIds?.value?.contains(item.id) == true
+                    else -> searchWatchedMovieIds?.value?.contains(item.id) == true
+                }
+            },
+            onNearEnd = {
+                val row = catalogRow
+                if (row != null && row.hasMore && !row.isLoading) {
+                    when {
+                        serverCatalog != null -> serverCatalog.loadMore()
+                        searchViewModel != null -> searchViewModel.onEvent(
+                            SearchEvent.LoadMoreCatalog(row.catalogId, row.addonId, row.apiType)
+                        )
+                        else -> viewModel.onEvent(HomeEvent.OnLoadMoreCatalog(row.catalogId, row.addonId, row.apiType))
+                    }
+                }
+            }
+        )
+        return
     }
 
     val gridState = com.nuvio.tv.ui.components.rememberPosterGridState()

@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -599,5 +600,67 @@ private fun LayoutPreviewFrame(
             .background(background)
     ) {
         Canvas(modifier = Modifier.fillMaxSize(), onDraw = onDraw)
+    }
+}
+
+/** Preview of the Cinema layout: a full-bleed hero with its buttons, and one row rising from below. */
+@Composable
+fun CinemaLayoutPreview(
+    modifier: Modifier = Modifier,
+    accentColor: Color = NuvioTheme.colors.Primary,
+    animated: Boolean = true
+) {
+    val progress = if (animated) {
+        rememberInfiniteTransition(label = "cinemaPreview").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(6000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "cinemaScroll"
+        ).value
+    } else {
+        0f
+    }
+    val background = NuvioTheme.colors.Background
+    LayoutPreviewFrame(modifier = modifier, background = background) {
+        val w = size.width
+        val h = size.height
+        val margin = w * 0.06f
+        drawRect(
+            Brush.linearGradient(
+                listOf(accentColor.copy(alpha = 0.10f), accentColor.copy(alpha = 0.55f)),
+                start = Offset(0f, h),
+                end = Offset(w, 0f)
+            )
+        )
+        drawRect(
+            Brush.verticalGradient(
+                0.35f to Color.Transparent,
+                0.85f to background
+            )
+        )
+        val round = CornerRadius(h * 0.04f)
+        drawRoundRect(Color.White.copy(alpha = 0.9f), Offset(margin, h * 0.24f), Size(w * 0.30f, h * 0.09f), round)
+        drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(margin, h * 0.38f), Size(w * 0.38f, h * 0.035f), round)
+        drawRoundRect(Color.White, Offset(margin, h * 0.47f), Size(w * 0.14f, h * 0.10f), CornerRadius(h * 0.05f))
+        drawCircle(Color.White.copy(alpha = 0.3f), h * 0.05f, Offset(margin + w * 0.185f, h * 0.52f))
+
+        val cardWidth = w / 8.5f
+        val step = cardWidth + w * 0.02f
+        // Two whole card steps per cycle, so the restart lands on an identical frame.
+        val shift = progress * step * 2f
+        for (index in 0..10) {
+            val x = margin + index * step - shift
+            if (x + cardWidth > 0f && x < w) {
+                drawRoundRect(
+                    accentColor.copy(alpha = 0.6f),
+                    Offset(x, h * 0.68f),
+                    Size(cardWidth, cardWidth * 1.5f),
+                    CornerRadius(h * 0.025f)
+                )
+            }
+        }
     }
 }

@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
@@ -110,7 +112,7 @@ fun ExperienceModeSelectionScreen(
                 ExperienceModeCard(
                     title = stringResource(R.string.experience_mode_essential),
                     subtitle = stringResource(R.string.experience_mode_essential_card_subtitle),
-                    icon = Icons.Default.VideoSettings,
+                    icon = CinemaGlyphs.Tv,
                     onClick = { choose(ExperienceMode.ESSENTIAL) },
                     modifier = Modifier
                         .weight(1f)
@@ -119,7 +121,7 @@ fun ExperienceModeSelectionScreen(
                 ExperienceModeCard(
                     title = stringResource(R.string.experience_mode_advanced),
                     subtitle = stringResource(R.string.experience_mode_advanced_card_subtitle),
-                    icon = Icons.Default.Tune,
+                    icon = CinemaGlyphs.Sliders,
                     onClick = { choose(ExperienceMode.ADVANCED) },
                     modifier = Modifier.weight(1f)
                 )

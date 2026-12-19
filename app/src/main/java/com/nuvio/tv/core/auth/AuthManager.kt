@@ -24,6 +24,7 @@ import io.ktor.client.plugins.ServerResponseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -117,7 +118,11 @@ class AuthManager @Inject constructor(
                             if (user.email.isNullOrBlank()) {
                                 clearInvalidRemoteSession()
                             } else if (validateAuthenticatedSession(force = false)) {
-                                _authState.value = AuthState.FullAccount(userId = user.id, email = user.email!!)
+                                val photo = listOf("avatar_url", "picture").firstNotNullOfOrNull { key ->
+                                    (user.userMetadata?.get(key) as? JsonPrimitive)?.content
+                                        ?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                                }
+                                _authState.value = AuthState.FullAccount(user.id, user.email!!, photo)
                                 authSessionNoticeDataStore.markNuvioAuthenticated()
                             }
                         } else {
