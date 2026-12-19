@@ -1516,20 +1516,22 @@ private fun PlaybackNavHost(
         }
 
         rootComposable(Screen.Settings.route) {
-            SettingsScreen(
-                showBuiltInHeader = !hideBuiltInHeaders,
-                onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
-                onNavigateToPlugins = { navController.navigate(Screen.Plugins.route) },
-                onNavigateToAuthQrSignIn = { navController.navigate(Screen.AuthQrSignIn.route) },
-                onNavigateToManageProfiles = { navController.navigate(Screen.ManageProfiles.route) },
-                onNavigateToSupportersContributors = {
-                    navController.navigate(Screen.SupportersContributors.route)
-                },
-                onNavigateToLicensesAttributions = {
-                    navController.navigate(Screen.LicensesAttributions.route)
-                },
-                onNavigateToWatchParty = { navController.navigate(Screen.WatchParty.createRoute()) }
-            )
+            SettingsLook {
+                SettingsScreen(
+                    showBuiltInHeader = !hideBuiltInHeaders,
+                    onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
+                    onNavigateToPlugins = { navController.navigate(Screen.Plugins.route) },
+                    onNavigateToAuthQrSignIn = { navController.navigate(Screen.AuthQrSignIn.route) },
+                    onNavigateToManageProfiles = { navController.navigate(Screen.ManageProfiles.route) },
+                    onNavigateToSupportersContributors = {
+                        navController.navigate(Screen.SupportersContributors.route)
+                    },
+                    onNavigateToLicensesAttributions = {
+                        navController.navigate(Screen.LicensesAttributions.route)
+                    },
+                    onNavigateToWatchParty = { navController.navigate(Screen.WatchParty.createRoute()) }
+                )
+            }
         }
 
         composable(
@@ -1557,27 +1559,35 @@ private fun PlaybackNavHost(
         }
 
         composable(Screen.Tracking.route) {
-            TrackingSettingsScreen(
-                onBackPress = { navController.popBackStack() }
-            )
+            SettingsLook {
+                TrackingSettingsScreen(
+                    onBackPress = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(Screen.TmdbSettings.route) {
-            TmdbSettingsScreen(
-                onBackPress = { navController.popBackStack() }
-            )
+            SettingsLook {
+                TmdbSettingsScreen(
+                    onBackPress = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(Screen.ThemeSettings.route) {
-            ThemeSettingsScreen(
-                onBackPress = { navController.popBackStack() }
-            )
+            SettingsLook {
+                ThemeSettingsScreen(
+                    onBackPress = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(Screen.PlaybackSettings.route) {
-            PlaybackSettingsScreen(
-                onBackPress = { navController.popBackStack() }
-            )
+            SettingsLook {
+                PlaybackSettingsScreen(
+                    onBackPress = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(Screen.About.route) {
@@ -1688,9 +1698,11 @@ private fun PlaybackNavHost(
         }
 
         composable(Screen.LayoutSettings.route) {
-            LayoutSettingsScreen(
-                onBackPress = { navController.popBackStack() }
-            )
+            SettingsLook {
+                LayoutSettingsScreen(
+                    onBackPress = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(
@@ -1803,3 +1815,9 @@ private fun pageEnter(cinema: Boolean): EnterTransition = if (cinema && com.nuvi
 
 private fun pageExit(cinema: Boolean): ExitTransition =
     if (cinema && com.nuvio.tv.ui.screens.detail.CinemaShelf.paging) ExitTransition.None else fadeOut(animationSpec = tween(if (cinema) 150 else NuvioMotion.tokens.durations.medium))
+
+/** Settings keep the Modern layout's page even while the Cinema home layout is selected. */
+@Composable
+private fun SettingsLook(content: @Composable () -> Unit) {
+    CompositionLocalProvider(com.nuvio.tv.ui.theme.LocalCinemaStyle provides false, content = content)
+}
