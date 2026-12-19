@@ -1122,6 +1122,53 @@ fun ModernHomeContent(
             val stableOnItemFocus = remember(onItemFocus) { { item: MetaPreview -> onItemFocus(item) } }
             val stableOnPreloadAdjacentItem = remember(onPreloadAdjacentItem) { { item: MetaPreview -> onPreloadAdjacentItem(item) } }
 
+            // Hands the hero on screen to the details page, which shows it while its details load.
+            val latestOnNavigateToDetail = rememberUpdatedState(onNavigateToDetail)
+            val latestHeroHandoffSettings = rememberUpdatedState(
+                HeroHandoffSettings(
+                    requestWidthPx = heroMediaWidthPx,
+                    requestHeightPx = heroMediaHeightPx,
+                    portraitMode = !useLandscapePosters,
+                    showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
+                    mdbListShowOnHero = uiState.mdbListShowOnHero,
+                    mdbListRatingOrder = uiState.mdbListRatingOrder
+                )
+            )
+            val latestActiveCarouselItemState = rememberUpdatedState(activeCarouselItemState)
+            val latestResolvedHeroState = rememberUpdatedState(resolvedHeroState)
+            val onNavigateToDetailWithHero = remember {
+                { itemId: String, itemType: String, addonBaseUrl: String ->
+                    val activeItem = latestActiveCarouselItemState.value.value
+                    val (heroBackdrop, resolvedHero, _) = latestResolvedHeroState.value.value
+                    val opensActiveItem = when (val payload = activeItem?.payload) {
+                        is ModernPayload.Catalog -> payload.itemId == itemId
+                        is ModernPayload.ContinueWatching -> payload.item.contentId() == itemId
+                        else -> false
+                    } || activeItem?.metaPreview?.id == itemId
+                    if (opensActiveItem && resolvedHero != null && resolvedHero.title.isNotBlank()) {
+                        val settings = latestHeroHandoffSettings.value
+                        ModernHeroHandoff.arm(
+                            ModernHeroHandoffEntry(
+                                itemType = itemType,
+                                itemId = itemId,
+                                preview = resolvedHero,
+                                // The backdrop the hero is drawing, which the details page is handed.
+                                backdropUrl = HeroBackdropState.currentHeroBackdropUrl ?: heroBackdrop,
+                                requestWidthPx = settings.requestWidthPx,
+                                requestHeightPx = settings.requestHeightPx,
+                                portraitMode = settings.portraitMode,
+                                showImdbRatings = settings.showImdbRatings,
+                                mdbListShowOnHero = settings.mdbListShowOnHero,
+                                mdbListRatingOrder = settings.mdbListRatingOrder
+                            )
+                        )
+                    } else {
+                        ModernHeroHandoff.clear()
+                    }
+                    latestOnNavigateToDetail.value(itemId, itemType, addonBaseUrl)
+                }
+            }
+
             ModernHomeRowsList(
                 carouselRows = carouselRows,
                 verticalRowListState = verticalRowListState,
@@ -1138,7 +1185,7 @@ fun ModernHomeContent(
                 catalogBottomPadding = NuvioTheme.spacing.none,
                 verticalRowBringIntoViewSpec = verticalRowBringIntoViewSpec,
                 onRowItemFocusedInternal = onRowItemFocusedInternalLambda,
-                onNavigateToDetail = onNavigateToDetail,
+                onNavigateToDetail = onNavigateToDetailWithHero,
                 onNavigateToFolderDetail = onNavigateToFolderDetail,
                 onLoadMoreCatalog = onLoadMoreCatalog,
                 onContinueWatchingClick = onContinueWatchingClick,
@@ -1279,3 +1326,13 @@ private fun ModernHeroSection(
 private fun IsolatedReadScope(content: @Composable () -> Unit) {
     content()
 }
+
+/** The home's hero settings at the moment a title is opened, for [ModernHeroHandoffEntry]. */
+private data class HeroHandoffSettings(
+    val requestWidthPx: Int,
+    val requestHeightPx: Int,
+    val portraitMode: Boolean,
+    val showImdbRatings: Boolean,
+    val mdbListShowOnHero: Boolean,
+    val mdbListRatingOrder: List<String>
+)
