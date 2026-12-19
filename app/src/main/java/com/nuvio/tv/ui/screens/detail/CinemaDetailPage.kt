@@ -246,6 +246,8 @@ internal fun CinemaNeighbourCards(
  * The shade text sits on: darkest at the lower left. Baked small and stretched, so it is one
  * blended draw instead of two full-screen gradients.
  */
+private const val SCRIM_STRENGTH = 0.7f
+
 internal fun cinemaScrim(rtl: Boolean): ImageBitmap {
     val w = 192
     val h = 108
@@ -276,7 +278,8 @@ internal fun cinemaScrim(rtl: Boolean): ImageBitmap {
                 0f to 0f, 0.19f to 0.04f, 0.36f to 0.15f, 0.51f to 0.3f, 0.53f to 0.33f,
                 0.65f to 0.49f, 0.77f to 0.67f, 0.89f to 0.85f, 1f to 1f
             )
-            val alpha = 1f - (1f - below) * (1f - side) * (1f - corner)
+            // Held well short of black, so the artwork still shows in full behind the title.
+            val alpha = SCRIM_STRENGTH * (1f - (1f - below) * (1f - side) * (1f - corner))
             pixels[y * w + x] = (alpha * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24
         }
     }
@@ -336,18 +339,20 @@ private class SoftBackdrop(
     private val blurRadius: Int,
     private val brightness: Float,
     private val vignette: Float,
-    name: String
+    name: String,
+    private val zoom: Float = 1.25f
 ) : Transformation() {
     override val cacheKey = name
 
     companion object {
         val Strong = SoftBackdrop(96, 54, 9, 0.62f, 0.72f, "cinemaSoftBackdrop1")
-        val Light = SoftBackdrop(256, 144, 5, 0.86f, 0.5f, "cinemaSoftBackdropLight1")
+        /** Behind the detail page's rows: a gentle blur that leaves the artwork easy to make out. */
+        val Light = SoftBackdrop(480, 270, 3, 0.8f, 0.3f, "cinemaSoftBackdropLight2", zoom = 1f)
     }
 
     override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
         val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val scale = maxOf(w / input.width.toFloat(), h / input.height.toFloat()) * 1.25f
+        val scale = maxOf(w / input.width.toFloat(), h / input.height.toFloat()) * zoom
         val dw = input.width * scale
         val dh = input.height * scale
         val left = (w - dw) / 2f
@@ -391,7 +396,7 @@ internal fun softBackdropRequest(context: Context, url: String?, light: Boolean 
     ImageRequest.Builder(context)
         .data(url)
         .crossfade(false)
-        .size(if (light) 640 else 320, if (light) 360 else 180)
+        .size(if (light) 960 else 320, if (light) 540 else 180)
         .allowHardware(false)
         .transformations(if (light) SoftBackdrop.Light else SoftBackdrop.Strong)
         .build()
