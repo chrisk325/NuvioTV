@@ -163,10 +163,7 @@ internal fun ModernHeroMediaLayer(
         requestHeightPx
     ) {
         displayedBackdrop?.let { rawUrl ->
-            ImageRequest.Builder(localContext)
-                .data(rawUrl)
-                .size(width = requestWidthPx, height = requestHeightPx)
-                .build()
+            modernHeroBackdropRequest(localContext, rawUrl, requestWidthPx, requestHeightPx)
         }
     }
     // Persistent 2-slot A/B ping-pong layers keep AsyncImagePainter alive across focus moves
@@ -883,3 +880,18 @@ private fun HeroMetaDivider(
 }
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
+
+/**
+ * The hero backdrop request. The details page builds the same request for a title opened from
+ * the hero (see [ModernHeroHandoff]), so it reads the bitmap already in Coil's memory cache
+ * instead of decoding the backdrop again.
+ */
+internal fun modernHeroBackdropRequest(
+    context: android.content.Context,
+    url: String,
+    requestWidthPx: Int,
+    requestHeightPx: Int
+): ImageRequest = ImageRequest.Builder(context)
+    .data(url)
+    .size(width = requestWidthPx, height = requestHeightPx)
+    .build()

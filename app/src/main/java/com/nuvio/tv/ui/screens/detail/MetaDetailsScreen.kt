@@ -709,7 +709,11 @@ fun MetaDetailsScreen(
                 // The card the title was opened from stands in while its details load: its
                 // backdrop behind the page and its logo or title in the hero.
                 val listedPreview = viewModel.listedPreview
+                // Opened from the modern home hero: show that hero (its backdrop, meta, ratings
+                // and description) right away instead of placeholders.
+                val heroHandoff = viewModel.heroHandoff
                 val loadingBackdropUrl = heroBackdropUrl?.takeIf { it.isNotBlank() }
+                    ?: heroHandoff?.backdropUrl?.takeIf { it.isNotBlank() }
                     ?: listedPreview?.backdropUrl?.takeIf { it.isNotBlank() }
                 if (playOnLoad && !playOnLoadReturnContentRevealed) {
                     PlaybackHandoffBackdrop(backdropUrl = heroBackdropUrl)
@@ -724,12 +728,14 @@ fun MetaDetailsScreen(
                         val loadingBackdropHeightPx = remember(configuration, localDensity) {
                             with(localDensity) { configuration.screenHeightDp.dp.roundToPx() }
                         }
-                        val loadingBackdropRequest = remember(localContext, loadingBackdropUrl, loadingBackdropWidthPx, loadingBackdropHeightPx) {
-                            ImageRequest.Builder(localContext)
-                                .data(loadingBackdropUrl)
-                                .crossfade(false)
-                                .size(width = loadingBackdropWidthPx, height = loadingBackdropHeightPx)
-                                .build()
+                        val loadingBackdropRequest = remember(localContext, loadingBackdropUrl, loadingBackdropWidthPx, loadingBackdropHeightPx, heroHandoff) {
+                            // The home hero's own request reads its bitmap from the memory cache.
+                            handoffBackdropRequest(localContext, heroHandoff, loadingBackdropUrl)
+                                ?: ImageRequest.Builder(localContext)
+                                    .data(loadingBackdropUrl)
+                                    .crossfade(false)
+                                    .size(width = loadingBackdropWidthPx, height = loadingBackdropHeightPx)
+                                    .build()
                         }
                         AsyncImage(
                             model = loadingBackdropRequest,
@@ -755,6 +761,9 @@ fun MetaDetailsScreen(
                             backdropAware = !loadingBackdropUrl.isNullOrBlank() || loadingTrailerUrl != null,
                             heroTitle = listedPreview?.let { preview ->
                                 @Composable { DetailsLoadingHeroTitle(preview) }
+                            },
+                            heroDetails = heroHandoff?.let { entry ->
+                                @Composable { DetailsHandoffHeroTitle(entry) }
                             }
                         )
                     }
@@ -924,7 +933,8 @@ fun MetaDetailsScreen(
                         alpha = playOnLoadReturnContentAlpha
                     },
                     drawBackground = playOnLoad && !playOnLoadReturnContentRevealed,
-                    heroBackdropUrl = heroBackdropUrl,
+                    heroBackdropUrl = heroBackdropUrl ?: viewModel.heroHandoff?.backdropUrl,
+                    heroHandoff = viewModel.heroHandoff,
                     meta = meta,
                     detailReturnEpisodeFocusRequest = DetailReturnEpisodeFocusRequest(
                         season = returnFocusSeason,
@@ -964,7 +974,9 @@ fun MetaDetailsScreen(
                     episodeImdbRatings = uiState.episodeImdbRatings,
                     isEpisodeRatingsLoading = uiState.isEpisodeRatingsLoading,
                     episodeRatingsError = uiState.episodeRatingsError,
-                    mdbListRatings = uiState.mdbListRatings,
+                    // The home hero's ratings stand in until the page's own have loaded.
+                    mdbListRatings = uiState.mdbListRatings
+                        ?: viewModel.heroHandoff?.preview?.mdbListRatings?.takeIf { !it.isEmpty() },
                     mdbListRatingOrder = uiState.mdbListRatingOrder,
                     isMdbListRatingsActive = uiState.isMdbListRatingsActive,
                     tmdbRating = uiState.tmdbRating,
@@ -1270,6 +1282,7 @@ private fun MetaDetailsContent(
     modifier: Modifier = Modifier,
     drawBackground: Boolean = false,
     heroBackdropUrl: String? = null,
+    heroHandoff: com.nuvio.tv.ui.screens.home.ModernHeroHandoffEntry? = null,
     meta: Meta,
     detailReturnEpisodeFocusRequest: DetailReturnEpisodeFocusRequest? = null,
     onDetailReturnEpisodeFocusConsumed: () -> Unit,
@@ -2300,15 +2313,23 @@ private fun MetaDetailsContent(
     val hasHeroBackdrop = !heroBackdropUrl.isNullOrBlank()
     val seedBackdropUrl = heroBackdropUrl?.takeIf { it.isNotBlank() }
     val backdropDataUrl = meta.backdropUrl ?: meta.poster
-    val shouldReuseSeedBackdrop = seedBackdropUrl != null && seedBackdropUrl == backdropDataUrl
+    // The home hero's request for its backdrop: already decoded and in the memory cache, so it is
+    // on screen in the first frame. It is decoded at the hero's size, so the page's full-size
+    // backdrop still loads over it (the same picture, sharper) instead of replacing it.
+    val handoffSeedRequest = remember(localContext, heroHandoff, seedBackdropUrl) {
+        handoffBackdropRequest(localContext, heroHandoff, seedBackdropUrl)
+    }
+    val shouldReuseSeedBackdrop = seedBackdropUrl != null && seedBackdropUrl == backdropDataUrl &&
+        handoffSeedRequest == null
     val shouldShowSeedBackdropUnderlay = seedBackdropUrl != null && !shouldReuseSeedBackdrop
     val heroBackdropRequest = remember(
         localContext,
         seedBackdropUrl,
         backdropWidthPx,
-        backdropHeightPx
+        backdropHeightPx,
+        handoffSeedRequest
     ) {
-        seedBackdropUrl?.let {
+        handoffSeedRequest ?: seedBackdropUrl?.let {
             ImageRequest.Builder(localContext)
                 .data(it)
                 .crossfade(false)
@@ -2316,10 +2337,13 @@ private fun MetaDetailsContent(
                 .build()
         }
     }
+    // Over the hero's own picture the full-size one swaps in without a fade.
+    val sharpensSeedBackdrop = handoffSeedRequest != null && seedBackdropUrl == backdropDataUrl
     val backdropRequest = remember(
         localContext,
         backdropDataUrl,
         shouldReuseSeedBackdrop,
+        sharpensSeedBackdrop,
         hasHeroBackdrop,
         heroBackdropRequest,
         backdropWidthPx,
@@ -2330,7 +2354,14 @@ private fun MetaDetailsContent(
         } else {
             ImageRequest.Builder(localContext)
                 .data(backdropDataUrl)
-                .apply { if (shouldShowSeedBackdropUnderlay) crossfade(400) else if (hasHeroBackdrop) crossfade(false) else crossfade(400) }
+                .apply {
+                    when {
+                        sharpensSeedBackdrop -> crossfade(false)
+                        shouldShowSeedBackdropUnderlay -> crossfade(400)
+                        hasHeroBackdrop -> crossfade(false)
+                        else -> crossfade(400)
+                    }
+                }
                 .size(width = backdropWidthPx, height = backdropHeightPx)
                 .build()
         }

@@ -1390,6 +1390,15 @@ private fun ModernCarouselCard(
         .onPreviewKeyEvent { event ->
             val native = event.nativeKeyEvent
             if (native.action == AndroidKeyEvent.ACTION_DOWN) {
+                // A catalog card opens its title's page, so its details start loading as it is
+                // pressed rather than once the click lands and the page opens.
+                if (native.repeatCount == 0 && isSelectKey(native.keyCode)) {
+                    val catalog = item.payload as? ModernPayload.Catalog
+                    val metaPreview = item.metaPreview
+                    if (catalog != null && metaPreview != null && !catalog.itemId.startsWith("__placeholder_")) {
+                        com.nuvio.tv.ui.screens.detail.DetailsPrefetch.prefetch(metaPreview)
+                    }
+                }
                 if (focusedPosterBackdropExpandEnabled && shouldResetBackdropTimer(event.key)) {
                     onBackdropInteraction()
                 }

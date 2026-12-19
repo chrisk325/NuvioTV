@@ -149,6 +149,10 @@ class MetaDetailsViewModel @Inject constructor(
 
     /** The card this title was opened from, shown while its details load. */
     val listedPreview: com.nuvio.tv.domain.model.MetaPreview? = ListedPreviews.find(itemType, itemId)
+
+    /** The modern home hero this title was opened from, shown while its details load. */
+    val heroHandoff: com.nuvio.tv.ui.screens.home.ModernHeroHandoffEntry? =
+        com.nuvio.tv.ui.screens.home.ModernHeroHandoff.find(itemType, itemId)
     private val preferredAddonBaseUrl: String? = savedStateHandle["addonBaseUrl"]
 
     private val _uiState = MutableStateFlow(MetaDetailsUiState())

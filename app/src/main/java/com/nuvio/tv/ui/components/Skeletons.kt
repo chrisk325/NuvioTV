@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -115,7 +116,12 @@ fun StreamCardSkeleton(
 fun MetaDetailsSkeleton(
     backdropAware: Boolean = false,
     /** Shown in place of the hero's logo placeholder, e.g. the card's logo or title while it loads. */
-    heroTitle: (@Composable () -> Unit)? = null
+    heroTitle: (@Composable () -> Unit)? = null,
+    /**
+     * A hero that already shows the title's meta, ratings and description (the home hero it was
+     * opened from). It replaces the logo and text placeholders; only the actions keep theirs.
+     */
+    heroDetails: (@Composable () -> Unit)? = null
 ) {
     val shimmer = rememberSkeletonShimmer(backdropAware = backdropAware)
     val episodeCardColor = if (backdropAware) {
@@ -137,7 +143,11 @@ fun MetaDetailsSkeleton(
             modifier = Modifier.fillMaxSize()
         ) {
             item {
-                MetaHeroSkeleton(shimmer = shimmer, heroTitle = heroTitle)
+                if (heroDetails != null) {
+                    MetaHandoffHeroSkeleton(shimmer = shimmer, heroDetails = heroDetails)
+                } else {
+                    MetaHeroSkeleton(shimmer = shimmer, heroTitle = heroTitle)
+                }
             }
 
             item {
@@ -219,6 +229,43 @@ private fun BackdropLoadingScrim() {
                 )
             )
     )
+}
+
+@Composable
+private fun MetaHandoffHeroSkeleton(
+    shimmer: SkeletonShimmer,
+    heroDetails: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 540.dp),
+        verticalArrangement = Arrangement.Bottom
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.lg),
+            verticalArrangement = Arrangement.Bottom
+        ) {
+            heroDetails()
+
+            Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ShimmerPill(width = 100.dp, height = NuvioTheme.spacing.xxxl, shimmer = shimmer)
+                Box(
+                    modifier = Modifier
+                        .size(NuvioTheme.spacing.xxxl)
+                        .clip(CircleShape)
+                        .shimmerBackground(shimmer)
+                )
+            }
+        }
+    }
 }
 
 @Composable
