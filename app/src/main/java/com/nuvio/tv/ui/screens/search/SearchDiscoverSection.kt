@@ -544,7 +544,9 @@ internal fun DiscoverGrid(
     com.nuvio.tv.ui.components.CinemaMenuScroll {
     LazyVerticalGrid(
         state = gridState,
-        columns = if (cinema) GridCells.FixedSize(adaptiveStyle.width) else GridCells.Adaptive(
+        columns = if (cinema) GridCells.FixedSize(
+            if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.WideWidth else adaptiveStyle.width
+        ) else GridCells.Adaptive(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
         modifier = Modifier.fillMaxSize()
@@ -612,7 +614,16 @@ internal fun DiscoverGrid(
             }
             val series = item.apiType.equals("series", true) || item.apiType.equals("tv", true)
             val watched = item.id in (if (series) watchedSeriesIds else watchedMovieIds)
-            if (cinema) CinemaCatalogCard(
+            // Landscape posters on: wide cards with the landscape art, as on the title page.
+            if (cinema && globalLandscape) com.nuvio.tv.ui.screens.detail.CinemaDetailTitleCard(
+                item = item,
+                landscape = true,
+                isWatched = watched,
+                onFocus = { onItemFocused(index) },
+                onClick = { onItemClick(index, item) },
+                onHold = { onItemLongPress(item) },
+                focusRequester = focusReq
+            ) else if (cinema) CinemaCatalogCard(
                 item = item,
                 kind = CinemaRowKind.GROWING,
                 rank = 0,
