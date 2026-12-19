@@ -816,11 +816,10 @@ internal fun MetaDetailsScreen(
                         val loadingBackdropRequest = remember(localContext, loadingBackdropUrl, loadingBackdropWidthPx, loadingBackdropHeightPx, heroHandoff) {
                             // The home hero's own request reads its bitmap from the memory cache.
                             handoffBackdropRequest(localContext, heroHandoff, loadingBackdropUrl)
-                                ?: ImageRequest.Builder(localContext)
-                                    .data(loadingBackdropUrl)
-                                    .crossfade(false)
-                                    .size(width = loadingBackdropWidthPx, height = loadingBackdropHeightPx)
-                                    .build()
+                                // The same request DetailsPrefetcher made on key down.
+                                ?: detailsBackdropRequest(
+                                    localContext, loadingBackdropUrl, loadingBackdropWidthPx, loadingBackdropHeightPx
+                                )
                         }
                         AsyncImage(
                             model = loadingBackdropRequest,
