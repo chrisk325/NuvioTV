@@ -386,7 +386,8 @@ internal fun CinemaDetailTitleCard(
             onFocus = onFocus,
             onClick = onClick,
             onHold = onHold,
-            focusRequester = focusRequester
+            focusRequester = focusRequester,
+            isWatched = isWatched
         )
     } else {
         com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard(

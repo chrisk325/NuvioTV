@@ -944,6 +944,7 @@ private fun LazyListScope.results(
                             hit.item,
                             requester("hit:${hit.key}"),
                             size = cardSize,
+                            isWatched = isWatched(hit.item),
                             onFocus = {
                                 act().onFocus(hit.item)
                                 if (filter != SearchFilter.TOP && index >= shown.size - 6) {
@@ -1113,6 +1114,7 @@ private fun LandscapeResult(
     item: MetaPreview,
     requester: FocusRequester,
     size: DpSize,
+    isWatched: Boolean,
     onFocus: () -> Unit,
     onClick: () -> Unit,
     onHold: () -> Unit,
@@ -1143,6 +1145,11 @@ private fun LandscapeResult(
         modifier = modifier.then(rememberHoldKeys(onHold)).size(size.width, size.height)
     ) {
         CardPicture(request, item.name)
+        if (isWatched) {
+            com.nuvio.tv.ui.components.WatchedMarker(
+                Modifier.align(Alignment.TopEnd).padding(10.dp), size = 19.dp, iconSize = 17.dp
+            )
+        }
         if (dedicated == null) {
             Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
                 Text(item.name, style = ResultTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -255,7 +255,8 @@ internal fun CinemaCatalogCard(
             onClick = onClick,
             onHold = onHold,
             focusRequester = focusRequester,
-            modifier = modifier
+            modifier = modifier,
+            isWatched = isWatched
         )
         else -> PosterCard(
             if (item.posterShape == com.nuvio.tv.domain.model.PosterShape.LANDSCAPE && !item.rawPosterUrl.isNullOrBlank()) {
@@ -527,7 +528,8 @@ internal fun CinemaWideCard(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     detailIcon: ImageVector? = null,
-    scale: Float = CinemaCardSize.WIDE_SCALE
+    scale: Float = CinemaCardSize.WIDE_SCALE,
+    isWatched: Boolean = false
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -558,6 +560,9 @@ internal fun CinemaWideCard(
             .focusRequester(focusRequester)
     ) {
         CardPicture(request.takeUnless { picture.isNullOrBlank() }, name)
+        if (isWatched) {
+            WatchedMarker(Modifier.align(Alignment.TopEnd).padding(9.dp), size = 17.dp, iconSize = 15.dp)
+        }
         if (badge != null) {
             Text(
                 text = badge,
