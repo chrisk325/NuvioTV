@@ -35,7 +35,8 @@ class CinemaMotionTest {
         checkSpring(CinemaTokens.sidebar, 25f, 185f)
         assertEquals(180, CinemaTokens.sidebarIn.durationMillis)
         assertEquals(250, CinemaTokens.sidebarOut.durationMillis)
-        checkSpring(CinemaTokens.profileClose, 50f, 155f)
+        // The profile panel closes with the same eased tween as the menus.
+        assertTrue(CinemaTokens.profileClose === CinemaTokens.menuClose)
         checkSpring(CinemaTokens.searchKeyboard, 22f, 150f)
         checkSpring(CinemaTokens.productScroll, 30f, 150f)
     }
