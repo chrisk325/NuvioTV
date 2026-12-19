@@ -344,5 +344,11 @@ internal val CinemaDetailPoster = PosterCardStyle(
     focusedScale = 1f
 )
 
+/**
+ * Shows a landscape item as a portrait poster. A preview that already has a portrait poster
+ * (AIOMetadata's art, or a custom poster pattern) keeps it: [MetaPreview.rawPosterUrl] then holds
+ * the source's own poster, which would undo the addon art.
+ */
 internal fun MetaPreview.asPoster(): MetaPreview =
-    if (rawPosterUrl.isNullOrBlank()) this else copy(poster = rawPosterUrl, posterShape = PosterShape.POSTER)
+    if (posterShape == PosterShape.POSTER || rawPosterUrl.isNullOrBlank()) this
+    else copy(poster = rawPosterUrl, posterShape = PosterShape.POSTER)
