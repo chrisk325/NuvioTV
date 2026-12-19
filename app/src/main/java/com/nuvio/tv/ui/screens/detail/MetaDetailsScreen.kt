@@ -2213,18 +2213,24 @@ private fun MetaDetailsContent(
     val visiblePeopleTabItems = if (shouldSplitCollection) peopleTabItems.filterNot { it.tab == PeopleSectionTab.COLLECTION } else peopleTabItems
     val hasVisiblePeopleSection = visiblePeopleTabItems.isNotEmpty()
     val hasVisiblePeopleTabs = visiblePeopleTabItems.size > 1
+    // The rows Cinema shows, in its order. Crew leads the Cast & Crew row unless there is no cast.
+    val cinemaPeopleTabItems = remember(visiblePeopleTabItems, hasCastSection) {
+        CinemaPeopleOrder.mapNotNull { tab -> visiblePeopleTabItems.firstOrNull { it.tab == tab } }
+            .filterNot { it.tab == PeopleSectionTab.CREW && hasCastSection }
+    }
     val commentsItemIndex = remember(
         isSeries,
         seasons,
         hasVisiblePeopleSection,
-        visiblePeopleTabItems.size
+        visiblePeopleTabItems.size,
+        cinemaPeopleTabItems.size
     ) {
         var index = 1
         if (isSeries && seasons.isNotEmpty()) {
             index += 2
         }
         if (hasVisiblePeopleSection) {
-            index += if (cinema) visiblePeopleTabItems.size + 1 else if (hasVisiblePeopleTabs) 2 else 1
+            index += if (cinema) cinemaPeopleTabItems.size + 1 else if (hasVisiblePeopleTabs) 2 else 1
         }
         index
     }
@@ -3051,6 +3057,8 @@ private fun MetaDetailsContent(
                                     cinemaTitle = cinemaTitle,
                                     cinemaFirst = first,
                                     cast = if (isCrew) crewMembers else normalCastMembers,
+                                    // Cinema's single Cast & Crew row leads with the directors, creators and writers.
+                                    leadingCast = if (cinema && !isCrew) crewMembers else emptyList(),
                                     listState = if (isCrew) crewRowListState else castRowListState,
                                     title = if (hasVisiblePeopleTabs) "" else if (isCrew) strTabCrew else strTabCast,
                                     upFocusRequester = if (cinema) null else if (hasVisiblePeopleTabs) {
@@ -3077,7 +3085,8 @@ private fun MetaDetailsContent(
                                     onCastMemberClick = { member ->
                                         member.tmdbId?.let { id ->
                                             markCastMemberRestore(id, fromCrew = isCrew)
-                                            onNavigateToCastDetail(id, member.name, isCrew)
+                                            // In Cinema's merged row a crew member still opens their crew credits.
+                                            onNavigateToCastDetail(id, member.name, isCrew || (cinema && isCrewRole(member.character)))
                                         }
                                     },
                                     modifier = Modifier.onSizeChanged { castSectionHeightPx = it.height }
@@ -3203,14 +3212,14 @@ private fun MetaDetailsContent(
                     }
                 }
                 if (cinema) {
-                    CinemaPeopleOrder.mapNotNull { tab -> visiblePeopleTabItems.firstOrNull { it.tab == tab } }
+                    cinemaPeopleTabItems
                         .forEachIndexed { index, entry ->
                             item(key = "people_${entry.tab.name}", contentType = "people_${entry.tab.name}") {
                                 Box(Modifier.onFocusChanged { if (it.hasFocus) activePeopleTab = entry.tab }) {
                                     peopleSection(
                                         entry.tab,
                                         when (entry.tab) {
-                                            PeopleSectionTab.CAST -> strCinemaCast
+                                            PeopleSectionTab.CAST, PeopleSectionTab.CREW -> strCinemaCast
                                             PeopleSectionTab.TRAILER -> strCinemaTrailers
                                             PeopleSectionTab.MORE_LIKE_THIS -> strCinemaRelated
                                             else -> entry.label
@@ -4012,5 +4021,7 @@ private val CinemaPeopleOrder = listOf(
     PeopleSectionTab.MORE_LIKE_THIS,
     PeopleSectionTab.COLLECTION,
     PeopleSectionTab.CAST,
+    // Shown on its own only when there is no cast to lead; otherwise it leads the Cast & Crew row.
+    PeopleSectionTab.CREW,
     PeopleSectionTab.RATINGS
 )

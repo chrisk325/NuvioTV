@@ -259,7 +259,9 @@ fun MetaPreview.withAddonArtwork(artwork: AddonArtwork?): MetaPreview {
         poster = addonPoster ?: poster,
         posterShape = if (addonPoster != null) artwork.posterShape else posterShape,
         rawPosterUrl = rawPosterUrl ?: poster.takeIf { addonPoster != null && it != addonPoster },
-        landscapePoster = artwork.landscapePoster ?: landscapePoster,
+        // While AIOMetadata is used everywhere a title it has no landscape poster for shows its
+        // background, not the source's own landscape art.
+        landscapePoster = artwork.landscapePoster ?: (if (aio) artwork.background else null) ?: landscapePoster,
         background = if (aio) artwork.background ?: background else background ?: artwork.background,
         logo = if (aio) artwork.logo ?: logo else logo ?: artwork.logo
     )

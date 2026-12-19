@@ -352,3 +352,52 @@ internal val CinemaDetailPoster = PosterCardStyle(
 internal fun MetaPreview.asPoster(): MetaPreview =
     if (posterShape == PosterShape.POSTER || rawPosterUrl.isNullOrBlank()) this
     else copy(poster = rawPosterUrl, posterShape = PosterShape.POSTER)
+
+/**
+ * Whether a related or collection row shows AIOMetadata's landscape art: while it is used
+ * everywhere and at least one title has a picture from it.
+ */
+internal fun List<MetaPreview>.usesAioLandscape(aioEverywhere: Boolean): Boolean =
+    aioEverywhere && any { !it.landscapePoster.isNullOrBlank() || !it.background.isNullOrBlank() }
+
+/**
+ * One title in a related or collection row of the Cinema page: AIOMetadata's landscape poster
+ * when [landscape], else the portrait poster. A dedicated landscape poster carries the title's
+ * lettering, so the name is only written over plain background art.
+ */
+@Composable
+internal fun CinemaDetailTitleCard(
+    item: MetaPreview,
+    landscape: Boolean,
+    isWatched: Boolean,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    onHold: () -> Unit,
+    focusRequester: FocusRequester
+) {
+    if (landscape) {
+        val dedicated = item.landscapePoster?.takeIf { it.isNotBlank() && it != item.background }
+        com.nuvio.tv.ui.screens.home.cinema.CinemaWideCard(
+            name = if (dedicated != null) "" else item.name,
+            picture = dedicated ?: item.background ?: item.landscapePoster ?: item.poster,
+            badge = null,
+            detail = null,
+            onFocus = onFocus,
+            onClick = onClick,
+            onHold = onHold,
+            focusRequester = focusRequester
+        )
+    } else {
+        com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard(
+            item = remember(item) { item.asPoster() },
+            kind = CinemaRowKind.GROWING,
+            rank = 0,
+            posterStyle = CinemaDetailPoster,
+            isWatched = isWatched,
+            onFocus = { onFocus() },
+            onClick = onClick,
+            onHold = onHold,
+            focusRequester = focusRequester
+        )
+    }
+}
