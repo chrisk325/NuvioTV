@@ -441,6 +441,22 @@ fun HeroContentSection(
                             Spacer(modifier = Modifier.height(14.dp))
                         }
 
+                        // The title's catchphrase, as on the Modern page, above the synopsis.
+                        meta.tagline?.trim()?.takeIf { it.isNotEmpty() }?.let { tagline ->
+                            Text(
+                                text = tagline,
+                                style = com.nuvio.tv.ui.screens.home.cinema.cinemaText(13f, 17f, FontWeight.Light)
+                                    .copy(
+                                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                        textDirection = tagline.contentTextDirection()
+                                    ),
+                                color = Color.White.copy(alpha = 0.88f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.cinemaEnter(2).width(330.dp).padding(bottom = 7.dp)
+                            )
+                        }
+
                         // The whole text is behind the page button, so this is only ever read.
                         meta.description?.takeIf { it.isNotBlank() }?.let { description ->
                             Text(
@@ -471,6 +487,12 @@ fun HeroContentSection(
                                 meta.language?.trim()?.takeIf { it.length in 2..3 }?.uppercase()
                             ),
                             modifier = Modifier.cinemaEnter(2).padding(top = 9.dp)
+                        )
+                        // The next episode still to air, for a running series, as on the Modern page.
+                        DetailNextEpisodePill(
+                            meta = meta,
+                            textStyle = com.nuvio.tv.ui.screens.home.cinema.cinemaText(11.75f, 15f, FontWeight.Medium),
+                            modifier = Modifier.cinemaEnter(2).padding(top = 10.dp)
                         )
                         Spacer(modifier = Modifier.height(16.5.dp))
                         Box(Modifier.cinemaEnter(3).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
