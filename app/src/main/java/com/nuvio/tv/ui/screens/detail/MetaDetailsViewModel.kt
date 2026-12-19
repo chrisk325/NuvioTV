@@ -87,6 +87,7 @@ import javax.inject.Inject
 private const val TAG = "MetaDetailsViewModel"
 private const val MORE_LIKE_THIS_ARTWORK_TIMEOUT_MS = 4_000L
 private const val AIO_DETAIL_GAPS_TIMEOUT_MS = 5_000L
+private const val AIO_DETAIL_ARTWORK_TIMEOUT_MS = 4_000L
 
 /**
  * Whether pressing Back on the full-screen trailer should hand playback back to the
@@ -1132,6 +1133,30 @@ class MetaDetailsViewModel @Inject constructor(
         return true
     }
 
+    /**
+     * A title loaded from another source (a media server, or an addon when AIOMetadata had no full
+     * answer) still shows AIOMetadata's poster, background and logo while it is used everywhere.
+     */
+    private suspend fun withAioArtwork(meta: Meta): Meta {
+        if (!AioMetadataIntegration.isActive()) return meta
+        val ids = listOfNotNull(meta.imdbId, meta.id, itemId).filter { it.isNotBlank() }.distinct()
+        val artwork = withTimeoutOrNull(AIO_DETAIL_ARTWORK_TIMEOUT_MS) {
+            ids.firstNotNullOfOrNull { id ->
+                AioMetadataIntegration.artwork(meta.apiType, id)
+                    ?.takeIf { it.hasArtwork || it.background != null || it.logo != null }
+            }
+        } ?: return meta
+        val poster = artwork.poster?.takeIf { it.isNotBlank() }
+        return meta.copy(
+            poster = poster ?: meta.poster,
+            posterShape = if (poster != null) artwork.posterShape else meta.posterShape,
+            rawPosterUrl = meta.rawPosterUrl ?: meta.poster.takeIf { poster != null && it != poster },
+            background = artwork.background?.takeIf { it.isNotBlank() } ?: meta.background,
+            logo = artwork.logo?.takeIf { it.isNotBlank() } ?: meta.logo,
+            landscapePoster = artwork.landscapePoster?.takeIf { it.isNotBlank() } ?: meta.landscapePoster
+        )
+    }
+
     private suspend fun applyMetaWithEnrichment(meta: Meta, keepAsIs: Boolean = false) {
         if (!isServerItem) loadMoreLikeThisAsync(meta)
         val enriched = when {
@@ -1140,7 +1165,7 @@ class MetaDetailsViewModel @Inject constructor(
             // the networks / production companies AIOMetadata leaves out.
             keepAsIs -> enrichMeta(meta, extrasOnly = true)
             else -> enrichMeta(meta)
-        }
+        }.let { if (keepAsIs) it else withAioArtwork(it) }
 
         syncEffectiveContentId(enriched)
         val cachedNextToWatch = metaDetailsSessionState.getNextToWatch(

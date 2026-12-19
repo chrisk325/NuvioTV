@@ -242,17 +242,26 @@ fun LibraryEntry.withAioArtwork(artwork: AddonArtwork?): LibraryEntry {
     )
 }
 
-/** Same as [LibraryEntry.withAddonArtwork], for previews such as recommendations. */
+/**
+ * Same as [LibraryEntry.withAddonArtwork], for previews such as recommendations. While
+ * AIOMetadata is used everywhere its background and logo replace the source's own too, as they
+ * do on every other screen.
+ */
 fun MetaPreview.withAddonArtwork(artwork: AddonArtwork?): MetaPreview {
-    if (artwork == null || !artwork.hasArtwork) return this
+    if (artwork == null) return this
+    val aio = AioMetadataIntegration.isActive()
+    if (!artwork.hasArtwork) {
+        if (!aio || (artwork.background == null && artwork.logo == null)) return this
+        return copy(background = artwork.background ?: background, logo = artwork.logo ?: logo)
+    }
     val addonPoster = artwork.poster
     return copy(
         poster = addonPoster ?: poster,
         posterShape = if (addonPoster != null) artwork.posterShape else posterShape,
         rawPosterUrl = rawPosterUrl ?: poster.takeIf { addonPoster != null && it != addonPoster },
         landscapePoster = artwork.landscapePoster ?: landscapePoster,
-        background = background ?: artwork.background,
-        logo = logo ?: artwork.logo
+        background = if (aio) artwork.background ?: background else background ?: artwork.background,
+        logo = if (aio) artwork.logo ?: logo else logo ?: artwork.logo
     )
 }
 
