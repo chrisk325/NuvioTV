@@ -34,7 +34,8 @@ internal class CinemaSource(
     }
 }
 
-internal enum class CinemaSourceSort { RECOMMENDED, QUALITY, LARGEST, SMALLEST }
+/** [ADDON_ORDER] keeps the streams as the add-ons returned them, grouped by add-on. */
+internal enum class CinemaSourceSort { RECOMMENDED, ADDON_ORDER, QUALITY, LARGEST, SMALLEST }
 
 /** [known] holds rows made before, so a new batch of results only costs the new ones. */
 internal fun cinemaSources(streams: List<Stream>, known: MutableMap<Stream, CinemaSource>): List<CinemaSource> {
@@ -63,6 +64,7 @@ internal fun List<CinemaSource>.pick(height: Int?, language: String?, sort: Cine
     }
     val sorted = when (sort) {
         CinemaSourceSort.RECOMMENDED -> kept.sortedByDescending { tier(it.height) }
+        CinemaSourceSort.ADDON_ORDER -> kept
         CinemaSourceSort.QUALITY -> kept.sortedByDescending { it.height }
         CinemaSourceSort.LARGEST -> kept.sortedByDescending { it.sizeBytes ?: -1L }
         CinemaSourceSort.SMALLEST -> kept.sortedBy { it.sizeBytes ?: Long.MAX_VALUE }

@@ -4007,6 +4007,7 @@
     <string name="cinema_sources_quality">Quality</string>
     <string name="cinema_sources_sort">Sort</string>
     <string name="cinema_sources_recommended">Recommended</string>
+    <string name="cinema_sources_addon_order">Add-on Order</string>
     <string name="cinema_sources_largest">Largest First</string>
     <string name="cinema_sources_smallest">Smallest First</string>
     <string name="cinema_sources_other">Other</string>
