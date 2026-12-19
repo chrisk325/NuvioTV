@@ -83,8 +83,8 @@ internal object SourceText {
 
 private val Muted = Color.White.copy(alpha = 0.58f)
 private val RowFill = Color.White.copy(alpha = 0.1f)
-// Half a single-line row's height: a pill on one line, rounded corners on a taller formatted row.
-private val RowShape = RoundedCornerShape(26.dp)
+// Each result is a card; its badges sit along the bottom.
+private val RowShape = RoundedCornerShape(14.dp)
 private val BadgeShape = RoundedCornerShape(50)
 private val Ghost = Color.White.copy(alpha = 0.13f)
 
@@ -174,9 +174,6 @@ private fun Facts(source: CinemaSource) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(top = 3.dp)
     )
-    if (source.stream.badges.isNotEmpty()) {
-        StreamBadgeChips(badges = source.stream.badges, modifier = Modifier.padding(top = 8.dp))
-    }
 }
 
 @Composable
@@ -268,86 +265,98 @@ internal fun SourceRow(
         val formattedText = remember(source.stream) {
             (source.stream.description ?: source.stream.title)?.trim()?.takeIf { it.isNotEmpty() && it != formattedName }
         }
-        if (formattedName != null || formattedText != null) {
-            // The addon's own formatter, shown in full: its name on the left, its description beside it.
-            Row(
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind { drawRect(fill.value) }
+        ) {
+            if (formattedName != null || formattedText != null) {
+                // The addon's own formatter, shown in full: its name on the left, its description beside it.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (formattedName != null) {
+                        Text(
+                            formattedName,
+                            style = SourceText.Title,
+                            color = ink,
+                            modifier = Modifier.width(150.dp)
+                        )
+                        Spacer(Modifier.width(14.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        if (!note.isNullOrEmpty()) {
+                            Text(note, style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
+                        }
+                        if (formattedText != null) {
+                            Text(formattedText, style = SourceText.Line, color = ink)
+                        }
+                        if (formattedName == null || formattedText == null) {
+                            Text(addonName(source), style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
+                        }
+                    }
+                }
+            } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
-                    .drawBehind { drawRect(fill.value) }
-                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                    .padding(horizontal = 22.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (formattedName != null) {
-                    Text(
-                        formattedName,
-                        style = SourceText.Title,
-                        color = ink,
-                        modifier = Modifier.width(150.dp)
-                    )
-                    Spacer(Modifier.width(14.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    if (!note.isNullOrEmpty()) {
-                        Text(note, style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
-                    }
-                    if (formattedText != null) {
-                        Text(formattedText, style = SourceText.Line, color = ink)
-                    }
-                    if (formattedName == null || formattedText == null) {
-                        Text(addonName(source), style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
-                    }
-                }
-            }
-        } else Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .drawBehind { drawRect(fill.value) }
-                .padding(horizontal = 22.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                source.heightLabel ?: "–",
-                style = SourceText.Height,
-                color = ink,
-                maxLines = 1,
-                modifier = Modifier.width(64.dp)
-            )
-            Column(Modifier.weight(1f)) {
                 Text(
-                    text = releaseName(source.release)
-                        ?.let { release -> listOfNotNull(release, source.codec).joinToString(" · ") }
-                        ?: source.name.ifEmpty { stringResource(R.string.stream_unknown) },
-                    style = SourceText.Title,
+                    source.heightLabel ?: "–",
+                    style = SourceText.Height,
                     color = ink,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.width(64.dp)
                 )
-                val languages = source.languages.take(3).map { languageName(it) }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = releaseName(source.release)
+                            ?.let { release -> listOfNotNull(release, source.codec).joinToString(" · ") }
+                            ?: source.name.ifEmpty { stringResource(R.string.stream_unknown) },
+                        style = SourceText.Title,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val languages = source.languages.take(3).map { languageName(it) }
+                    Text(
+                        text = listOf(
+                            note.orEmpty(),
+                            addonName(source),
+                            source.sound.filter { it != "Atmos" }.joinToString(" "),
+                            languages.joinToString(", ")
+                        ).filter { it.isNotEmpty() }.joinToString(" · "),
+                        style = SourceText.Detail,
+                        color = ink.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                source.picture.forEach { SourceBadge(it, ink) }
+                if ("Atmos" in source.sound) SourceBadge("Atmos", ink)
                 Text(
-                    text = listOf(
-                        note.orEmpty(),
-                        addonName(source),
-                        source.sound.filter { it != "Atmos" }.joinToString(" "),
-                        languages.joinToString(", ")
-                    ).filter { it.isNotEmpty() }.joinToString(" · "),
-                    style = SourceText.Detail,
-                    color = ink.copy(alpha = 0.6f),
+                    text = source.sizeBytes?.let { sizeText(it) }.orEmpty(),
+                    style = SourceText.Size,
+                    color = ink,
+                    textAlign = TextAlign.End,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.width(64.dp)
                 )
             }
-            source.picture.forEach { SourceBadge(it, ink) }
-            if ("Atmos" in source.sound) SourceBadge("Atmos", ink)
-            Text(
-                text = source.sizeBytes?.let { sizeText(it) }.orEmpty(),
-                style = SourceText.Size,
-                color = ink,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.width(64.dp)
-            )
+            if (source.stream.badges.isNotEmpty()) {
+                StreamBadgeChips(
+                    badges = source.stream.badges,
+                    animate = false,
+                    focused = focused,
+                    modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp)
+                )
+            }
         }
     }
 }
