@@ -2077,9 +2077,10 @@ private suspend fun HomeViewModel.enrichInProgressItem(
     } else null
 
     val settings = currentTmdbSettings
-    rememberAddonLandscapePoster(item.progress.contentId, meta.landscapePoster)
+    val landscapePoster = meta.landscapePoster ?: aioLandscapePoster(item.progress.contentType, item.progress.contentId)
+    rememberAddonLandscapePoster(item.progress.contentId, landscapePoster)
     item.copy(
-        customLandscapePoster = meta.landscapePoster ?: item.customLandscapePoster,
+        customLandscapePoster = landscapePoster ?: item.customLandscapePoster,
         progress = item.progress.copy(
             videoId = if (item.progress.source != WatchProgress.SOURCE_LOCAL && video != null) {
                 video.id.takeIf { it.isNotBlank() } ?: item.progress.videoId
@@ -2186,7 +2187,8 @@ private suspend fun HomeViewModel.enrichNextUpItem(
     }
 
     val settings = currentTmdbSettings
-    rememberAddonLandscapePoster(item.info.contentId, meta.landscapePoster)
+    val landscapePoster = meta.landscapePoster ?: aioLandscapePoster("series", item.info.contentId)
+    rememberAddonLandscapePoster(item.info.contentId, landscapePoster)
     val enrichedInfo = item.info.copy(
         name = if (settings.useBasicInfo) tmdbData?.name ?: meta.name else meta.name,
         // The meta addon's poster wins over the one stored with the progress entry.
@@ -2229,7 +2231,7 @@ private suspend fun HomeViewModel.enrichNextUpItem(
     }
     item.copy(
         info = enrichedInfo,
-        customLandscapePoster = meta.landscapePoster ?: item.customLandscapePoster
+        customLandscapePoster = landscapePoster ?: item.customLandscapePoster
     )
 }
 
@@ -3512,6 +3514,17 @@ internal fun List<ContinueWatchingItem>.withAddonLandscapePosters(
 }
 
 /** Keeps the addon landscape poster for [contentId] in step with its latest meta. */
+/**
+ * AIOMetadata's landscape poster for a Continue Watching title while it is used everywhere, for
+ * when the meta the card was built from carries none.
+ */
+private suspend fun aioLandscapePoster(type: String, contentId: String): String? {
+    if (!com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isActive()) return null
+    return withTimeoutOrNull(4_000L) {
+        com.nuvio.tv.core.aiometadata.AioMetadataIntegration.artwork(type, contentId)
+    }?.landscapePoster?.takeIf { it.isNotBlank() }
+}
+
 private fun HomeViewModel.rememberAddonLandscapePoster(contentId: String, landscapePoster: String?) {
     if (landscapePoster.isNullOrBlank()) {
         cwAddonLandscapePosters.remove(contentId)

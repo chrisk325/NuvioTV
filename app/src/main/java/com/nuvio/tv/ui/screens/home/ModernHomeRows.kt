@@ -220,6 +220,8 @@ private fun ModernContinueWatchingRowItem(
         cornerRadius = continueWatchingCornerRadius,
         isFocused = isCardFocused,
         focusedScale = if (LocalFastScrollActive.current.value) 1f else MODERN_CARD_FOCUSED_SCALE,
+        preferLandscapePoster = com.nuvio.tv.ui.theme.LocalCinemaStyle.current &&
+            com.nuvio.tv.core.aiometadata.rememberAioMetadataEverywhere(),
         modifier = modifier
             .focusRequester(requester)
             .onFocusChanged {

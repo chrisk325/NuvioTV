@@ -464,12 +464,19 @@ fun ContinueWatchingCard(
     isFocused: Boolean = false,
     cornerRadius: Dp = NuvioTheme.radii.md,
     posterTitleOverride: TextStyle? = null,
-    focusedScale: Float = 1f
+    focusedScale: Float = 1f,
+    // The title's landscape poster (AIOMetadata's, in Cinema mode) wins over the episode thumbnail.
+    preferLandscapePoster: Boolean = false
 ) {
     val isPosterStyle = cardStyle == ContinueWatchingCardStyle.POSTER
     val isWideStyle = cardStyle == ContinueWatchingCardStyle.WIDE
+    val hasLandscapePoster = when (item) {
+        is ContinueWatchingItem.InProgress -> !item.customLandscapePoster.isNullOrBlank()
+        is ContinueWatchingItem.NextUp -> !item.customLandscapePoster.isNullOrBlank()
+    }
     val effectiveEpisodeThumbnails =
-        continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails)
+        continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails) &&
+            !(preferLandscapePoster && hasLandscapePoster)
     // The wide card shows its art in a poster shaped strip, so it resolves artwork the same way a poster card does.
     val usePosterArtwork = isPosterStyle || isWideStyle
     // Poster cards put their title under the artwork like the mobile app, the landscape card keeps it on top.
