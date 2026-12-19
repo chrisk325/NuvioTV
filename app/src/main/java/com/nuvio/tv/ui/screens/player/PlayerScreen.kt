@@ -1966,7 +1966,7 @@ fun PlayerScreen(
                 .then(playerControlsDim)
         ) {
             if (cinemaStyle) {
-                CinemaSeekTimeline(viewModel, uiState.chapters, uiState.showChapterTitle)
+                CinemaSeekTimeline(viewModel, uiState.chapters, uiState.showChapterTitle, seekPreview)
             } else {
                 SeekOverlayHost(
                     viewModel = viewModel,
@@ -3293,7 +3293,8 @@ private fun PlayerControlsOverlay(
                 scrubberFocus = progressBarFocusRequester,
                 playPauseFocus = playPauseFocusRequester,
                 pillFocus = progressBarUpFocusRequester,
-                modifier = controlsPlacement
+                modifier = controlsPlacement,
+                seekPreview = seekPreview
             )
             CinemaMoreMenu(
                 uiState = fullUiState!!,

@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.home.cinema.cinemaText
+import com.nuvio.tv.ui.screens.player.seekpreview.SeekPreviewController
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,7 +54,14 @@ import kotlin.math.roundToInt
 private val previewDecoder = Mutex()
 
 @Composable
-internal fun CinemaScrubPreview(viewModel: PlayerViewModel, position: Long, progress: Float, visible: Boolean = true) {
+internal fun CinemaScrubPreview(
+    viewModel: PlayerViewModel,
+    position: Long,
+    durationMs: Long,
+    progress: Float,
+    visible: Boolean = true,
+    seekPreview: SeekPreviewController? = null
+) {
     val context = LocalContext.current.applicationContext
     val controller = viewModel.controller
     val player by viewModel.uiState.collectAsState()
@@ -67,6 +75,18 @@ internal fun CinemaScrubPreview(viewModel: PlayerViewModel, position: Long, prog
     val canDecode = !protected && url.isNotBlank()
     val latestPending = rememberUpdatedState(pending)
     val shown = rememberUpdatedState(visible)
+    // The shared seek-preview thumbnailer (the one the standard controls use) comes first;
+    // the decoders below are only a fallback for when it is off or cannot open the stream.
+    val native = seekPreview?.takeUnless { it.isUnavailable }
+    val nativeTarget = target.value.coerceIn(0L, durationMs.coerceAtLeast(0L))
+    val nativeScrubbing = native != null && visible && pending && durationMs > 0L
+    LaunchedEffect(native, nativeScrubbing, nativeTarget, durationMs) {
+        if (nativeScrubbing) native?.request(nativeTarget, durationMs)
+    }
+    LaunchedEffect(native, nativeScrubbing) {
+        if (!nativeScrubbing) native?.endScrub()
+    }
+    DisposableEffect(native) { onDispose { native?.endScrub() } }
 
     // Follow the actual playback surface after release. Two alternating buffers
     // keep the displayed frame intact while the next copy is in flight.
@@ -95,9 +115,9 @@ internal fun CinemaScrubPreview(viewModel: PlayerViewModel, position: Long, prog
             } else spare = output
         }
     }
-    LaunchedEffect(url, pending, canDecode) {
+    LaunchedEffect(url, pending, canDecode, native) {
         if (pending || !canDecode) frame = null
-        if (!pending || !canDecode || remote) return@LaunchedEffect
+        if (!pending || !canDecode || remote || native != null) return@LaunchedEffect
         if (Build.VERSION.SDK_INT < 27) return@LaunchedEffect
         try {
             withContext(Dispatchers.IO) {
@@ -145,7 +165,10 @@ internal fun CinemaScrubPreview(viewModel: PlayerViewModel, position: Long, prog
     ) {
         Icon(CinemaGlyphs.Film, null, Modifier.size(24.dp), tint = CinemaTokens.TextSecondary)
         // Keep the decoder attached across key-up and direction reversals.
-        if (remote && canDecode) key(url) { NetworkPreview(viewModel, url, target, latestPending, shown) }
+        if (native == null && remote && canDecode) key(url) { NetworkPreview(viewModel, url, target, latestPending, shown) }
+        native?.frame?.let { thumb ->
+            Image(thumb.bitmap, null, Modifier.fillMaxSize().background(Color.Black), contentScale = ContentScale.Fit)
+        }
         frame?.let { bitmap ->
             Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize().background(Color.Black), contentScale = ContentScale.Fit)
         }

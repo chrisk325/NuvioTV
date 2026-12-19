@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.compose.ui.zIndex
+import com.nuvio.tv.ui.screens.player.seekpreview.SeekPreviewController
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -144,7 +145,8 @@ internal fun CinemaPlayerControls(
     scrubberFocus: FocusRequester,
     playPauseFocus: FocusRequester,
     pillFocus: FocusRequester?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    seekPreview: SeekPreviewController? = null
 ) {
     val timeline = viewModel.playbackTimeline.collectAsState()
     val isLive by remember { derivedStateOf { timeline.value.isLive } }
@@ -223,7 +225,8 @@ internal fun CinemaPlayerControls(
                     playPauseFocus = playPauseFocus,
                     actions = actions,
                     onUp = { firstButton.tryFocus() },
-                    onDown = { trayFocus.tryFocus() }
+                    onDown = { trayFocus.tryFocus() },
+                    seekPreview = seekPreview
                 )
                 PlayerTrays(
                     uiState, viewModel, trayFocus, scrubberFocus, onResumeTitle,
@@ -490,7 +493,8 @@ private fun Scrubber(
     playPauseFocus: FocusRequester,
     actions: CinemaPlayerActions,
     onUp: () -> Unit,
-    onDown: () -> Unit
+    onDown: () -> Unit,
+    seekPreview: SeekPreviewController?
 ) {
     val timeline by viewModel.playbackTimeline.collectAsState()
     val label = stringResource(R.string.cd_seek_bar)
@@ -514,6 +518,7 @@ private fun Scrubber(
         paused = paused,
         dimmed = dimmed,
         scrubbing = scrubbing,
+        seekPreview = seekPreview,
         modifier = Modifier
             .focusRequester(focus)
             .focusRequester(playPauseFocus)
@@ -571,7 +576,12 @@ private fun Scrubber(
 
 /** The bar alone, for left and right while the controls are hidden. */
 @Composable
-internal fun CinemaSeekTimeline(viewModel: PlayerViewModel, chapters: List<PlayerChapter>, showChapterTitle: Boolean) {
+internal fun CinemaSeekTimeline(
+    viewModel: PlayerViewModel,
+    chapters: List<PlayerChapter>,
+    showChapterTitle: Boolean,
+    seekPreview: SeekPreviewController? = null
+) {
     val timeline by viewModel.playbackTimeline.collectAsState()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
@@ -589,6 +599,7 @@ internal fun CinemaSeekTimeline(viewModel: PlayerViewModel, chapters: List<Playe
                 paused = !viewModel.uiState.value.isPlaying,
                 dimmed = false,
                 scrubbing = true,
+                seekPreview = seekPreview,
                 modifier = Modifier
             )
         }
@@ -607,19 +618,18 @@ private fun Timeline(
     paused: Boolean,
     dimmed: Boolean,
     scrubbing: Boolean,
+    seekPreview: SeekPreviewController?,
     modifier: Modifier
 ) {
     val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val playedMs = if (scrubbing && viewModel.uiState.value.pendingPreviewSeekPosition != null) {
-        viewModel.controller.currentPlaybackPositionMs() ?: positionMs
-    } else positionMs
-    val segments = cinemaTransportSegments(playedMs, bufferedMs, durationMs)
+    // The played fill follows the head while seeking, so the line moves with every step.
+    val segments = cinemaTransportSegments(positionMs, bufferedMs, durationMs)
     val headHeight = animateDpAsState(
         if (scrubbing) 19.dp else if (dimmed) 7.dp else 8.dp, tween(150), label = "playheadHeight"
     )
     val timesAlpha = animateFloatAsState(if (dimmed) 0.5f else 1f, tween(150), label = "playerTimes")
     Column(Modifier.fillMaxWidth()) {
-        if (durationMs > 0L && (scrubbing || !dimmed)) CinemaScrubPreview(viewModel, positionMs, progress, visible = scrubbing)
+        if (durationMs > 0L && (scrubbing || !dimmed)) CinemaScrubPreview(viewModel, positionMs, durationMs, progress, visible = scrubbing, seekPreview = seekPreview)
         Box(
             modifier
                 .fillMaxWidth()
