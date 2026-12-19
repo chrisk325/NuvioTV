@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.components.focusBackdropUrl
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -315,6 +316,10 @@ internal fun CinemaSearchPage(
         if (distance != 0f) listState.animateScrollBy(distance, CinemaTokens.homeScroll)
     }
 
+    // The last result focus rested on lends the page its picture, until the search is cleared.
+    var backdropItem by remember { mutableStateOf<MetaPreview?>(null) }
+    LaunchedEffect(searching) { if (!searching) backdropItem = null }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -338,6 +343,9 @@ internal fun CinemaSearchPage(
                 true
             }
     ) {
+        com.nuvio.tv.ui.components.CinemaFocusBackdrop(
+            remember(backdropItem) { backdropItem?.focusBackdropUrl() }
+        )
         Box(
             Modifier
                 .fillMaxSize()
@@ -366,6 +374,7 @@ internal fun CinemaSearchPage(
                             toKeys = ::backToKeys,
                             focus = ::focus,
                             onOpen = { returnTo = "hit:${it.key}"; act.onOpen(it.item, it.source) },
+                            onBackdrop = { backdropItem = it },
                             act = { act }
                         )
                     } else {
@@ -896,6 +905,7 @@ private fun LazyListScope.results(
     toKeys: () -> Boolean,
     focus: (String?) -> Boolean,
     onOpen: (Hit) -> Unit,
+    onBackdrop: (MetaPreview) -> Unit,
     act: () -> CinemaSearchActions
 ) {
     val toFilter = { focus("filter:${filter.name}") }
@@ -946,6 +956,7 @@ private fun LazyListScope.results(
                             size = cardSize,
                             isWatched = isWatched(hit.item),
                             onFocus = {
+                                onBackdrop(hit.item)
                                 act().onFocus(hit.item)
                                 if (filter != SearchFilter.TOP && index >= shown.size - 6) {
                                     state.catalogRows
