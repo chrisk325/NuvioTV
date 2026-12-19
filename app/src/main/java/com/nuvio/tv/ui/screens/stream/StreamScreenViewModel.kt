@@ -143,7 +143,10 @@ class StreamScreenViewModel @Inject constructor(
         groupStreamsByProvider(if (filter == null) all else all.filter { it.addonGroupName == filter })
             .sortedForDisplay(sort)
     private var streamBadgePresentationRequestId = 0L
-    private var badgedAddonNames: Set<String> = emptySet()
+    // Streams already matched against the badge rules, by [badgeMergeKey]. Kept per stream rather than
+    // per add-on: an add-on can send more results after its first batch, and those need badges too.
+    @Volatile private var badgedStreamKeys: Set<String> = emptySet()
+    @Volatile private var badgeRescanRequested = false
     private var playbackMetaVideos: List<Video>? = null
 
     private val embeddedStreamGroupName: String by lazy {
@@ -250,26 +253,29 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     private fun scheduleStreamBadgePresentation(groups: List<AddonStreams>) {
-        // Only process addon groups that haven't been badged yet
-        val newGroups = groups.filter { it.addonName !in badgedAddonNames }
-        if (newGroups.isEmpty()) return
+        val badged = badgedStreamKeys
+        if (groups.all { group -> group.streams.all { it.badgeMergeKey() in badged } }) return
 
-        // Don't cancel a running job — let it finish its current addons.
-        // After it completes, it will check for any new addons that arrived.
-        if (streamBadgePresentationJob?.isActive == true) return
+        // A running job picks up whatever arrived once it finishes its current streams.
+        if (streamBadgePresentationJob?.isActive == true) {
+            badgeRescanRequested = true
+            return
+        }
 
         streamBadgePresentationJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             // Nothing can match without active filters, so skip rebuilding the
             // stream lists for every chunk.
-            if (!streamBadgePresentation.hasActiveFilters()) {
-                badgedAddonNames = badgedAddonNames + newGroups.map { it.addonName }.toSet()
-                return@launch
-            }
-            var pending = newGroups
-            while (pending.isNotEmpty()) {
-                val allNewStreams = pending.flatMap { it.streams }
-                val chunks = allNewStreams.chunked(5)
-                for (chunk in chunks) {
+            if (!streamBadgePresentation.hasActiveFilters()) return@launch
+            while (true) {
+                badgeRescanRequested = false
+                val pending = _uiState.value.addonStreams
+                    .flatMap { it.streams }
+                    .filter { it.badgeMergeKey() !in badgedStreamKeys }
+                    .distinctBy { it.badgeMergeKey() }
+                if (pending.isEmpty()) {
+                    if (badgeRescanRequested) continue else break
+                }
+                for (chunk in pending.chunked(5)) {
                     ensureActive()
                     val chunkGroup = AddonStreams(addonName = "", addonLogo = null, streams = chunk)
                     val badgedChunk = streamBadgePresentation.apply(listOf(chunkGroup))
@@ -280,10 +286,16 @@ class StreamScreenViewModel @Inject constructor(
                         val updatedAddonStreams = state.addonStreams.map { group ->
                             group.copy(
                                 streams = group.streams.map { stream ->
-                                    badgedByKey[stream.badgeMergeKey()] ?: stream
+                                    val badgedStream = badgedByKey[stream.badgeMergeKey()]
+                                    if (badgedStream != null && badgedStream.badges.isNotEmpty() && badgedStream.badges != stream.badges) {
+                                        stream.copy(badges = badgedStream.badges)
+                                    } else {
+                                        stream
+                                    }
                                 }
                             )
                         }
+                        if (updatedAddonStreams == state.addonStreams) return@updateUiStateIfChanged state
                         val updatedAllStreams = updatedAddonStreams.flattenInSearchOrder()
                         val currentFilter = state.selectedAddonFilter
                         val fullFiltered = presentedStreams(updatedAllStreams, currentFilter, state.sortMode)
@@ -298,12 +310,8 @@ class StreamScreenViewModel @Inject constructor(
                                 else fullFiltered.subList(0, pageEnd)
                         )
                     }
+                    badgedStreamKeys = badgedStreamKeys + chunk.map { it.badgeMergeKey() }
                 }
-                // Mark processed addons as done
-                badgedAddonNames = badgedAddonNames + pending.map { it.addonName }.toSet()
-                // Check if new addons arrived while we were processing
-                val currentAddons = _uiState.value.addonStreams
-                pending = currentAddons.filter { it.addonName !in badgedAddonNames }
             }
         }
     }
@@ -442,7 +450,7 @@ class StreamScreenViewModel @Inject constructor(
         streamBadgePresentationJob?.cancel()
         streamBadgePresentationRequestId += 1
         if (forceRefresh || _uiState.value.addonStreams.isEmpty()) {
-            badgedAddonNames = emptySet()
+            badgedStreamKeys = emptySet()
         }
         sourceChipErrorDismissJob?.cancel()
         val newScope = kotlinx.coroutines.CoroutineScope(viewModelScope.coroutineContext + kotlinx.coroutines.SupervisorJob())

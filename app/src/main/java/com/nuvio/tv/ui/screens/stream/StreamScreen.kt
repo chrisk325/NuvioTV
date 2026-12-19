@@ -1446,6 +1446,7 @@ private fun StreamCard(
     val streamName = remember(stream, unknownStreamLabel) { stream.getDisplayNameOrNull() ?: unknownStreamLabel }
     val streamDescription = remember(stream) { stream.getDisplayDescription() }
     val hasBadges = stream.badges.isNotEmpty() || (showFileSizeBadges && stream.behaviorHints?.videoSize != null) || reserveBadgeSpace
+    val badgeSource = remember(stream) { cinemaSources(listOf(stream), HashMap()).first() }
     val cardShape = RoundedCornerShape(NuvioTheme.radii.md)
     val hasGradientFocusRing = NuvioTheme.palette.focusRingGradient.size > 1
 
@@ -1566,20 +1567,15 @@ private fun StreamCard(
                     }
                 }
 
-                if (hasBadges && badgePlacement == StreamBadgePlacement.BOTTOM) {
-                    if (stream.badges.isNotEmpty() || (showFileSizeBadges && stream.behaviorHints?.videoSize != null)) {
-                        StreamBadgeChips(
-                            badges = stream.badges,
-                            fileSizeBytes = stream.behaviorHints?.videoSize,
-                            showFileSizeBadge = showFileSizeBadges,
-                            animate = shouldAnimateBadges,
-                            focused = isFocused,
-                            modifier = Modifier.padding(top = NuvioTheme.spacing.xxs)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.height(22.dp))
-                    }
-                }
+                // Every card gets a badge strip underneath: the release's own facts, then the
+                // add-on's badges (unless those were asked for above the title).
+                SourceBadgeStrip(
+                    source = badgeSource,
+                    ink = NuvioTheme.colors.TextPrimary,
+                    focused = isFocused,
+                    withStreamBadges = badgePlacement != StreamBadgePlacement.TOP,
+                    modifier = Modifier.padding(top = NuvioTheme.spacing.xxs)
+                )
             }
 
             if (showAddonLogo) {
