@@ -198,13 +198,40 @@ internal fun CinemaEpisode(
                         episode.overview?.trim().orEmpty(), style = EpisodeText, color = ink,
                         maxLines = 4, overflow = TextOverflow.Ellipsis
                     )
-                    val line = remember(episode.released, rating) {
-                        listOfNotNull(
-                            episode.released?.let(::cinemaDate),
-                            rating?.takeIf { it > 0 }?.let { "IMDb " + String.format(Locale.getDefault(), "%.1f", it) }
-                        ).joinToString(" · ")
+                    // Air date and IMDb rating stand out from the description: brighter, bolder,
+                    // and the rating carries the IMDb logo as elsewhere in the app.
+                    val date = remember(episode.released) { episode.released?.let(::cinemaDate) }
+                    val score = remember(rating) {
+                        rating?.takeIf { it > 0 }?.let { String.format(Locale.getDefault(), "%.1f", it) }
                     }
-                    if (line.isNotEmpty()) Text(line, style = EpisodeNumber, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (date != null || score != null) {
+                        val strong = Color.White.copy(alpha = if (textFocused) 1f else 0.85f)
+                        Row(
+                            Modifier.padding(top = 1.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (date != null) {
+                                Text(date, style = EpisodeFact, color = strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (date != null && score != null) {
+                                Text("·", style = EpisodeFact, color = ink, maxLines = 1)
+                            }
+                            if (score != null) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    com.nuvio.tv.ui.components.ImdbRatingSourceLabel(
+                                        logoModifier = Modifier.width(30.dp).height(15.dp),
+                                        textStyle = EpisodeFact,
+                                        textColor = strong
+                                    )
+                                    Text(score, style = EpisodeFact, color = strong, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -214,6 +241,7 @@ internal fun CinemaEpisode(
 private val EpisodeNumber = cinemaText(11.5f, 16f)
 private val EpisodeTitle = cinemaText(15.5f, 19f, FontWeight.SemiBold)
 private val EpisodeText = cinemaText(12.5f, 17f)
+private val EpisodeFact = cinemaText(12.5f, 17f, FontWeight.SemiBold)
 
 @Composable
 private fun episodeLabel(episode: Video): String {
