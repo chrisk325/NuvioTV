@@ -147,6 +147,7 @@ internal fun DetailNextEpisodePill(
     meta: Meta,
     modifier: Modifier = Modifier,
     textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelLarge,
+    iconSize: androidx.compose.ui.unit.Dp = 16.dp,
 ) {
     val today = remember { LocalDate.now(ZoneId.systemDefault()) }
     val upcoming = remember(meta.id, meta.videos, meta.nextEpisodeToAir, today) {
@@ -179,7 +180,7 @@ internal fun DetailNextEpisodePill(
         Icon(
             imageVector = Icons.Default.CalendarMonth,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(iconSize),
             tint = NuvioTheme.colors.TextSecondary,
         )
         Text(

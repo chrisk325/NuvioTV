@@ -1179,6 +1179,9 @@ class MetaDetailsViewModel @Inject constructor(
             meta = withHandoffTrailer(enriched),
             initialNextToWatch = cachedNextToWatch
         )
+        // The "next episode airs on" pill needs an air date; look it up even when TMDB
+        // enrichment (or its details toggle) is off, or AIOMetadata gave the meta.
+        if (!isServerItem) fillNextEpisodeToAirAsync(enriched)
 
         val contentId = _effectiveContentId.value
 
@@ -1208,6 +1211,41 @@ class MetaDetailsViewModel @Inject constructor(
         val watchedEpisodes = watchedDeferred.await()
         val precomputedNextToWatch = computeNextToWatch(enriched, progressMap, watchedEpisodes)
         updateNextToWatch(precomputedNextToWatch)
+    }
+
+    /**
+     * For a running series with no future episode in its videos and none named by a provider,
+     * asks TMDB for its next episode to air, so the details page can say when it airs.
+     */
+    private fun fillNextEpisodeToAirAsync(meta: Meta) {
+        if (meta.nextEpisodeToAir != null) return
+        if (resolveTmdbContentType(meta) != ContentType.SERIES && !isSeriesLikeType(meta.apiType)) return
+        val status = meta.status?.trim()?.lowercase()
+        if (status != null && (status == "ended" || status == "canceled" || status == "cancelled")) return
+        if (findUpcomingEpisode(meta, LocalDate.now()) != null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val next = (try {
+                val tmdbId = tmdbService.ensureTmdbId(meta.id, "tv", fallbackImdbId = meta.imdbId)
+                    ?: tmdbService.ensureTmdbId(itemId, "tv", fallbackImdbId = meta.imdbId)
+                    ?: return@launch
+                val language = tmdbSettingsDataStore.settings.first().language
+                tmdbMetadataService.fetchEnrichment(
+                    tmdbId = tmdbId,
+                    contentType = ContentType.SERIES,
+                    language = language
+                )?.nextEpisodeToAir
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Failed to load next episode for ${meta.id}: ${error.message}")
+                null
+            }) ?: return@launch
+            _uiState.update { state ->
+                val current = state.meta
+                if (current == null || current.id != meta.id || current.nextEpisodeToAir != null) state
+                else state.copy(meta = current.copy(nextEpisodeToAir = next))
+            }
+        }
     }
 
     private fun NextToWatch.resolveForMeta(meta: Meta): NextToWatch? {

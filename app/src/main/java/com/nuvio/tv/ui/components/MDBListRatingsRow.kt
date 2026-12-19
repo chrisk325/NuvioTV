@@ -22,6 +22,8 @@ import com.nuvio.tv.domain.model.RottenTomatoesStatus
 import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 
 @Composable
 fun MDBListRatingsRow(
@@ -29,7 +31,9 @@ fun MDBListRatingsRow(
     modifier: Modifier = Modifier,
     maxItems: Int = Int.MAX_VALUE,
     order: List<String> = MDBListSettings.DEFAULT_RATING_ORDER,
-    iconSize: Dp = NuvioTheme.spacing.xl
+    iconSize: Dp = NuvioTheme.spacing.xl,
+    textStyle: TextStyle? = null,
+    textColor: Color? = null
 ) {
     val orderedProviders = remember(ratings, maxItems, order) {
         order.filter { provider -> getRatingValue(ratings, provider) != null }
@@ -43,7 +47,14 @@ fun MDBListRatingsRow(
     ) {
         orderedProviders.forEach { provider ->
             val rating = getRatingValue(ratings, provider) ?: return@forEach
-            RatingBadge(provider = provider, rating = rating, ratings = ratings, iconSize = iconSize)
+            RatingBadge(
+                provider = provider,
+                rating = rating,
+                ratings = ratings,
+                iconSize = iconSize,
+                textStyle = textStyle ?: MaterialTheme.typography.labelMedium,
+                textColor = textColor ?: NuvioTheme.extendedColors.textSecondary
+            )
         }
     }
 }
@@ -53,7 +64,9 @@ private fun RatingBadge(
     provider: String,
     rating: Double,
     ratings: MDBListRatings,
-    iconSize: Dp = NuvioTheme.spacing.xl
+    iconSize: Dp = NuvioTheme.spacing.xl,
+    textStyle: TextStyle,
+    textColor: Color
 ) {
     val squareIconSize = iconSize * 0.75f
 
@@ -113,8 +126,8 @@ private fun RatingBadge(
         }
         Text(
             text = formatMDBListRating(provider, rating),
-            style = MaterialTheme.typography.labelMedium,
-            color = NuvioTheme.extendedColors.textSecondary
+            style = textStyle,
+            color = textColor
         )
     }
 }

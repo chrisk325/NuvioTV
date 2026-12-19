@@ -264,9 +264,9 @@ fun HeroContentSection(
                         .then(
                             if (cinema) {
                                 Modifier
-                                    .padding(bottom = if (isTrailerPlaying) logoBottomPadding else 11.5.dp)
-                                    .height(if (isTrailerPlaying) 50.dp else 63.dp)
-                                    .width(210.dp)
+                                    .padding(bottom = if (isTrailerPlaying) logoBottomPadding else 14.dp)
+                                    .height(if (isTrailerPlaying) 80.dp else 110.dp)
+                                    .width(if (isTrailerPlaying) 300.dp else 420.dp)
                             } else {
                                 Modifier
                                     .height(logoHeight)
@@ -288,12 +288,12 @@ fun HeroContentSection(
                     Text(
                         text = meta.name,
                         style = if (cinema) {
-                            com.nuvio.tv.ui.screens.home.cinema.cinemaText(37f, 41f, FontWeight.Bold)
+                            com.nuvio.tv.ui.screens.home.cinema.cinemaText(54f, 60f, FontWeight.Bold)
                         } else {
                             MaterialTheme.typography.displayMedium
                         },
                         color = NuvioTheme.colors.TextPrimary,
-                        modifier = Modifier.cinemaEnter(0).padding(bottom = if (cinema) 11.5.dp else NuvioTheme.spacing.sm)
+                        modifier = Modifier.cinemaEnter(0).padding(bottom = if (cinema) 14.dp else NuvioTheme.spacing.sm)
                             .onSizeChanged { titleTextWidthPx = it.width }
                     )
                 }
@@ -437,23 +437,37 @@ fun HeroContentSection(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         if (mdbListRatings?.isEmpty() == false) {
-                            MDBListRatingsRow(ratings = mdbListRatings, order = mdbListRatingOrder)
+                            MDBListRatingsRow(
+                                ratings = mdbListRatings,
+                                order = mdbListRatingOrder,
+                                iconSize = 36.dp,
+                                textStyle = com.nuvio.tv.ui.screens.home.cinema.cinemaText(15f, 19f, FontWeight.SemiBold),
+                                textColor = Color.White
+                            )
                             Spacer(modifier = Modifier.height(14.dp))
                         }
 
+                        // The hero has a fixed height: with the ratings row shown, the tagline and
+                        // synopsis give up a line each so the buttons stay on screen.
+                        val roomy = mdbListRatings?.isEmpty() != false
                         // The title's catchphrase, as on the Modern page, above the synopsis.
                         meta.tagline?.trim()?.takeIf { it.isNotEmpty() }?.let { tagline ->
                             Text(
                                 text = tagline,
-                                style = com.nuvio.tv.ui.screens.home.cinema.cinemaText(13f, 17f, FontWeight.Light)
+                                style = com.nuvio.tv.ui.screens.home.cinema.cinemaText(21f, 27f, FontWeight.Bold)
                                     .copy(
                                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                        textDirection = tagline.contentTextDirection()
+                                        textDirection = tagline.contentTextDirection(),
+                                        shadow = androidx.compose.ui.graphics.Shadow(
+                                            Color.Black.copy(alpha = 0.6f),
+                                            androidx.compose.ui.geometry.Offset(0f, 2f),
+                                            6f
+                                        )
                                     ),
-                                color = Color.White.copy(alpha = 0.88f),
-                                maxLines = 2,
+                                color = Color.White,
+                                maxLines = if (roomy) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.cinemaEnter(2).width(330.dp).padding(bottom = 7.dp)
+                                modifier = Modifier.cinemaEnter(2).width(620.dp).padding(bottom = 8.dp)
                             )
                         }
 
@@ -461,12 +475,12 @@ fun HeroContentSection(
                         meta.description?.takeIf { it.isNotBlank() }?.let { description ->
                             Text(
                                 text = description,
-                                style = com.nuvio.tv.ui.screens.home.cinema.cinemaText(11.75f, 15f)
+                                style = com.nuvio.tv.ui.screens.home.cinema.cinemaText(17.5f, 24f, FontWeight.Medium)
                                     .copy(textDirection = description.contentTextDirection()),
-                                color = Color.White.copy(alpha = 0.72f),
-                                maxLines = 4,
+                                color = Color.White.copy(alpha = 0.92f),
+                                maxLines = if (roomy) 3 else 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.cinemaEnter(2).width(330.dp)
+                                modifier = Modifier.cinemaEnter(2).width(620.dp)
                             )
                         }
 
@@ -491,8 +505,9 @@ fun HeroContentSection(
                         // The next episode still to air, for a running series, as on the Modern page.
                         DetailNextEpisodePill(
                             meta = meta,
-                            textStyle = com.nuvio.tv.ui.screens.home.cinema.cinemaText(11.75f, 15f, FontWeight.Medium),
-                            modifier = Modifier.cinemaEnter(2).padding(top = 10.dp)
+                            textStyle = com.nuvio.tv.ui.screens.home.cinema.cinemaText(15f, 19f, FontWeight.SemiBold),
+                            iconSize = 20.dp,
+                            modifier = Modifier.cinemaEnter(2).padding(top = 12.dp)
                         )
                         Spacer(modifier = Modifier.height(16.5.dp))
                         Box(Modifier.cinemaEnter(3).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
