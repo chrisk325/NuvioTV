@@ -158,6 +158,8 @@ private const val HOME_ROW_LOAD_MORE_SCREENS_AHEAD = 4
 
 /** How far a home card pops out when focused: 5%, a slight lift that stays clear of neighbours. */
 private const val MODERN_CARD_FOCUSED_SCALE = 1.05f
+// Extra room either side of the focused card in Cinema mode.
+private val CINEMA_FOCUSED_CARD_GAP = 18.dp
 
 internal val LocalVerticalRowsScrolling = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
@@ -992,8 +994,27 @@ internal fun ModernRowSection(
                         }
                     }
 
+                    // Cinema mode opens a gap either side of the focused card so its expanded,
+                    // lifted picture has room between its neighbours.
+                    var cardFocused by remember { mutableStateOf(false) }
+                    val focusGap by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (cinemaRows && cardFocused) CINEMA_FOCUSED_CARD_GAP else 0.dp,
+                        animationSpec = com.nuvio.tv.ui.theme.CinemaTokens.stage.let {
+                            androidx.compose.animation.core.spring(
+                                dampingRatio = it.dampingRatio,
+                                stiffness = it.stiffness,
+                                visibilityThreshold = androidx.compose.ui.unit.Dp.VisibilityThreshold
+                            )
+                        },
+                        label = "cinemaFocusGap"
+                    )
                     // Keep the focused card above its neighbours so its pop-out is never covered.
-                    Box(modifier = Modifier.raiseOnFocusWithin()) {
+                    Box(
+                        modifier = Modifier
+                            .raiseOnFocusWithin()
+                            .onFocusChanged { if (cardFocused != it.hasFocus) cardFocused = it.hasFocus }
+                            .padding(horizontal = focusGap)
+                    ) {
                         when (val payload = item.payload) {
                             is ModernPayload.ContinueWatching -> {
                                 ModernContinueWatchingRowItem(
