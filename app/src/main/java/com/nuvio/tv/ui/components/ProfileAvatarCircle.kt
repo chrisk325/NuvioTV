@@ -33,8 +33,12 @@ fun ProfileAvatarCircle(
     avatarImageUrl: String? = null,
     imageCrossfade: Boolean = true
 ) {
-    val avatarColor = runCatching { Color(android.graphics.Color.parseColor(colorHex)) }
-        .getOrDefault(NuvioPrimitives.blue500)
+    // The Cinema look keeps initials on one flat grey.
+    val avatarColor = if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+        Color(0xFF6A6C6B)
+    } else {
+        runCatching { Color(android.graphics.Color.parseColor(colorHex)) }.getOrDefault(NuvioPrimitives.blue500)
+    }
     val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
     val fontSize = (size.value * 0.4f).sp
     val context = LocalContext.current

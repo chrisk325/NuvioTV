@@ -1,5 +1,8 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.nuvio.tv.ui.screens.home.continueWatchingItemKey
 
 import android.view.KeyEvent as AndroidKeyEvent
@@ -67,7 +70,10 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
 import com.nuvio.tv.ui.screens.home.canMarkWatched
+import com.nuvio.tv.ui.screens.home.cinema.ContinueWatchingFace
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.theme.CinemaTokens
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -89,6 +95,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.TextStyle
 import com.nuvio.tv.domain.model.CardDepthStyle
 import kotlinx.coroutines.delay
+import androidx.compose.ui.draw.blur
 
 private val BadgeShape = RoundedCornerShape(NuvioTheme.radii.xs)
 private val CwNewEpisodeBadgeColor = Color(0xFF1D4ED8)
@@ -133,6 +140,8 @@ fun ContinueWatchingSection(
     onDetailsClick: (ContinueWatchingItem) -> Unit = onItemClick,
     onRemoveItem: (ContinueWatchingItem) -> Unit,
     onStartFromBeginning: (ContinueWatchingItem) -> Unit = {},
+    /** Play from the long-press menu; unlike [onItemClick] it never opens the details page. */
+    onPlayItem: (ContinueWatchingItem) -> Unit = onItemClick,
     showManualPlayOption: Boolean = false,
     onPlayManually: (ContinueWatchingItem) -> Unit = {},
     onMarkWatched: (ContinueWatchingItem) -> Unit = {},
@@ -180,19 +189,26 @@ fun ContinueWatchingSection(
         }
     }
 
-    Column(modifier = modifier.then(
+    val rowFocused = remember { mutableStateOf(false) }
+    val sideInset = if (LocalCinemaStyle.current) CinemaTokens.SideMargin else NuvioTheme.spacing.xxxl
+    Column(modifier = modifier.onFocusChanged { rowFocused.value = it.hasFocus }.then(
         if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier
     )) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.lg),
+                .padding(
+                    start = sideInset,
+                    end = sideInset,
+                    bottom = if (LocalCinemaStyle.current) 8.dp else NuvioTheme.spacing.lg
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title ?: stringResource(R.string.continue_watching),
-                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.rowTitleMotion(rowFocused),
+                style = if (LocalCinemaStyle.current) cinemaRowTitleStyle() else MaterialTheme.typography.headlineMedium,
                 color = NuvioTheme.colors.TextPrimary
             )
         }
@@ -201,15 +217,29 @@ fun ContinueWatchingSection(
         val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
+        val cinemaScroll = LocalCinemaStyle.current
         // Focus stays on the middle card; the row clamps, so the end cards reach the edges.
-        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl) {
-            val startPx = with(density) { NuvioTheme.spacing.xxxl.toPx() }
-            NuvioScrollDefaults.centeredRowSpec(defaultBringIntoViewSpec, startPx, isRtl)
+        // The Cinema look instead keeps the row still while the focused card is on screen.
+        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl, cinemaScroll) {
+            if (cinemaScroll) {
+                val startPx = with(density) { sideInset.roundToPx() }
+                @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+                object : BringIntoViewSpec {
+                    override val scrollAnimationSpec: AnimationSpec<Float> =
+                        defaultBringIntoViewSpec.scrollAnimationSpec
+                    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                        CinemaTokens.rowScrollDistance(offset, size, containerSize, startPx.toFloat())
+                }
+            } else {
+                val startPx = with(density) { NuvioTheme.spacing.xxxl.toPx() }
+                NuvioScrollDefaults.centeredRowSpec(defaultBringIntoViewSpec, startPx, isRtl)
+            }
         }
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
         LazyRow(
             modifier = Modifier
+                .then(if (LocalCinemaStyle.current) Modifier.shadowRoom(CinemaShadow.Room) else Modifier)
                 .fillMaxWidth()
                 .focusRequester(rowFocusRequester)
                 .focusRestorer {
@@ -222,8 +252,12 @@ fun ContinueWatchingSection(
                         ?: FocusRequester.Default
                 }
                 .focusGroup(),
-            contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg),
+            contentPadding = PaddingValues(
+                start = sideInset,
+                end = sideInset,
+                bottom = if (LocalCinemaStyle.current) CinemaShadow.Room else 0.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(if (LocalCinemaStyle.current) CinemaTokens.CardGap else NuvioTheme.spacing.lg),
             state = listState
         ) {
             itemsIndexed(
@@ -288,6 +322,10 @@ fun ContinueWatchingSection(
             onStartFromBeginning = {
                 onStartFromBeginning(menuItem)
                 optionsItem = null
+            },
+            onPlay = {
+                optionsItem = null
+                onPlayItem(menuItem)
             },
             showPlayManually = showManualPlayOption,
             onPlayManually = {
@@ -622,7 +660,10 @@ fun ContinueWatchingCard(
     val bgCardColor = NuvioTheme.colors.BackgroundCard
     val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
-    LightweightCard(
+    val cinema = LocalCinemaStyle.current
+    // On the Cinema home the artwork stays clean and the text sits under the focused card.
+    val cinemaCard = cinema && !isPosterStyle && !isWideStyle
+    val card: @Composable () -> Unit = { LightweightCard(
         onClick = {
             if (longPressTriggered) {
                 longPressTriggered = false
@@ -734,7 +775,7 @@ fun ContinueWatchingCard(
                     )
                     .clip(cwClipShape)
                     .then(
-                        if (textBelowArtwork && isFocused) {
+                        if (textBelowArtwork && isFocused && !cinema) {
                             Modifier.border(
                                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                                 shape = cwClipShape
@@ -822,8 +863,20 @@ fun ContinueWatchingCard(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(NuvioTheme.spacing.sm)
-                            .clip(BadgeShape)
-                            .background(badgeBackground)
+                            .then(
+                                if (cinema) {
+                                    Modifier.glass(
+                                        BadgeShape,
+                                        fill = if (nextUp?.isReleaseAlert == true || nextUp?.isPremiere == true) {
+                                            badgeBackground
+                                        } else {
+                                            Color.Black.copy(alpha = 0.55f)
+                                        }
+                                    )
+                                } else {
+                                    Modifier.clip(BadgeShape).background(badgeBackground)
+                                }
+                            )
                             .padding(horizontal = NuvioTheme.spacing.sm, vertical = NuvioTheme.spacing.xs)
                     ) {
                         Text(
@@ -866,7 +919,7 @@ fun ContinueWatchingCard(
                                     .fillMaxWidth(progressFraction)
                                     .clip(RoundedCornerShape(1.5.dp))
                                     .height(3.dp)
-                                    .background(NuvioTheme.colors.Secondary)
+                                    .background(if (cinema) Color.White else NuvioTheme.colors.Secondary)
                             )
                         }
                     }
@@ -914,6 +967,39 @@ fun ContinueWatchingCard(
                 }
             }
         }
+    } }
+    if (cinemaCard) {
+        LightweightBoxCard(
+            onClick = onClick,
+            shape = cwCardShape,
+            containerColor = com.nuvio.tv.ui.screens.home.cinema.CardBlank,
+            cinemaScale = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.CONTINUE_SCALE,
+            modifier = modifier
+                .size(cardWidth, imageHeight)
+                .then(com.nuvio.tv.ui.screens.home.cinema.rememberHoldKeys(onLongPress))
+                .semantics { contentDescription = titleText }
+        ) {
+            // What is left for something begun, what is coming for something new.
+            val state = badgeText
+            ContinueWatchingFace(
+                picture = imageRequest.takeUnless { effectiveImageModel.isNullOrBlank() },
+                onPictureError = {
+                    if (!usesFallbackImage && effectiveImageModel != null) {
+                        brokenImageUrls.add(effectiveImageModel)
+                        if (fallbackImageModel != null && fallbackImageModel != effectiveImageModel) {
+                            usesFallbackImage = true
+                        }
+                    }
+                },
+                name = titleText,
+                progress = progress?.let { progressFraction },
+                label = listOfNotNull(episodeStr, state).joinToString(" · "),
+                focused = isFocused
+            )
+            if (item.shufflePlayback) EpisodeShuffleBadge(Modifier.align(Alignment.TopStart))
+        }
+    } else {
+        card()
     }
 }
 
@@ -1123,12 +1209,41 @@ fun ContinueWatchingOptionsDialog(
     onStartFromBeginning: () -> Unit = {},
     showPlayManually: Boolean = false,
     onPlayManually: () -> Unit = {},
-    onMarkWatched: () -> Unit = {}
+    onMarkWatched: () -> Unit = {},
+    onPlay: () -> Unit = {}
 ) {
     val isPlayEnabled = LocalPlaybackAvailability.current.canStream(item)
     val title = when (item) {
         is ContinueWatchingItem.InProgress -> item.progress.name
         is ContinueWatchingItem.NextUp -> item.info.name
+    }
+
+    if (LocalCinemaStyle.current) {
+        val play = stringResource(R.string.hero_play)
+        val details = stringResource(R.string.cw_action_go_to_details)
+        val manual = stringResource(R.string.play_manually)
+        val restart = stringResource(R.string.cw_action_start_from_beginning)
+        val watched = stringResource(R.string.hero_mark_watched)
+        val remove = stringResource(R.string.cw_action_remove)
+        CinemaContextMenu(
+            title = title,
+            onDismiss = onDismiss,
+            items = buildList {
+                if (isPlayEnabled) add(CinemaMenuItem(play, CinemaMenuIcons.Play, onClick = onPlay))
+                add(CinemaMenuItem(details, CinemaMenuIcons.Details, onClick = onDetails))
+                if (item is ContinueWatchingItem.InProgress && isPlayEnabled) {
+                    add(CinemaMenuItem(restart, CinemaMenuIcons.Restart, onClick = onStartFromBeginning))
+                }
+                if (showPlayManually && isPlayEnabled) {
+                    add(CinemaMenuItem(manual, CinemaMenuIcons.Play, onClick = onPlayManually))
+                }
+                if (item.canMarkWatched()) {
+                    add(CinemaMenuItem(watched, CinemaMenuIcons.Added, onClick = onMarkWatched))
+                }
+                add(CinemaMenuItem(remove, CinemaMenuIcons.Remove, onClick = onRemove))
+            }
+        )
+        return
     }
 
     val detailsFocusRequester = remember { FocusRequester() }

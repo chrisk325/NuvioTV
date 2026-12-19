@@ -1,5 +1,6 @@
 package com.nuvio.tv.core.sync
 
+import com.nuvio.tv.ui.components.AvatarPresets
 import android.os.SystemClock
 import android.util.Log
 import com.nuvio.tv.core.auth.AuthManager
@@ -76,7 +77,7 @@ class ProfileSyncService @Inject constructor(
                             put("avatar_color_hex", profile.avatarColorHex)
                             put("uses_primary_addons", profile.usesPrimaryAddons)
                             put("uses_primary_plugins", profile.usesPrimaryPlugins)
-                            put("avatar_id", if (profile.avatarUrl.isNullOrBlank()) profile.avatarId else null)
+                            put("avatar_id", if (profile.avatarUrl.isNullOrBlank()) profile.avatarId?.takeUnless(AvatarPresets::isPreset) else null)
                             put("avatar_url", profile.avatarUrl?.takeIf { it.isNotBlank() })
                             put("profile_background_id", profile.profileBackgroundId)
                             put("profile_background_url", profile.profileBackgroundUrl?.takeIf { it.isNotBlank() })
@@ -112,6 +113,9 @@ class ProfileSyncService @Inject constructor(
 
                 Log.d(TAG, "pullFromRemote: fetched ${remote.size} profiles from Supabase")
 
+                val localPresets = profileManager.profiles.value
+                    .filter { AvatarPresets.isPreset(it.avatarId) }
+                    .associate { it.id to it.avatarId }
                 val profiles = remote.map { entry ->
                     UserProfile(
                         id = entry.profileIndex,
@@ -119,7 +123,9 @@ class ProfileSyncService @Inject constructor(
                         avatarColorHex = entry.avatarColorHex,
                         usesPrimaryAddons = entry.usesPrimaryAddons,
                         usesPrimaryPlugins = entry.usesPrimaryPlugins,
-                        avatarId = entry.avatarId,
+                        // The server does not know the built-in presets, so keep the one chosen here.
+                        avatarId = entry.avatarId
+                            ?: localPresets[entry.profileIndex].takeIf { entry.avatarUrl.isNullOrBlank() },
                         avatarUrl = entry.avatarUrl,
                         profileBackgroundId = entry.profileBackgroundId,
                         profileBackgroundUrl = entry.profileBackgroundUrl

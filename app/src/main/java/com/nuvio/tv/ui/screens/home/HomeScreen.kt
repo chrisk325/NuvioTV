@@ -93,7 +93,13 @@ fun HomeScreen(
     onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit = { _, _, _ -> },
-    onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> }
+    onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
+    onPlayItem: (MetaPreview) -> Unit = {},
+    onOpenGenre: (genre: String, name: String, colour: Int) -> Unit = { _, _, _ -> },
+    onOpenAddon: (addonBaseUrl: String, name: String) -> Unit = { _, _ -> },
+    onOpenAddons: () -> Unit = {},
+    onOpenCollection: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
+    onOpenMovies: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // Content caches: download every poster of every Home row and the artwork of every hero
@@ -245,13 +251,17 @@ fun HomeScreen(
         }
     }
 
+    val cinemaStyle = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val posterCardStyle = remember(
         uiState.posterCardWidthDp,
-        uiState.posterCardCornerRadiusDp
+        uiState.posterCardCornerRadiusDp,
+        cinemaStyle
     ) {
-        val computedHeightDp = (uiState.posterCardWidthDp * 1.5f).roundToInt()
+        // The standard size is a touch wider on the Cinema home; a size picked in Settings is kept.
+        val widthDp = if (cinemaStyle && uiState.posterCardWidthDp == 126) 130 else uiState.posterCardWidthDp
+        val computedHeightDp = (widthDp * 1.5f).roundToInt()
         PosterCardStyle(
-            width = uiState.posterCardWidthDp.dp,
+            width = widthDp.dp,
             height = computedHeightDp.dp,
             cornerRadius = uiState.posterCardCornerRadiusDp.dp,
             focusedBorderWidth = PosterCardDefaults.Style.focusedBorderWidth,
@@ -391,6 +401,10 @@ fun HomeScreen(
                         visible = showHomeContentWithAnimation,
                         enter = if (hasShownInitialHomeContent) {
                             EnterTransition.None
+                        } else if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+                            val ease = com.nuvio.tv.ui.theme.CinemaTokens.easeOut
+                            fadeIn(tween(600, easing = ease)) +
+                                slideInVertically(tween(600, easing = ease)) { it / 20 }
                         } else {
                             fadeIn(animationSpec = tween(320)) +
                                 slideInVertically(
@@ -412,7 +426,14 @@ fun HomeScreen(
                                 onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAllStable,
                                 onNavigateToFolderDetail = onNavigateToFolderDetailStable,
                                 isCatalogItemWatched = isCatalogItemWatched,
-                                onCatalogItemLongPress = onCatalogItemLongPress
+                                onCatalogItemLongPress = onCatalogItemLongPress,
+                                onContinueWatchingPlay = onContinueWatchingClick,
+                                onPlayItem = onPlayItem,
+                                onOpenGenre = onOpenGenre,
+                                onOpenAddon = onOpenAddon,
+                                onOpenAddons = onOpenAddons,
+                                onOpenCollection = onOpenCollection,
+                                onOpenMovies = onOpenMovies
                             )
 
                             HomeLayout.GRID -> GridHomeRoute(
@@ -430,7 +451,7 @@ fun HomeScreen(
                                 onCatalogItemLongPress = onCatalogItemLongPress
                             )
 
-                            HomeLayout.MODERN -> ModernHomeRoute(
+                            HomeLayout.MODERN, HomeLayout.CINEMA -> ModernHomeRoute(
                                 viewModel = viewModel,
                                 uiState = uiState,
                                 onNavigateToDetail = onNavigateToDetailStable,
@@ -486,8 +507,15 @@ fun HomeScreen(
         val item = selectedPoster.item
         val statusKey = homeItemStatusKey(item.id, item.apiType)
         val isSeries = isSeriesLikeType(item.apiType)
+        val playPoster = com.nuvio.tv.ui.components.LocalPlayPoster.current
         HomePosterOptionsDialog(
             title = item.name,
+            onPlay = playPoster?.let { play ->
+                {
+                    posterOptionsTarget = null
+                    play(item, selectedPoster.addonBaseUrl)
+                }
+            },
             isInLibrary = uiState.posterLibraryMembership[statusKey] == true,
             isLibraryPending = statusKey in uiState.posterLibraryPending,
             showManageLists = true,
@@ -562,11 +590,28 @@ private fun ClassicHomeRoute(
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     isCatalogItemWatched: (MetaPreview) -> Boolean,
-    onCatalogItemLongPress: (MetaPreview, String) -> Unit
+    onCatalogItemLongPress: (MetaPreview, String) -> Unit,
+    onContinueWatchingPlay: (ContinueWatchingItem) -> Unit,
+    onPlayItem: (MetaPreview) -> Unit,
+    onOpenGenre: (String, String, Int) -> Unit,
+    onOpenAddon: (String, String) -> Unit,
+    onOpenAddons: () -> Unit,
+    onOpenCollection: (String, String, String, Int) -> Unit,
+    onOpenMovies: () -> Unit
 ) {
     val focusState by viewModel.focusState.collectAsStateWithLifecycle()
     val scrollToTopTrigger by viewModel.scrollToTopTrigger.collectAsStateWithLifecycle()
     ClassicHomeContent(
+        cinema = uiState.homeLayout == HomeLayout.CINEMA,
+        onHeroPlay = onPlayItem,
+        onOpenGenre = onOpenGenre,
+        onOpenAddons = onOpenAddons,
+        onOpenCollection = onOpenCollection,
+        onOpenMovies = onOpenMovies,
+        onContinueWatchingPlay = onContinueWatchingPlay,
+        onHeroToggleLibrary = remember(viewModel) {
+            { item: MetaPreview -> viewModel.openPosterListPicker(item, item.sourceAddonBaseUrl) }
+        },
         uiState = uiState,
         posterCardStyle = posterCardStyle,
         focusState = focusState,
@@ -764,8 +809,26 @@ private fun HomePosterOptionsDialog(
     onToggleWatched: () -> Unit,
     extraOptions: @Composable () -> Unit = {},
     /** Opens the list picker: the Nuvio library's statuses and any connected tracker's lists. */
-    onManageLists: () -> Unit = {}
+    onManageLists: () -> Unit = {},
+    onPlay: (() -> Unit)? = null
 ) {
+    if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+        com.nuvio.tv.ui.components.CinemaPosterMenu(
+            title = title,
+            onPlay = onPlay,
+            isInLibrary = isInLibrary,
+            isLibraryPending = isLibraryPending,
+            showManageLists = showManageLists,
+            isWatched = isWatched,
+            isWatchedPending = isWatchedPending,
+            onDismiss = onDismiss,
+            onDetails = onDetails,
+            onToggleLibrary = onToggleLibrary,
+            onToggleWatched = onToggleWatched,
+            onManageLists = onManageLists
+        )
+        return
+    }
     val primaryFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {

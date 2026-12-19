@@ -1,0 +1,399 @@
+package com.nuvio.tv.ui.navigation
+
+import android.app.Activity
+import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import android.view.View
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.delay
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.toBitmap
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.AnimationVector
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.util.lerp
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import androidx.navigation.NavHostController
+import com.nuvio.tv.data.mediaserver.ServerCatalog
+import com.nuvio.tv.ui.components.CinemaCardRest
+import com.nuvio.tv.ui.components.CinemaMenuAnchor
+import com.nuvio.tv.ui.screens.detail.CinemaShelf
+import com.nuvio.tv.ui.screens.detail.FrameRadius
+import com.nuvio.tv.ui.screens.detail.FrameSide
+import com.nuvio.tv.ui.screens.detail.FrameTop
+import com.nuvio.tv.ui.theme.CinemaTokens
+
+private const val SOURCE = "cinema.source"
+private const val BOUNDS = "cinema.bounds"
+
+internal data class CardPath(val source: String, val detail: String, val bounds: Rect) {
+    fun connects(from: NavBackStackEntry, to: NavBackStackEntry) =
+        (source == from.id && detail == to.id) || (detail == from.id && source == to.id)
+}
+
+internal class CardExpand {
+    var path by mutableStateOf<CardPath?>(null)
+
+    /** The card's overall colour; the card grows in it until the title's artwork is ready. */
+    var tint by mutableStateOf<Color?>(null)
+
+    /** A picture of the focused card, keyed by the screen it sits on. */
+    var poster by mutableStateOf<Pair<String, ImageBitmap>?>(null)
+
+    /** The title page [art] belongs to; paging on to another title must not close into it. */
+    var artFor: String? = null
+
+    /** The title's full-size artwork, when it was already loaded while the card had focus. */
+    var art by mutableStateOf<ImageBitmap?>(null)
+}
+
+/** Called by the title page once its artwork can be seen. */
+internal val LocalArtworkReady = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Average the card's pixels off the screen, so no card has to know its image. */
+private fun cardPicture(view: View, rect: Rect, onPicture: (ImageBitmap, Color) -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    var context = view.context
+    while (context !is Activity && context is ContextWrapper) context = context.baseContext
+    val window = (context as? Activity)?.window ?: return
+    val source = android.graphics.Rect(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
+    if (!source.intersect(0, 0, window.decorView.width, window.decorView.height)) return
+    val bitmap = Bitmap.createBitmap(source.width(), source.height(), Bitmap.Config.ARGB_8888)
+    runCatching {
+        PixelCopy.request(window, source, bitmap, { result ->
+            if (result == PixelCopy.SUCCESS) onPicture(bitmap.asImageBitmap(), Color(average(bitmap)))
+        }, Handler(Looper.getMainLooper()))
+    }
+}
+
+private fun average(bitmap: Bitmap): Int {
+    var r = 0
+    var g = 0
+    var b = 0
+    for (y in 0 until 12) for (x in 0 until 8) {
+        val p = bitmap.getPixel((x * 2 + 1) * bitmap.width / 16, (y * 2 + 1) * bitmap.height / 24)
+        r += p shr 16 and 255
+        g += p shr 8 and 255
+        b += p and 255
+    }
+    return android.graphics.Color.rgb(r / 96, g / 96, b / 96)
+}
+
+/** Capture before focus moves. Each detail entry owns its return path, even through playback. */
+@Composable
+internal fun rememberCardExpand(navController: NavHostController, enabled: Boolean): CardExpand {
+    val expand = remember(navController, enabled) { CardExpand() }
+    val view = LocalView.current
+    DisposableEffect(expand) {
+        var lastId: String? = null
+        var previous: CardPath? = null
+        val listener = NavController.OnDestinationChangedListener { controller, destination, args ->
+            val entry = controller.currentBackStackEntry ?: return@OnDestinationChangedListener
+            if (entry.id == lastId) return@OnDestinationChangedListener
+            val from = lastId
+            lastId = entry.id
+            val pagedFrom = previous?.takeIf {
+                CinemaShelf.paging && from == it.detail && controller.previousBackStackEntry?.id == it.source
+            }
+            val returning = previous?.takeIf { it.source == entry.id }
+            previous = null
+            expand.path = returning
+            // The card lands flat and lifts again once it is home.
+            if (returning != null) CinemaCardRest.until = SystemClock.uptimeMillis() + 350
+            if (!enabled || destination.route != Screen.Detail.route) return@OnDestinationChangedListener
+            val saved = entry.savedStateHandle
+            val pushing = from != null && controller.previousBackStackEntry?.id == from
+            if (pushing && !CinemaShelf.paging && args?.getString("playOnLoad") != "true" &&
+                !ServerCatalog.isCollection(args?.getString("itemId"), args?.getString("itemType"))
+            ) {
+                CinemaMenuAnchor.current()?.takeIf { it.hasFocus }?.windowBounds()
+                    ?.takeUnless { it.isEmpty }?.let { rect ->
+                        saved[SOURCE] = from
+                        saved[BOUNDS] = RectF(rect.left, rect.top, rect.right, rect.bottom)
+                        expand.tint = null
+                        expand.poster = null
+                        val on = from.orEmpty()
+                        cardPicture(view, rect) { picture, tint ->
+                            expand.poster = on to picture
+                            expand.tint = tint
+                        }
+                        expand.art = null
+                        expand.artFor = entry.id
+                        CinemaShelf.backdropOf(args?.getString("itemId"))?.let { url ->
+                            val context = view.context
+                            val screen = context.resources.displayMetrics
+                            context.imageLoader.enqueue(
+                                ImageRequest.Builder(context)
+                                    .data(url)
+                                    .size(screen.widthPixels, screen.heightPixels)
+                                    .target(onSuccess = { expand.art = it.toBitmap().asImageBitmap() })
+                                    .build()
+                            )
+                        }
+                    }
+            }
+            // Paging replaces the detail entry while the same shelf remains underneath.
+            if (pagedFrom != null) {
+                saved[SOURCE] = pagedFrom.source
+                val bounds = pagedFrom.bounds
+                saved[BOUNDS] = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom)
+            }
+            val source = saved.get<String>(SOURCE) ?: return@OnDestinationChangedListener
+            val rect = saved.get<RectF>(BOUNDS) ?: return@OnDestinationChangedListener
+            previous = CardPath(source, entry.id, Rect(rect.left, rect.top, rect.right, rect.bottom))
+            if (pushing && source == from) expand.path = previous
+        }
+        if (enabled) navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+    return expand
+}
+
+internal val LocalNeighbourOffset = staticCompositionLocalOf<State<Float>?> { null }
+
+/** The title's words and shading, which arrive after the artwork has grown into place. */
+internal val LocalCardInfo = staticCompositionLocalOf<State<Float>?> { null }
+
+internal val LocalCardLeaving = androidx.compose.runtime.compositionLocalOf { false }
+internal val LocalCardFrame = staticCompositionLocalOf<androidx.compose.runtime.MutableState<State<Float>?>?> { null }
+
+/**
+ * Crop the growing artwork to the interpolated card without stretching a portrait into landscape.
+ * All four corners share one radius so the GPU can clip it itself; a shape with differing corners
+ * is clipped by path, which this class of TV cannot do at full screen every frame. The lower
+ * corners slide off the bottom edge as the card grows.
+ */
+private class CardCrop(val width: Float, val inset: Float, val radius: Float, val below: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val x = (size.width - width) / 2f
+        return Outline.Rounded(
+            RoundRect(x, inset, size.width - x, size.height + below, CornerRadius(radius))
+        )
+    }
+}
+
+/** The screen underneath is rebuilt on the first frame of closing, so the card waits that out. */
+private val closeSpring: FiniteAnimationSpec<Float> = object : FiniteAnimationSpec<Float> {
+    override fun <V : AnimationVector> vectorize(converter: TwoWayConverter<Float, V>): VectorizedFiniteAnimationSpec<V> {
+        val spec = CinemaTokens.cardClose.vectorize(converter)
+        val wait = 120_000_000L
+        return object : VectorizedFiniteAnimationSpec<V> {
+            override fun getValueFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V) =
+                spec.getValueFromNanos((playTimeNanos - wait).coerceAtLeast(0L), initialValue, targetValue, initialVelocity)
+
+            override fun getVelocityFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V) =
+                spec.getVelocityFromNanos((playTimeNanos - wait).coerceAtLeast(0L), initialValue, targetValue, initialVelocity)
+
+            override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V) =
+                spec.getDurationNanos(initialValue, targetValue, initialVelocity) + wait
+        }
+    }
+}
+
+@Composable
+internal fun AnimatedContentScope.CardTransition(
+    path: CardPath?,
+    tint: Color?,
+    art: ImageBitmap?,
+    poster: ImageBitmap?,
+    content: @Composable () -> Unit
+) {
+    var ready by rememberSaveable { mutableStateOf(false) }
+    // Never leave the card over a page whose artwork does not load.
+    LaunchedEffect(Unit) {
+        delay(3_000)
+        ready = true
+    }
+    // The same picture is under the cover, so it can go at once; fading it paints the screen twice.
+    val cover = animateFloatAsState(
+        if (ready) 0f else 1f, if (art != null) snap() else tween(150), label = "titleCover"
+    )
+    val markReady = remember { { ready = true } }
+    // Keep the content at the same composition position when another route covers the title.
+    val progress = transition.animateFloat(
+        transitionSpec = { if (targetState == EnterExitState.Visible) CinemaTokens.cardOpen else closeSpring },
+        label = "titleCard"
+    ) { if (path == null || it == EnterExitState.Visible) 1f else 0f }
+    val info = transition.animateFloat(
+        transitionSpec = {
+            if (targetState == EnterExitState.Visible) tween(200, 200, LinearEasing)
+            else tween(120, easing = LinearEasing)
+        },
+        label = "titleInfo"
+    ) { if (path == null || it == EnterExitState.Visible) 1f else 0f }
+    val offset = transition.animateFloat(
+        transitionSpec = {
+            if (targetState == EnterExitState.Visible) tween(300, 600, CinemaTokens.easeOut)
+            else tween(150, easing = CinemaTokens.easeOut)
+        }, label = "neighbourOffset"
+    ) { state ->
+        when {
+            path == null || state == EnterExitState.Visible -> 0f
+            state == EnterExitState.PreEnter -> 40f
+            else -> 100f
+        }
+    }
+    // The page is heavy to build, so nothing is built while the card is moving.
+    var composed by rememberSaveable { mutableStateOf(path == null) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { progress.value }.first { it > 0.98f }
+        composed = true
+    }
+    // The words fade in once the page exists, not before it is there to be seen.
+    val appeared = animateFloatAsState(if (composed) 1f else 0f, tween(120, easing = LinearEasing), label = "titleAppear")
+    val words = remember(info, appeared) { derivedStateOf { info.value * appeared.value } }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val posterBrush = remember(poster) {
+        poster?.let {
+            androidx.compose.ui.graphics.ShaderBrush(
+                android.graphics.BitmapShader(
+                    it.asAndroidBitmap(), android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP
+                )
+            )
+        }
+    }
+    val backdrop = if (path == null) Modifier else Modifier
+        .onGloballyPositioned { origin = it.positionInWindow() }
+        .drawBehind {
+            // Only while the card is moving: at rest the trailer plays underneath and must show through.
+            val t = progress.value
+            if (t >= 1f) return@drawBehind
+            drawRect(CinemaTokens.Page, alpha = (t * 1.2f).coerceIn(0f, 1f))
+            // The card stays where it was under the growing artwork and goes in the last fifth.
+            val brush = posterBrush ?: return@drawBehind
+            val alpha = 1f - (5f * t - 4f).coerceIn(0f, 1f)
+            val card = path.bounds
+            translate(card.left - origin.x, card.top - origin.y) {
+                drawRoundRect(brush, Offset.Zero, card.size, CornerRadius(CinemaTokens.CardRadius.toPx()), alpha = alpha)
+            }
+        }
+    val frame = remember { mutableStateOf<State<Float>?>(null) }
+    val artwork = if (path == null) Modifier else Modifier.graphicsLayer {
+        val t = progress.value.coerceIn(0f, 1f)
+        if (t < 1f && size.width > 0f && size.height > 0f) {
+            val card = path.bounds
+            // Scale by height and crop around the artwork's centre. The outer strips
+            // remain visible briefly as the neighbouring cards slide away.
+            val rest = (1f - (frame.value?.value ?: if (composed) 1f else 0f)).coerceIn(0f, 1f)
+            val inset = FrameTop.toPx() * rest
+            val span = size.width - 2f * FrameSide.toPx() * rest
+            val width = lerp(card.width, span, t)
+            val scale = maxOf(lerp(card.height / (size.height - inset).coerceAtLeast(1f), 1f, t), width / span.coerceAtLeast(1f))
+            // Let the side previews emerge continuously at the end of the
+            // expansion and tuck back in before returning to the poster.
+            val reveal = ((t - 0.8f) * 5f).coerceIn(0f, 1f)
+            val mask = 1f - reveal * reveal * (3f - 2f * reveal)
+            scaleX = scale
+            scaleY = scale
+            translationX = (card.center.x - origin.x - size.width / 2) * (1f - t)
+            translationY = (card.center.y - origin.y - size.height / 2) * (1f - t) + inset * (t - scale) / 2
+            val radius = lerp(CinemaTokens.CardRadius.toPx(), FrameRadius.toPx() * rest, t) * mask / scale
+            shape = CardCrop(lerp(size.width, width / scale, mask), inset * mask, radius, radius * t)
+            clip = true
+            alpha = (t * 2f).coerceAtMost(1f)
+            // Fade each draw on its own instead of through a screen-sized buffer.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+    }
+    val arrived = animateFloatAsState(if (art != null) 1f else 0f, tween(200), label = "titleArt")
+    // Cropped exactly as the page crops it, so the hand-over cannot be seen.
+    val screen = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
+    val artBrush = remember(art) {
+        art?.let {
+            val fill = maxOf(screen.widthPixels / it.width.toFloat(), screen.heightPixels / it.height.toFloat())
+            val shader = android.graphics.BitmapShader(
+                it.asAndroidBitmap(), android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP
+            )
+            shader.setLocalMatrix(android.graphics.Matrix().apply {
+                setScale(fill, fill)
+                postTranslate(screen.widthPixels - it.width * fill, 0f)
+            })
+            androidx.compose.ui.graphics.ShaderBrush(shader)
+        }
+    }
+    // Known from the first frame of closing, before anything has moved.
+    val leaving = path != null && transition.targetState != EnterExitState.Visible
+    val cardCover = if (path == null) Modifier else Modifier.drawWithContent {
+        val shown = cover.value
+        // The page is hidden until the card is nearly there and the titles either side show.
+        val t = progress.value
+        // Closing: the page gives way to its bare artwork, one picture instead of a stack of layers.
+        val swap = if (leaving && artBrush != null) ((0.95f - t) / 0.15f).coerceIn(0f, 1f) else 0f
+        val over = maxOf(shown, swap)
+        if ((shown < 1f || t > 0.8f) && swap < 1f) drawContent()
+        if (over <= 0f) return@drawWithContent
+        // The cover is the card itself, so it keeps to the card's frame.
+        val rest = (1f - (frame.value?.value ?: if (composed) 1f else 0f)).coerceIn(0f, 1f)
+        val side = FrameSide.toPx() * rest
+        val round = CornerRadius(FrameRadius.toPx() * rest)
+        val at = Offset(side, FrameTop.toPx() * rest)
+        val extent = Size(size.width - 2f * side, size.height + round.y - at.y)
+        val brush = artBrush
+        // The colour is only painted while something of it can still be seen through the artwork.
+        if (brush == null || arrived.value < 1f) drawRoundRect(tint ?: CinemaTokens.Page, at, extent, round, alpha = shown)
+        if (brush == null) return@drawWithContent
+        drawRoundRect(brush, at, extent, round, alpha = over * arrived.value)
+    }
+    CompositionLocalProvider(
+        LocalCardLeaving provides leaving, LocalNeighbourOffset provides offset, LocalCardFrame provides frame, LocalCardInfo provides words,
+        LocalArtworkReady provides markReady) {
+        Box(Modifier.fillMaxSize().then(backdrop)) {
+            Box(Modifier.fillMaxSize().then(artwork).then(cardCover)) { if (composed) content() }
+        }
+    }
+}

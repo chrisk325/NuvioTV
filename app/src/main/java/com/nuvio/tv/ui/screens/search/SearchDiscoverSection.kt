@@ -1,5 +1,16 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard
+import com.nuvio.tv.ui.screens.home.cinema.CinemaRowKind
+import com.nuvio.tv.ui.screens.detail.CinemaShelf
+
+import com.nuvio.tv.ui.components.cinemaFill
+import com.nuvio.tv.ui.components.CinemaFilterOption as DiscoverOption
+import com.nuvio.tv.ui.components.CinemaFilterPicker
+import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
@@ -14,23 +25,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MenuDefaults
+import com.nuvio.tv.ui.screens.settings.SettingsPickerOption
+import com.nuvio.tv.ui.screens.settings.SettingsSingleChoiceDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,16 +55,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
-import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
-import kotlinx.coroutines.delay
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,15 +131,16 @@ internal fun DiscoverSection(
     }
     val selectedTypeLabel = localizedTypeLabel(uiState.selectedDiscoverType)
     val selectedCatalogLabel = selectedCatalog?.catalogName ?: stringResource(R.string.discover_select_catalog)
+    val cinema = LocalCinemaStyle.current
     val selectedGenreLabel = uiState.selectedDiscoverGenre?.let { localizedGenreLabel(it) } ?: stringResource(R.string.discover_genre_default)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = NuvioTheme.spacing.xxxl),
+            .padding(horizontal = if (cinema) CinemaTokens.SideMargin else NuvioTheme.spacing.xxxl),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
-        Text(
+        if (!cinema || showBuiltInHeader) Text(
             text = stringResource(R.string.discover_title),
             style = MaterialTheme.typography.headlineMedium,
             color = if (showBuiltInHeader) NuvioTheme.colors.TextPrimary else Color.Transparent
@@ -149,6 +154,7 @@ internal fun DiscoverSection(
                 modifier = Modifier.weight(1f)
                     .focusRequester(filterFocusRequester),
                 title = stringResource(R.string.discover_filter_type),
+                symbol = CinemaGlyphs.Film,
                 value = selectedTypeLabel,
                 selectedValue = uiState.selectedDiscoverType,
                 expanded = expandedPicker == "type",
@@ -169,6 +175,7 @@ internal fun DiscoverSection(
             DiscoverDropdownPicker(
                 modifier = Modifier.weight(1f),
                 title = stringResource(R.string.discover_filter_catalog),
+                symbol = CinemaGlyphs.Layers,
                 value = selectedCatalogLabel,
                 selectedValue = uiState.selectedDiscoverCatalogKey,
                 expanded = expandedPicker == "catalog",
@@ -186,6 +193,7 @@ internal fun DiscoverSection(
             DiscoverDropdownPicker(
                 modifier = Modifier.weight(1f),
                 title = stringResource(R.string.discover_filter_genre),
+                symbol = CinemaGlyphs.Grid,
                 value = selectedGenreLabel,
                 selectedValue = uiState.selectedDiscoverGenre ?: "__default__",
                 expanded = expandedPicker == "genre",
@@ -216,6 +224,8 @@ internal fun DiscoverSection(
             }
             Text(
                 text = metadataSegments.joinToString(" • "),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,
                 color = NuvioTheme.colors.TextSecondary
             )
@@ -251,6 +261,7 @@ internal fun DiscoverSection(
                     isLoadingMore = uiState.discoverLoadingMore,
                     onLoadMore = onLoadMore,
                     onItemClick = { _, item ->
+                        if (cinema) CinemaShelf.set(uiState.discoverResults, selectedCatalog?.addonBaseUrl)
                         HeroBackdropState.update(item.backdropUrl)
                         onNavigateToDetail(
                             item.id,
@@ -270,7 +281,7 @@ internal fun DiscoverSection(
                 EmptyScreenState(
                     title = stringResource(R.string.discover_empty_no_catalog_title),
                     subtitle = stringResource(R.string.discover_empty_no_catalog_subtitle),
-                    icon = Icons.Default.Search
+                    icon = CinemaGlyphs.Search
                 )
             }
 
@@ -278,7 +289,7 @@ internal fun DiscoverSection(
                 EmptyScreenState(
                     title = stringResource(R.string.discover_empty_no_content_title),
                     subtitle = stringResource(R.string.discover_empty_no_content_subtitle),
-                    icon = Icons.Default.Search
+                    icon = CinemaGlyphs.Search
                 )
             }
         }
@@ -290,6 +301,7 @@ internal fun DiscoverSection(
 private fun DiscoverDropdownPicker(
     modifier: Modifier = Modifier,
     title: String,
+    symbol: androidx.compose.ui.graphics.vector.ImageVector,
     value: String,
     selectedValue: String?,
     expanded: Boolean,
@@ -299,42 +311,33 @@ private fun DiscoverDropdownPicker(
     blockFocus: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    var anchorSize by remember { mutableStateOf(IntSize.Zero) }
-    // Seed focused option with the current selection so reopen highlights the right row
-    // even before focus lands (fixes #2848 / incomplete #2507 race on TV).
-    var focusedOptionValue by remember(expanded) {
-        mutableStateOf(if (expanded) selectedValue else null)
+    val cinema = LocalCinemaStyle.current
+    if (cinema) {
+        CinemaFilterPicker(
+            title, symbol, value, selectedValue, expanded, options,
+            onExpandedChange, onSelect, blockFocus, modifier
+        )
+        return
     }
-    val selectedItemFocusRequester = remember { FocusRequester() }
-    val selectedBringIntoViewRequester = remember { BringIntoViewRequester() }
-
-    // Popup content attaches focus targets a few frames after expand. A fixed 50ms
-    // delay was flaky on TV and left focus on the first item for non-top selections.
-    LaunchedEffect(expanded, selectedValue) {
-        if (!expanded || selectedValue == null) return@LaunchedEffect
-        var focused = selectedItemFocusRequester.requestFocusAfterFrames(frames = 3)
-        var attempt = 0
-        while (!focused && attempt < 6) {
-            delay(32)
-            focused = runCatching { selectedItemFocusRequester.requestFocus() }.getOrDefault(false)
-            attempt++
-        }
-        if (!focused) return@LaunchedEffect
-        runCatching { selectedBringIntoViewRequester.bringIntoView() }
-        // Material DropdownMenu may still move initial focus to the first item after
-        // the popup settles; re-assert once so long lists keep the real selection.
-        delay(48)
-        if (runCatching { selectedItemFocusRequester.requestFocus() }.getOrDefault(false)) {
-            runCatching { selectedBringIntoViewRequester.bringIntoView() }
-        }
-    }
-
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 520f),
+        label = "discoverChevronMotion"
+    )
+    val focusScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.035f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f),
+        label = "discoverPickerFocus"
+    )
     Box(modifier = modifier) {
         Card(
-            onClick = { onExpandedChange(!expanded) },
+            onClick = { if (options.isNotEmpty()) onExpandedChange(true) },
             modifier = Modifier
                 .fillMaxWidth()
-                .onSizeChanged { anchorSize = it }
+                .graphicsLayer {
+                    scaleX = focusScale
+                    scaleY = focusScale
+                }
                 .onFocusChanged { state ->
                     isFocused = state.isFocused
                 }
@@ -344,7 +347,7 @@ private fun DiscoverDropdownPicker(
                 ),
             shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
             colors = CardDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
+                containerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
                 focusedContainerColor = NuvioTheme.colors.FocusBackground
             ),
             border = CardDefaults.border(
@@ -370,6 +373,8 @@ private fun DiscoverDropdownPicker(
             ) {
                 Text(
                     text = title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,
                     color = NuvioTheme.colors.TextTertiary
                 )
@@ -380,6 +385,7 @@ private fun DiscoverDropdownPicker(
                 ) {
                     Text(
                         text = value,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                         style = MaterialTheme.typography.titleMedium.copy(
                             textDirection = value.contentTextDirection()
                         ),
@@ -388,94 +394,28 @@ private fun DiscoverDropdownPicker(
                         overflow = TextOverflow.Ellipsis
                     )
                     Icon(
-                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        imageVector = CinemaGlyphs.ChevronDown,
                         contentDescription = if (expanded) stringResource(R.string.cd_collapse, title) else stringResource(R.string.cd_expand, title),
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevronRotation },
                         tint = if (isFocused) NuvioTheme.colors.FocusRing else NuvioTheme.colors.TextSecondary
                     )
                 }
             }
         }
 
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = {
-                focusedOptionValue = null
-                onExpandedChange(false)
-            },
-            modifier = Modifier
-                .width(with(LocalDensity.current) { anchorSize.width.toDp() })
-                .heightIn(max = 320.dp),
-            shape = RoundedCornerShape(14.dp),
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            tonalElevation = NuvioTheme.spacing.none,
-            shadowElevation = NuvioTheme.spacing.sm,
-            border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border)
-        ) {
-            options.forEach { option ->
-                val isSelected = option.value == selectedValue
-                val isOptionFocused = option.value == focusedOptionValue
-                val itemTextColor = when {
-                    isOptionFocused -> NuvioTheme.colors.OnSecondary
-                    isSelected -> NuvioTheme.colors.TextPrimary
-                    else -> NuvioTheme.colors.TextPrimary
-                }
-                val itemBackgroundColor = when {
-                    isOptionFocused -> NuvioTheme.colors.Secondary
-                    isSelected -> NuvioTheme.colors.FocusBackground
-                    else -> Color.Transparent
-                }
-
-                DropdownMenuItem(
-                    modifier = Modifier
-                        .then(
-                            if (isSelected) {
-                                Modifier
-                                    .focusRequester(selectedItemFocusRequester)
-                                    .bringIntoViewRequester(selectedBringIntoViewRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .padding(horizontal = 6.dp, vertical = NuvioTheme.spacing.xxs)
-                        .background(
-                            color = itemBackgroundColor,
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .onFocusChanged { state ->
-                            val hasFocus = state.isFocused || state.hasFocus
-                            focusedOptionValue = when {
-                                hasFocus -> option.value
-                                focusedOptionValue == option.value -> null
-                                else -> focusedOptionValue
-                            }
-                        },
-                    text = {
-                        Text(
-                            text = option.label,
-                            color = itemTextColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                                textDirection = option.label.contentTextDirection()
-                            )
-                        )
-                    },
-                    onClick = { onSelect(option) },
-                    colors = MenuDefaults.itemColors(
-                        textColor = itemTextColor,
-                        disabledTextColor = NuvioTheme.colors.TextDisabled
-                    )
-                )
-            }
+        // Use the TV dialog's own focus window and D-pad cards. The old popup
+        // painted the selected row even when no item actually owned focus.
+        if (expanded && options.isNotEmpty()) {
+            SettingsSingleChoiceDialog(
+                title = title,
+                options = options.map { SettingsPickerOption(value = it.value, title = it.label) },
+                selectedValue = selectedValue ?: options.first().value,
+                onOptionSelected = { key -> options.firstOrNull { it.value == key }?.let(onSelect) },
+                onDismiss = { onExpandedChange(false) }
+            )
         }
     }
 }
-
-private data class DiscoverOption(
-    val label: String,
-    val value: String
-)
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -528,6 +468,7 @@ internal fun DiscoverGrid(
     val hasActionCell = actionType != DiscoverGridAction.None
 
     val globalLandscape = com.nuvio.tv.ui.components.LocalLandscapePosterMode.current
+    val cinema = LocalCinemaStyle.current
     val adaptiveStyle = remember(posterCardStyle) {
         val cardWidth = posterCardStyle.width
         posterCardStyle.copy(
@@ -600,14 +541,15 @@ internal fun DiscoverGrid(
     // and was causing focus to jump to a different column after long drags.
     var fastScrollStartColumn by remember { mutableStateOf<Int?>(null) }
 
+    com.nuvio.tv.ui.components.CinemaMenuScroll {
     LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Adaptive(
+        columns = if (cinema) GridCells.FixedSize(adaptiveStyle.width) else GridCells.Adaptive(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
         modifier = Modifier.fillMaxSize()
             .focusRestorer { focusedItemRequester }
-            .dpadVerticalFastScroll(
+            .then(if (cinema) Modifier.dpadRepeatThrottle() else Modifier.dpadVerticalFastScroll(
                 scrollableState = gridState,
                 onFastScrollingChanged = { active ->
                     // Only snapshot on drag-start. The modifier fires
@@ -652,10 +594,10 @@ internal fun DiscoverGrid(
                         null // Discover uses imperative requestFocus for now
                     }
                 }
-            ),
-        contentPadding = PaddingValues(bottom = NuvioTheme.spacing.xxl),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+            )),
+        contentPadding = PaddingValues(top = if (cinema) 14.dp else 0.dp, bottom = NuvioTheme.spacing.xxl),
+        horizontalArrangement = Arrangement.spacedBy(if (cinema) CinemaTokens.CardGap else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (cinema) 24.5.dp else NuvioTheme.spacing.lg)
     ) {
         itemsIndexed(
             items = items,
@@ -668,15 +610,24 @@ internal fun DiscoverGrid(
                 focusResults && index == 0 -> firstItemFocusRequester
                 else -> itemFocusReq
             }
-            GridContentCard(
+            val series = item.apiType.equals("series", true) || item.apiType.equals("tv", true)
+            val watched = item.id in (if (series) watchedSeriesIds else watchedMovieIds)
+            if (cinema) CinemaCatalogCard(
+                item = item,
+                kind = CinemaRowKind.GROWING,
+                rank = 0,
+                posterStyle = adaptiveStyle,
+                isWatched = watched,
+                onClick = { onItemClick(index, item) },
+                onHold = { onItemLongPress(item) },
+                onFocus = { onItemFocused(index) },
+                focusRequester = focusReq
+            ) else GridContentCard(
                 item = item,
                 onClick = { onItemClick(index, item) },
                 onLongPress = { onItemLongPress(item) },
                 posterCardStyle = adaptiveStyle,
-                isWatched = run {
-                    val isSeries = item.apiType.equals("series", ignoreCase = true) || item.apiType.equals("tv", ignoreCase = true)
-                    if (isSeries) item.id in watchedSeriesIds else item.id in watchedMovieIds
-                },
+                isWatched = watched,
                 modifier = Modifier
                     .padding(top = 3.dp)
                     .width(adaptiveStyle.width),
@@ -723,6 +674,7 @@ internal fun DiscoverGrid(
                 )
             }
         }
+    }
     }
 }
 
@@ -776,7 +728,7 @@ private fun DiscoverActionCard(
                 ),
             shape = CardDefaults.shape(shape = cardShape),
             colors = CardDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
+                containerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
                 focusedContainerColor = NuvioTheme.colors.FocusBackground
             ),
             border = CardDefaults.border(

@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
@@ -45,6 +47,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.HomeLayout
+import com.nuvio.tv.ui.components.CinemaLayoutPreview
 import com.nuvio.tv.ui.components.ClassicLayoutPreview
 import com.nuvio.tv.ui.components.GridLayoutPreview
 import com.nuvio.tv.ui.components.ModernLayoutPreview
@@ -104,6 +107,13 @@ fun LayoutSelectionScreen(
                     .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxl, Alignment.CenterHorizontally)
             ) {
+                LayoutOptionCard(
+                    layout = HomeLayout.CINEMA,
+                    isSelected = selectedLayout == HomeLayout.CINEMA,
+                    onSelect = { selectedLayout = HomeLayout.CINEMA },
+                    modifier = Modifier.weight(1f)
+                )
+
                 LayoutOptionCard(
                     layout = HomeLayout.MODERN,
                     isSelected = selectedLayout == HomeLayout.MODERN,
@@ -208,6 +218,9 @@ private fun LayoutOptionCard(
                         .height(200.dp)
                 ) {
                     when (layout) {
+                        HomeLayout.CINEMA -> CinemaLayoutPreview(
+                            modifier = Modifier.fillMaxSize()
+                        )
                         HomeLayout.CLASSIC -> ClassicLayoutPreview(
                             modifier = Modifier.fillMaxSize()
                         )
@@ -224,6 +237,7 @@ private fun LayoutOptionCard(
 
                 Text(
                     text = when (layout) {
+                        HomeLayout.CINEMA -> stringResource(R.string.layout_cinema)
                         HomeLayout.CLASSIC -> stringResource(R.string.layout_classic)
                         HomeLayout.GRID -> stringResource(R.string.layout_grid)
                         HomeLayout.MODERN -> stringResource(R.string.layout_modern)
@@ -236,6 +250,7 @@ private fun LayoutOptionCard(
 
             Text(
                 text = when (layout) {
+                    HomeLayout.CINEMA -> stringResource(R.string.layout_cinema_desc)
                     HomeLayout.CLASSIC -> stringResource(R.string.layout_classic_desc)
                     HomeLayout.GRID -> stringResource(R.string.layout_grid_desc)
                     HomeLayout.MODERN -> stringResource(R.string.layout_modern_desc)
@@ -247,7 +262,7 @@ private fun LayoutOptionCard(
 
             if (isSelected) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = CinemaGlyphs.Tick,
                     contentDescription = stringResource(R.string.cd_selected),
                     tint = NuvioTheme.colors.FocusRing,
                     modifier = Modifier

@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.detail
 
-import com.nuvio.tv.ui.components.CenteredRowFocus
+import com.nuvio.tv.ui.components.CinemaShadow
+import com.nuvio.tv.ui.components.shadowRoom
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.tv.ui.theme.CinemaTokens
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
@@ -53,6 +57,8 @@ private data class TrailerListItem(
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun TrailerSection(
+    cinemaTitle: String? = null,
+    cinemaFirst: Boolean = false,
     trailers: List<MetaTrailer>,
     listState: LazyListState,
     fallbackThumbnail: String? = null,
@@ -173,64 +179,74 @@ fun TrailerSection(
         )
     }
 
-    Column(
+    val cinema = cinemaTitle != null
+    val page: @Composable (@Composable () -> Unit) -> Unit = { rows ->
+        if (cinemaTitle != null) {
+            CinemaDetailRow(cinemaTitle, cinemaFirst) { rows() }
+        } else Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm)
     ) {
-        CenteredRowFocus(edgePadding = NuvioTheme.spacing.xxxl) {
-            LazyRow(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
-                    .focusRestorer {
-                        when {
-                            restorePending -> restoreFocusRequester
-                            else -> lastFocusedRequester
-                        }
+            rows()
+        }
+    }
+    page {
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides if (cinema) com.nuvio.tv.ui.screens.home.cinema.rememberCinemaRowSpec()
+                else com.nuvio.tv.ui.components.rememberCenteredRowSpec(NuvioTheme.spacing.xxxl)
+        ) {
+        LazyRow(
+            state = listState,
+            modifier = Modifier
+                // A lazy row cuts off what hangs far below it, which left the focus shadow a hard edge.
+                .then(if (cinema) Modifier.shadowRoom(CinemaShadow.Room) else Modifier)
+                .fillMaxWidth()
+                .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
+                .focusRestorer {
+                    when {
+                        restorePending -> restoreFocusRequester
+                        else -> lastFocusedRequester
                     }
-                    .focusGroup(),
-                contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-            ) {
-                itemsIndexed(
-                    items = trailerItems,
-                    key = { index, item -> previewRowLazyKey(index, item.preview.id, item.preview.name) }
-                ) { index, item ->
-                    val isRestoreTarget = item.preview.id == restoreTrailerId
-                    val isFirstItem = index == 0
-                    val focusRequester = when {
-                        isRestoreTarget && restoreFocusToken > 0 -> restoreFocusRequester
-                        isFirstItem -> firstItemFocusRequester
-                        else -> remember(item.preview.id) {
-                            itemFocusRequesters.getOrPut(item.preview.id) { FocusRequester() }
-                        }
+                }
+                .focusGroup(),
+            contentPadding = if (cinema) PaddingValues(
+                start = CinemaTokens.SideMargin, end = CinemaTokens.SideMargin, bottom = CinemaShadow.Room
+            )
+                else PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (cinema) CinemaTokens.CardGap else NuvioTheme.spacing.md)
+        ) {
+            itemsIndexed(
+                items = trailerItems,
+                key = { index, item -> previewRowLazyKey(index, item.preview.id, item.preview.name) }
+            ) { index, item ->
+                val isRestoreTarget = item.preview.id == restoreTrailerId
+                val isFirstItem = index == 0
+                val focusRequester = when {
+                    isRestoreTarget && restoreFocusToken > 0 -> restoreFocusRequester
+                    isFirstItem -> firstItemFocusRequester
+                    else -> remember(item.preview.id) {
+                        itemFocusRequesters.getOrPut(item.preview.id) { FocusRequester() }
                     }
+                }
 
-                    Column(
-                        modifier = restoreItemModifier.then(
-                            if (isRestoreTarget && suppressRestoreScroll) {
-                                Modifier.onPlaced {
-                                    if (placedFocused) return@onPlaced
-                                    placedFocused = true
-                                    runCatching { focusRequester.requestFocus() }
-                                }
-                            } else {
-                                Modifier
+                Column(
+                    modifier = restoreItemModifier.then(
+                        if (isRestoreTarget && suppressRestoreScroll) {
+                            Modifier.onPlaced {
+                                if (placedFocused) return@onPlaced
+                                placedFocused = true
+                                runCatching { focusRequester.requestFocus() }
                             }
-                        )
-                    ) {
-                        GridContentCard(
+                        } else {
+                            Modifier
+                        }
+                    )
+                ) {
+                    if (cinema) {
+                        CinemaTrailer(
                             item = item.preview,
-                            onClick = { onTrailerClick(item.trailer) },
-                            posterCardStyle = landscapeStyle,
-                            showLabel = true,
-                            imageCrossfade = true,
                             focusRequester = focusRequester,
-                            upFocusRequester = upFocusRequester,
-                            downFocusRequester = downFocusRequester,
-                            depthSurface = CardDepthSurface.TRAILERS,
                             onFocused = {
                                 onLastFocusedTrailerIdChange(item.preview.id)
                                 onTrailerFocused(item.trailer)
@@ -238,25 +254,45 @@ fun TrailerSection(
                                     restorePending = false
                                     onRestoreFocusHandled()
                                 }
-                            }
+                            },
+                            onClick = { onTrailerClick(item.trailer) }
                         )
-
-                        val subtitle = item.preview.releaseInfo
-                        if (!subtitle.isNullOrBlank()) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NuvioTheme.colors.TextTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .width(landscapeStyle.width)
-                                    .padding(start = NuvioTheme.spacing.xxs, end = NuvioTheme.spacing.xxs, top = NuvioTheme.spacing.xxs)
-                            )
+                    } else GridContentCard(
+                        item = item.preview,
+                        onClick = { onTrailerClick(item.trailer) },
+                        posterCardStyle = landscapeStyle,
+                        showLabel = true,
+                        imageCrossfade = true,
+                        focusRequester = focusRequester,
+                        upFocusRequester = upFocusRequester,
+                        downFocusRequester = downFocusRequester,
+                        depthSurface = CardDepthSurface.TRAILERS,
+                        onFocused = {
+                            onLastFocusedTrailerIdChange(item.preview.id)
+                            onTrailerFocused(item.trailer)
+                            if (isRestoreTarget && restoreFocusToken > 0) {
+                                restorePending = false
+                                onRestoreFocusHandled()
+                            }
                         }
+                    )
+
+                    val subtitle = item.preview.releaseInfo
+                    if (!subtitle.isNullOrBlank() && !cinema) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NuvioTheme.colors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .width(landscapeStyle.width)
+                                .padding(start = NuvioTheme.spacing.xxs, end = NuvioTheme.spacing.xxs, top = NuvioTheme.spacing.xxs)
+                        )
                     }
                 }
             }
+        }
         }
     }
 }

@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.account
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -22,7 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
+import com.nuvio.tv.ui.components.NuvioDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.Composable
@@ -102,22 +104,17 @@ internal fun ServerOptionsMenuHost(
             shape = IconButtonDefaults.shape(shape = CircleShape)
         ) {
             Icon(
-                imageVector = Icons.Default.MoreVert,
+                imageVector = CinemaGlyphs.More,
                 contentDescription = stringResource(R.string.server_options_content_description),
                 modifier = Modifier.size(24.dp)
             )
         }
 
-        DropdownMenu(
+        NuvioDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             offset = DpOffset(x = 0.dp, y = 12.dp),
-            modifier = Modifier.width(320.dp),
-            shape = RoundedCornerShape(14.dp),
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            tonalElevation = 0.dp,
-            shadowElevation = NuvioTheme.spacing.sm,
-            border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border)
+            modifier = Modifier.width(320.dp)
         ) {
             if (uiState.activeServer.isCustom) {
                 ServerMenuItem(
@@ -183,19 +180,20 @@ private fun ServerMenuItem(
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val itemColor = if (isFocused) NuvioTheme.colors.OnSecondary else NuvioTheme.colors.TextPrimary
+    val itemColor = com.nuvio.tv.ui.components.menuInk(isFocused)
+    val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
 
     DropdownMenuItem(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = NuvioTheme.spacing.xxs)
             .background(
-                color = if (isFocused) NuvioTheme.colors.Secondary else Color.Transparent,
-                shape = RoundedCornerShape(10.dp)
+                color = com.nuvio.tv.ui.components.menuFill(isFocused),
+                shape = RoundedCornerShape(if (cinema) 24.dp else 10.dp)
             )
             .border(
                 width = if (isFocused) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
-                color = if (isFocused) NuvioTheme.colors.FocusRing else Color.Transparent,
+                color = if (isFocused && !cinema) NuvioTheme.colors.FocusRing else Color.Transparent,
                 shape = RoundedCornerShape(10.dp)
             )
             .onFocusChanged { state -> isFocused = state.isFocused || state.hasFocus },
@@ -323,13 +321,13 @@ private fun ServerTrustConfirmationDialog(
         suppressFirstKeyUp = false
     ) {
         ServerDetailRow(
-            icon = Icons.Default.CheckCircle,
+            icon = CinemaGlyphs.TickCircle,
             label = stringResource(R.string.custom_server_verified_label),
             value = server.backendUrl,
             tint = Color(0xFF7CFF9B)
         )
         ServerDetailRow(
-            icon = Icons.Default.Lock,
+            icon = CinemaGlyphs.Lock,
             label = stringResource(R.string.custom_server_key_label),
             value = stringResource(R.string.custom_server_key_discovered),
             tint = NuvioTheme.colors.Secondary

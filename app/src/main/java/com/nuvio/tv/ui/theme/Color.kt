@@ -103,7 +103,9 @@ class NuvioColorScheme(
     palette: ThemeColorPalette,
     amoledMode: Boolean = false,
     amoledSurfacesMode: Boolean = false,
-    glassPresentation: Boolean = false
+    glassPresentation: Boolean = false,
+    /** Dark text and icons, for content on a white focused surface. */
+    onLight: Boolean = false
 ) {
     private val pureBlack = NuvioPrimitives.black
     private val pureBlackSurfaces = amoledMode && amoledSurfacesMode
@@ -121,7 +123,7 @@ class NuvioColorScheme(
     val PlayerOverlay = palette.playerOverlay
     val Divider = NuvioPrimitives.neutral750
 
-    val Primary = NuvioPrimitives.neutral500
+    val Primary = if (onLight) NuvioPrimitives.neutral700 else NuvioPrimitives.neutral500
     val PrimaryVariant = NuvioPrimitives.neutral650
     val OnPrimary = NuvioPrimitives.white
     val Secondary = palette.secondary
@@ -129,9 +131,17 @@ class NuvioColorScheme(
     val OnSecondary = palette.onSecondary
     val OnSecondaryVariant = palette.onSecondaryVariant
 
-    val TextPrimary = NuvioPrimitives.white
-    val TextSecondary = if (glassPresentation) Color(0xFFDCE2E7) else NuvioPrimitives.neutral400
-    val TextTertiary = if (glassPresentation) Color(0xFFBDC8D1) else NuvioPrimitives.neutral600
+    val TextPrimary = if (onLight) NuvioPrimitives.neutral925 else NuvioPrimitives.white
+    val TextSecondary = when {
+        onLight -> NuvioPrimitives.neutral700
+        glassPresentation -> Color(0xFFDCE2E7)
+        else -> NuvioPrimitives.neutral400
+    }
+    val TextTertiary = when {
+        onLight -> NuvioPrimitives.neutral650
+        glassPresentation -> Color(0xFFBDC8D1)
+        else -> NuvioPrimitives.neutral600
+    }
     val TextDisabled = NuvioPrimitives.neutral700
     val TextInverse = NuvioPrimitives.neutral925
 

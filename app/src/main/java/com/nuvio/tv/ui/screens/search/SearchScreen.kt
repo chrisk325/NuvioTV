@@ -1,6 +1,10 @@
 package com.nuvio.tv.ui.screens.search
 
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.components.cinemaFill
+import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
@@ -86,6 +90,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.tv.ui.util.RtlKeyUtils
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,6 +179,9 @@ fun SearchScreen(
     var pendingFocusMoveHadExistingSearchRows by remember { mutableStateOf(false) }
     var isVoiceListening by remember { mutableStateOf(false) }
     var voiceRmsLevel by remember { mutableStateOf(0f) }
+    // What has been understood so far, shown while the microphone is still open.
+    var voiceHeard by remember { mutableStateOf("") }
+    val cinemaSearch = LocalCinemaStyle.current
     var discoverFocusedItemIndex by rememberSaveable { mutableStateOf(0) }
     var restoreDiscoverFocus by rememberSaveable { mutableStateOf(false) }
     var pendingDiscoverRestoreOnResume by rememberSaveable { mutableStateOf(false) }
@@ -217,7 +226,7 @@ fun SearchScreen(
     val buildRecognizeIntent: () -> Intent = {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, cinemaSearch)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         }
@@ -239,6 +248,7 @@ fun SearchScreen(
     ) { granted ->
         recordAudioPermissionGranted = granted
         if (granted) {
+            voiceHeard = ""
             isVoiceListening = true
             runCatching {
                 speechRecognizer?.cancel()
@@ -294,7 +304,15 @@ fun SearchScreen(
                 onVoiceQueryResultState.value(recognized)
             }
 
-            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (!isVoiceListening) return
+                partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { voiceHeard = it }
+            }
         }
 
         speechRecognizer?.setRecognitionListener(listener)
@@ -309,6 +327,7 @@ fun SearchScreen(
         } else if (!recordAudioPermissionGranted) {
             requestAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
         } else {
+            voiceHeard = ""
             isVoiceListening = true
             runCatching {
                 speechRecognizer.cancel()
@@ -583,7 +602,58 @@ fun SearchScreen(
         }
     }
 
-    Box(
+
+    if (cinemaSearch) {
+        val cancelVoice = {
+            isVoiceListening = false
+            voiceRmsLevel = 0f
+            runCatching { speechRecognizer?.cancel() }
+            Unit
+        }
+        fun open(item: com.nuvio.tv.domain.model.MetaPreview, source: String) {
+            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(listOf(item), source)
+            HeroBackdropState.update(viewModel.getCachedBackdrop(item.id, item.apiType) ?: item.backdropUrl)
+            onNavigateToDetail(item.id, item.apiType, source)
+        }
+        CinemaSearchPage(
+            state = uiState,
+            topics = com.nuvio.tv.ui.screens.home.cinema.CinemaTopics.last,
+            isWatched = { item ->
+                val series = item.apiType.equals("series", ignoreCase = true) || item.apiType.equals("tv", ignoreCase = true)
+                if (series) item.id in watchedSeriesIds else item.id in watchedMovieIds
+            },
+            listening = isVoiceListening,
+            voiceLevel = { voiceRmsLevel },
+            heard = voiceHeard,
+            actions = CinemaSearchActions(
+                onQuery = { viewModel.onEvent(SearchEvent.QueryChanged(it)) },
+                onClear = { viewModel.onEvent(SearchEvent.QueryChanged("")) },
+                onPick = {
+                    viewModel.onEvent(SearchEvent.QueryChanged(it))
+                    viewModel.onEvent(SearchEvent.SubmitSearch)
+                },
+                onEnterResults = { viewModel.onEvent(SearchEvent.RememberSearchFromTextInput) },
+                onVoice = (if (isVoiceListening) cancelVoice else launchVoiceSearch).takeIf { isVoiceSearchAvailable },
+                onCancelVoice = cancelVoice,
+                onFocus = { viewModel.prefetchMetaOnFocus(it.id, it.rawType) },
+                onOpen = ::open,
+                onHold = { item, source -> viewModel.posterOptions.show(item, source) },
+                onLoadMore = { viewModel.onEvent(SearchEvent.LoadMoreCatalog(it.catalogId, it.addonId, it.apiType)) },
+                onRetry = { viewModel.onEvent(SearchEvent.Retry) },
+                onTopic = { topic, name ->
+                    if (uiState.discoverLocation == DiscoverLocation.OFF) {
+                        viewModel.onEvent(SearchEvent.QueryChanged(name))
+                        viewModel.onEvent(SearchEvent.SubmitSearch)
+                    } else {
+                        DiscoverRequest.put(topic.genre, topic.type)
+                        onOpenDiscover()
+                    }
+                },
+                onForget = { viewModel.onEvent(SearchEvent.RemoveRecentSearch(it)) },
+                onForgetAll = { viewModel.onEvent(SearchEvent.ClearRecentSearches) }
+            )
+        )
+    } else Box(
         modifier = Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { keyEvent ->
@@ -736,7 +806,7 @@ fun SearchScreen(
                         EmptyScreenState(
                             title = stringResource(R.string.search_start_title),
                             subtitle = stringResource(R.string.search_start_subtitle),
-                            icon = Icons.Default.Search
+                            icon = CinemaGlyphs.Search
                         )
                     }
                 }
@@ -773,7 +843,7 @@ fun SearchScreen(
                                     } else {
                                         stringResource(R.string.search_start_subtitle)
                                     },
-                                    icon = Icons.Default.Search
+                                    icon = CinemaGlyphs.Search
                                 )
                             }
                         }
@@ -836,7 +906,7 @@ fun SearchScreen(
                             EmptyScreenState(
                                 title = stringResource(R.string.search_no_results_title),
                                 subtitle = stringResource(R.string.search_no_results_subtitle),
-                                icon = Icons.Default.Search
+                                icon = CinemaGlyphs.Search
                             )
                         }
                     }
@@ -1066,7 +1136,7 @@ private fun RecentSearchesSection(
                         down = firstSearchFocusRequester
                     },
                 colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
+                    containerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
                     contentColor = NuvioTheme.colors.TextPrimary,
                     focusedContainerColor = NuvioTheme.colors.FocusBackground,
                     focusedContentColor = NuvioTheme.colors.Primary
@@ -1126,7 +1196,7 @@ private fun RecentSearchesSection(
                                 )
                             },
                         colors = ButtonDefaults.colors(
-                            containerColor = NuvioTheme.colors.BackgroundCard,
+                            containerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
                             contentColor = NuvioTheme.colors.TextPrimary,
                             focusedContainerColor = NuvioTheme.colors.FocusBackground,
                             focusedContentColor = NuvioTheme.colors.Primary
@@ -1197,7 +1267,7 @@ private fun RecentSearchesSection(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = CinemaGlyphs.Close,
                             contentDescription = stringResource(
                                 R.string.cd_remove_recent_search,
                                 recentQuery
@@ -1268,7 +1338,7 @@ private fun SearchInputField(
                     )
             ) {
                 Icon(
-                    imageVector = Icons.Default.Explore,
+                    imageVector = CinemaGlyphs.Compass,
                     contentDescription = stringResource(R.string.cd_open_discover),
                     tint = NuvioTheme.colors.TextPrimary
                 )
@@ -1364,7 +1434,7 @@ private fun SearchInputField(
                         )
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Mic,
+                        imageVector = CinemaGlyphs.Mic,
                         contentDescription = stringResource(R.string.cd_voice_search),
                         tint = if (isVoiceListening) themeAccent else NuvioTheme.colors.TextPrimary
                     )
@@ -1450,8 +1520,8 @@ private fun SearchInputField(
                 textDirection = TextDirection.Content
             ),
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = NuvioTheme.colors.BackgroundCard,
-                unfocusedContainerColor = NuvioTheme.colors.BackgroundCard,
+                focusedContainerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
+                unfocusedContainerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
                 focusedIndicatorColor = NuvioTheme.colors.FocusRing,
                 unfocusedIndicatorColor = NuvioTheme.colors.Border,
                 focusedTextColor = NuvioTheme.colors.TextPrimary,
@@ -1485,7 +1555,7 @@ private fun SearchInputField(
                     )
             ) {
                 Icon(
-                    imageVector = Icons.Default.Close,
+                    imageVector = CinemaGlyphs.Close,
                     contentDescription = stringResource(R.string.cd_clear_search),
                     tint = NuvioTheme.colors.TextPrimary
                 )

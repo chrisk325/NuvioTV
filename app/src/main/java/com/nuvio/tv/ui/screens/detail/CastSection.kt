@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.detail
 
-import com.nuvio.tv.ui.components.CenteredRowFocus
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
@@ -55,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -77,6 +80,8 @@ import com.nuvio.tv.domain.model.MetaCastMember
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun CastSection(
+    cinemaTitle: String? = null,
+    cinemaFirst: Boolean = false,
     cast: List<MetaCastMember>,
     listState: LazyListState,
     modifier: Modifier = Modifier,
@@ -198,9 +203,10 @@ fun CastSection(
         holdEnterRowScrollSuppress = false
     }
 
-    val itemWidth = 150.dp
-    val cardSize = 100.dp
-    val hasTitle = title.isNotBlank()
+    val cinema = cinemaTitle != null
+    val itemWidth = if (cinema) CinemaDetailSize.Person else 150.dp
+    val cardSize = if (cinema) CinemaDetailSize.Person else 100.dp
+    val hasTitle = title.isNotBlank() && !cinema
     val currentUpFocusRequester by rememberUpdatedState(upFocusRequester)
     val currentDownFocusRequester by rememberUpdatedState(downFocusRequester)
 
@@ -213,7 +219,10 @@ fun CastSection(
         Modifier
     }
 
-    Column(
+    val page: @Composable (@Composable () -> Unit) -> Unit = { rows ->
+        if (cinemaTitle != null) {
+            CinemaDetailRow(cinemaTitle, cinemaFirst, modifier) { rows() }
+        } else Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = if (hasTitle) 20.dp else NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm)
@@ -227,6 +236,10 @@ fun CastSection(
                 }
             }
     ) {
+            rows()
+        }
+    }
+    page {
         if (hasTitle) {
             Text(
                 text = title,
@@ -237,102 +250,55 @@ fun CastSection(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
         }
 
-        CenteredRowFocus(edgePadding = NuvioTheme.spacing.xxxl) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
-                    .onFocusChanged { state ->
-                        val entered = state.hasFocus && !rowHasFocus
-                        rowHasFocus = state.hasFocus
-                        if (entered && !restorePending && sectionVerticallyOnScreen) {
-                            holdEnterRowScrollSuppress = true
-                            enterRowHoldToken += 1
-                        }
-                    }
-                    .focusRestorer {
-                        when {
-                            restorePending -> restoreTargetRequester
-                            blockDefaultRestore -> FocusRequester.Cancel
-                            else -> lastFocusedRequester
-                        }
-                    }
-                    .focusGroup(),
-                state = listState,
-                contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
-                horizontalArrangement = Arrangement.Start
-            ) {
-                val standardGap = NuvioTheme.spacing.sm
-                val deadSpace = itemWidth - cardSize
-
-                if (leadingCast.isNotEmpty()) {
-                    itemsIndexed(
-                        items = leadingCast,
-                        key = { index, member -> leadingCastLazyKey(index, member) }
-                    ) { index, member ->
-                        val isLastLeading = member == leadingCast.last()
-                        val endPadding = if (isLastLeading && cast.isNotEmpty()) NuvioTheme.spacing.none else standardGap
-                        val isRestoreTarget = member.tmdbId == restorePersonId
-                        val isFirstItem = index == 0
-                        val focusKey = "leading:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
-                        val focusRequester = if (isFirstItem) {
-                            firstItemFocusRequester
-                        } else {
-                            remember(focusKey) { itemFocusRequesters.getOrPut(focusKey) { FocusRequester() } }
-                        }
-
-                        Box(modifier = restoreItemModifier.padding(end = endPadding)) {
-                            CastMemberItem(
-                                member = member,
-                                modifier = Modifier
-                                    .focusRequester(focusRequester)
-                                    .then(itemFocusPropertiesModifier),
-                                itemWidth = itemWidth,
-                                cardSize = cardSize,
-                                onFocused = {
-                                    onLastFocusedPersonKeyChange(focusKey)
-                                    onCastMemberFocused(member)
-                                    if (isRestoreTarget && restoreFocusToken > 0) {
-                                        restorePending = false
-                                    }
-                                },
-                                onClick = { onCastMemberClick(member) }
-                            )
-                        }
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides if (cinema) com.nuvio.tv.ui.screens.home.cinema.rememberCinemaRowSpec()
+                else com.nuvio.tv.ui.components.rememberCenteredRowSpec(NuvioTheme.spacing.xxxl)
+        ) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
+                .onFocusChanged { state ->
+                    val entered = state.hasFocus && !rowHasFocus
+                    rowHasFocus = state.hasFocus
+                    if (entered && !cinema && !restorePending && sectionVerticallyOnScreen) {
+                        holdEnterRowScrollSuppress = true
+                        enterRowHoldToken += 1
                     }
                 }
-
-                if (leadingCast.isNotEmpty() && cast.isNotEmpty()) {
-                    item(key = CAST_ROLE_DIVIDER_ID) {
-                        Box(
-                            modifier = Modifier.height(cardSize),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(NuvioTheme.spacing.hairline)
-                                    .height(72.dp)
-                                    .offset(x = -deadSpace / 2)
-                                    .background(NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.9f))
-                            )
-                        }
+                .focusRestorer {
+                    when {
+                        restorePending -> restoreTargetRequester
+                        blockDefaultRestore -> FocusRequester.Cancel
+                        else -> lastFocusedRequester
                     }
                 }
+                .focusGroup(),
+            state = listState,
+            contentPadding = if (cinema) PaddingValues(horizontal = CinemaTokens.SideMargin)
+                else PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
+            horizontalArrangement = Arrangement.Start
+        ) {
+            val standardGap = if (cinema) CinemaTokens.CardGap else NuvioTheme.spacing.sm
+            val deadSpace = itemWidth - cardSize
 
+            if (leadingCast.isNotEmpty()) {
                 itemsIndexed(
-                    items = cast,
-                    key = { index, member -> castMemberLazyKey(index, member) }
+                    items = leadingCast,
+                    key = { index, member -> leadingCastLazyKey(index, member) }
                 ) { index, member ->
+                    val isLastLeading = member == leadingCast.last()
+                    val endPadding = if (isLastLeading && cast.isNotEmpty() && !cinema) NuvioTheme.spacing.none else standardGap
                     val isRestoreTarget = member.tmdbId == restorePersonId
-                    val isFirstCastItem = index == 0 && leadingCast.isEmpty()
-                    val focusKey = "cast:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
-                    val focusRequester = if (isFirstCastItem) {
+                    val isFirstItem = index == 0
+                    val focusKey = "leading:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
+                    val focusRequester = if (isFirstItem) {
                         firstItemFocusRequester
                     } else {
                         remember(focusKey) { itemFocusRequesters.getOrPut(focusKey) { FocusRequester() } }
                     }
 
-                    Box(modifier = restoreItemModifier.padding(end = standardGap)) {
+                    Box(modifier = restoreItemModifier.padding(end = endPadding)) {
                         CastMemberItem(
                             member = member,
                             modifier = Modifier
@@ -352,6 +318,57 @@ fun CastSection(
                     }
                 }
             }
+
+            if (leadingCast.isNotEmpty() && cast.isNotEmpty()) {
+                item(key = CAST_ROLE_DIVIDER_ID) {
+                    if (!cinema) Box(
+                        modifier = Modifier.height(cardSize),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(NuvioTheme.spacing.hairline)
+                                .height(72.dp)
+                                .offset(x = -deadSpace / 2)
+                                .background(NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.9f))
+                        )
+                    }
+                }
+            }
+
+            itemsIndexed(
+                items = cast,
+                key = { index, member -> castMemberLazyKey(index, member) }
+            ) { index, member ->
+                val isRestoreTarget = member.tmdbId == restorePersonId
+                val isFirstCastItem = index == 0 && leadingCast.isEmpty()
+                val focusKey = "cast:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
+                val focusRequester = if (isFirstCastItem) {
+                    firstItemFocusRequester
+                } else {
+                    remember(focusKey) { itemFocusRequesters.getOrPut(focusKey) { FocusRequester() } }
+                }
+
+                Box(modifier = restoreItemModifier.padding(end = standardGap)) {
+                    CastMemberItem(
+                        member = member,
+                        modifier = Modifier
+                            .focusRequester(focusRequester)
+                            .then(itemFocusPropertiesModifier),
+                        itemWidth = itemWidth,
+                        cardSize = cardSize,
+                        onFocused = {
+                            onLastFocusedPersonKeyChange(focusKey)
+                            onCastMemberFocused(member)
+                            if (isRestoreTarget && restoreFocusToken > 0) {
+                                restorePending = false
+                            }
+                        },
+                        onClick = { onCastMemberClick(member) }
+                    )
+                }
+            }
+        }
         }
     }
 }
@@ -436,6 +453,16 @@ private fun CastMemberItem(
     onFocused: () -> Unit = {},
     onClick: () -> Unit = {}
 ) {
+    if (LocalCinemaStyle.current) {
+        val role = when {
+            member.character.equals("Creator", ignoreCase = true) -> stringResource(R.string.cast_role_creator)
+            member.character.equals("Director", ignoreCase = true) -> stringResource(R.string.cast_role_director)
+            member.character.equals("Writer", ignoreCase = true) -> stringResource(R.string.cast_role_writer)
+            else -> member.character
+        }
+        CinemaPerson(member, role, modifier, onFocused, onClick)
+        return
+    }
     val context = LocalContext.current
     val density = LocalDensity.current
     val cardSizePx = remember(cardSize, density) {
@@ -457,6 +484,7 @@ private fun CastMemberItem(
     }
 
     var isFocused by remember { mutableStateOf(false) }
+    val cinema = LocalCinemaStyle.current
     val cardDepthStyle = LocalCardDepthStyle.current
     val labelAreaHeight = remember(density, nameStyle, characterStyle) {
         with(density) {
@@ -498,7 +526,8 @@ private fun CastMemberItem(
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
             ),
-            border = CardDefaults.border(
+            scale = CardDefaults.scale(focusedScale = if (cinema) CinemaTokens.FOCUS_SCALE else 1.1f),
+            border = if (cinema) CardDefaults.border(focusedBorder = Border.None) else CardDefaults.border(
                 focusedBorder = Border(
                     border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                     shape = CircleShape

@@ -18,11 +18,21 @@ val DMSansFamily = FontFamily(
     Font(R.font.dm_sans_variable, FontWeight.Bold)
 )
 
+/** Names the weight on the font's own axis; without it every weight draws as Regular. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun interFont(weight: FontWeight) = Font(
+    R.font.inter_variable,
+    weight,
+    variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(
+        androidx.compose.ui.text.font.FontVariation.weight(weight.weight)
+    )
+)
+
 val InterFamily = FontFamily(
-    Font(R.font.inter_variable, FontWeight.Normal),
-    Font(R.font.inter_variable, FontWeight.Medium),
-    Font(R.font.inter_variable, FontWeight.SemiBold),
-    Font(R.font.inter_variable, FontWeight.Bold)
+    interFont(FontWeight.Normal),
+    interFont(FontWeight.Medium),
+    interFont(FontWeight.SemiBold),
+    interFont(FontWeight.Bold)
 )
 
 val OpenSansFamily = FontFamily(

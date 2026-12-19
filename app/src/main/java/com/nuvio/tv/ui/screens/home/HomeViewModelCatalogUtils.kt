@@ -359,7 +359,7 @@ internal fun HomeViewModel.disableCatalogKey(
 }
 
 internal fun CatalogDescriptor.shouldShowOnHome(): Boolean {
-    if (isSearchOnlyCatalog()) return false
+    if (isSearchOnlyCatalog() || needsIdList()) return false
     return !hasExplicitShowInHome || showInHome
 }
 

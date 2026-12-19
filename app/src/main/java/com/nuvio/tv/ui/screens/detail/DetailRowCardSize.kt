@@ -35,7 +35,7 @@ data class DetailRowCardSize(
                     landscapeWidth = h
                 )
                 // ModernHomeContent catalog card sizes.
-                HomeLayout.MODERN -> DetailRowCardSize(
+                HomeLayout.MODERN, HomeLayout.CINEMA -> DetailRowCardSize(
                     portraitWidth = w * 0.84f * 1.08f,
                     portraitHeight = h * 0.84f * 1.08f,
                     landscapeWidth = w * 1.24f * 1.34f

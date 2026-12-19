@@ -2,6 +2,11 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import androidx.compose.ui.text.font.FontWeight
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -51,6 +56,10 @@ import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.data.repository.SkipInterval
 import com.nuvio.tv.data.repository.segmentCategory
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 
 /**
  * Skip Intro/Outro/Recap button for the player.
@@ -84,10 +93,14 @@ fun SkipIntroButton(
 
     var autoHidden by remember { mutableStateOf(false) }
     var manuallyDismissed by remember { mutableStateOf(false) }
+    val cinema = LocalCinemaStyle.current
     val internalFocusRequester = remember { FocusRequester() }
     val activeFocusRequester = focusRequester ?: internalFocusRequester
     var isFocused by remember { mutableStateOf(false) }
     val progress = remember { Animatable(1f) }
+    val focusLift = androidx.compose.animation.core.animateFloatAsState(
+        if (cinema && isFocused) 1.12f else 1f, CinemaTokens.buttonFocus(isFocused), label = "skipIntroLift"
+    )
 
     // Reset auto-hide and progress when interval category changes (opening/ending/recap),
     // but not when the same category switches provider (e.g. op[aniskip] -> intro[chapters]).
@@ -148,13 +161,26 @@ fun SkipIntroButton(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.8f),
-        exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
+        enter = if (cinema) androidx.compose.animation.EnterTransition.None else scaleIn(tween(300), initialScale = 0.8f),
+        exit = if (cinema) androidx.compose.animation.ExitTransition.None else scaleOut(tween(200), targetScale = 0.8f),
         modifier = modifier
     ) {
+        val contentAlpha by transition.animateFloat(
+            transitionSpec = {
+                if (cinema) CinemaTokens.skipFade
+                else tween(if (targetState == EnterExitState.Visible) 300 else 200)
+            },
+            label = "skipIntroAlpha"
+        ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
         Card(
             onClick = onSkip,
             modifier = Modifier
+                .graphicsLayer {
+                    alpha = contentAlpha
+                    scaleX = focusLift.value
+                    scaleY = focusLift.value
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .focusRequester(activeFocusRequester)
                 .focusProperties {
                     this.canFocus = canFocus
@@ -197,32 +223,39 @@ fun SkipIntroButton(
                     if (it.isFocused) onFocused?.invoke()
                 },
             colors = CardDefaults.colors(
-                containerColor = NuvioPrimitives.neutral875.copy(alpha = 0.85f),
-                focusedContainerColor = NuvioTheme.colors.Secondary
+                containerColor = if (cinema) Color(0xD1202121) else NuvioPrimitives.neutral875.copy(alpha = 0.85f),
+                focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.Secondary
             ),
-            shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.md))
+            scale = if (cinema) CardDefaults.scale(focusedScale = 1f) else CardDefaults.scale(),
+            shape = CardDefaults.shape(shape = RoundedCornerShape(if (cinema) 16.5.dp else NuvioTheme.radii.md))
         ) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier.width(IntrinsicSize.Max)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = NuvioTheme.spacing.md),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = if (cinema) 8.dp else NuvioTheme.spacing.md),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
+                    if (!cinema) Icon(
+                        imageVector = CinemaGlyphs.SkipNext,
                         contentDescription = null,
                         tint = if (isFocused) NuvioTheme.colors.OnSecondary else Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = getSkipLabel(lastType, targetsPostCredits),
-                        color = if (isFocused) NuvioTheme.colors.OnSecondary else Color.White,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(start = NuvioTheme.spacing.sm)
+                        color = if (isFocused) (if (cinema) CinemaTokens.TextOnLight else NuvioTheme.colors.OnSecondary) else Color.White,
+                        fontSize = if (cinema) 13.sp else 14.sp,
+                        fontWeight = if (cinema) FontWeight.SemiBold else null,
+                        modifier = if (cinema) {
+                            Modifier.padding(horizontal = 4.dp)
+                        } else {
+                            Modifier.padding(start = NuvioTheme.spacing.sm)
+                        }
                     )
                 }
-                Box(
+                // The pill has no countdown strip; it still leaves at the same time.
+                if (!cinema) Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(NuvioTheme.spacing.xs)

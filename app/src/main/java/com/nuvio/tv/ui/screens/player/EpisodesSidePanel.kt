@@ -6,6 +6,11 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.v2.components.v2Surface
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.util.isRtlLayout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -123,7 +128,7 @@ internal fun EpisodesSidePanel(
 
     // Right panel only (scrim is handled in PlayerScreen)
     Box(
-        modifier = modifier
+        modifier = if (LocalCinemaStyle.current) modifier.playerSideSheet() else modifier
             .fillMaxHeight()
             .width(520.dp)
             .v2Surface(
@@ -726,6 +731,7 @@ private fun EpisodesSeasonTabs(
         contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xs, vertical = NuvioTheme.spacing.xs)
     ) {
         itemsIndexed(seasons, key = { _, season -> season }) { index, season ->
+            val cinema = LocalCinemaStyle.current
             val isSelected = selectedSeason == season
             var isFocused by remember { mutableStateOf(false) }
 
@@ -747,10 +753,10 @@ private fun EpisodesSeasonTabs(
                     },
                 shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.spacing.xl)),
                 colors = CardDefaults.colors(
-                    containerColor = if (isSelected) NuvioPrimitives.neutral100 else NuvioTheme.colors.BackgroundCard,
-                    focusedContainerColor = if (isSelected) Color.White else NuvioTheme.colors.Secondary
+                    containerColor = if (cinema) { if (isSelected) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill } else if (isSelected) NuvioPrimitives.neutral100 else NuvioTheme.colors.BackgroundCard,
+                    focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else if (isSelected) Color.White else NuvioTheme.colors.Secondary
                 ),
-                border = CardDefaults.border(
+                border = if (cinema) CardDefaults.border(border = Border.None, focusedBorder = Border.None) else CardDefaults.border(
                     border = Border(
                         border = BorderStroke(NuvioTheme.spacing.hairline, if (isSelected) Color.Transparent else NuvioTheme.colors.Border),
                         shape = RoundedCornerShape(NuvioTheme.spacing.xl)
@@ -766,6 +772,8 @@ private fun EpisodesSeasonTabs(
                     text = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season),
                     style = MaterialTheme.typography.labelLarge,
                     color = when {
+                        cinema && isFocused -> CinemaTokens.TextOnLight
+                        cinema -> Color.White
                         isSelected -> Color.Black
                         isFocused -> NuvioTheme.colors.OnSecondary
                         else -> NuvioTheme.extendedColors.textSecondary
@@ -792,6 +800,7 @@ private fun EpisodeItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
+    val cinema = LocalCinemaStyle.current
     val shouldBlur = blurUnwatched && !isWatched
     var isFocused by remember { mutableStateOf(false) }
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
@@ -858,17 +867,19 @@ private fun EpisodeItem(
                 false
             },
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+            containerColor = if (cinema) {
+                if (isCurrent) CinemaTokens.GlassFillStrong else Color.Transparent
+            } else NuvioTheme.colors.BackgroundCard,
+            focusedContainerColor = if (cinema) CinemaTokens.GlassFocused else NuvioTheme.colors.FocusBackground
         ),
-        border = CardDefaults.border(
+        border = if (cinema) CardDefaults.border(border = Border.None, focusedBorder = Border.None) else CardDefaults.border(
             focusedBorder = Border(
                 border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
                 shape = RoundedCornerShape(NuvioTheme.radii.xl)
             )
         ),
         scale = CardDefaults.scale(focusedScale = 1.01f),
-        shape = CardDefaults.shape(shape = RoundedCornerShape(NuvioTheme.radii.xl))
+        shape = CardDefaults.shape(shape = RoundedCornerShape(if (cinema) 18.dp else NuvioTheme.radii.xl))
     ) {
         Row(
             modifier = Modifier
@@ -928,7 +939,7 @@ private fun EpisodeItem(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Visibility,
+                            imageVector = CinemaGlyphs.Eye,
                             contentDescription = stringResource(R.string.cd_current),
                             tint = NuvioTheme.colors.Primary,
                             modifier = Modifier.size(14.dp)
@@ -945,7 +956,7 @@ private fun EpisodeItem(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Check,
+                            imageVector = CinemaGlyphs.Tick,
                             contentDescription = null,
                             tint = NuvioTheme.colors.Primary,
                             modifier = Modifier.size(14.dp)
@@ -962,7 +973,7 @@ private fun EpisodeItem(
                 Text(
                     text = episodeTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    color = NuvioTheme.colors.TextPrimary,
+                    color = if (cinema && isFocused) CinemaTokens.TextOnLight else NuvioTheme.colors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -971,7 +982,7 @@ private fun EpisodeItem(
                     Text(
                         text = formattedDate,
                         style = MaterialTheme.typography.bodySmall,
-                        color = NuvioTheme.extendedColors.textTertiary
+                        color = if (cinema && isFocused) CinemaTokens.TextOnLight.copy(alpha = 0.64f) else NuvioTheme.extendedColors.textTertiary
                     )
                 }
 
@@ -983,7 +994,7 @@ private fun EpisodeItem(
                             textDirection = it.contentTextDirection()
                         ),
                         maxLines = 2,
-                        color = NuvioTheme.extendedColors.textSecondary,
+                        color = if (cinema && isFocused) CinemaTokens.TextOnLight.copy(alpha = 0.78f) else NuvioTheme.extendedColors.textSecondary,
                         startDelayMillis = EpisodeDescriptionScrollDelayMillis
                     )
                 }

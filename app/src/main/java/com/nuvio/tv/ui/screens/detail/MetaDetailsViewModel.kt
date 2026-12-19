@@ -194,6 +194,9 @@ class MetaDetailsViewModel @Inject constructor(
     private var trailerDelayMs = 7000L
     private var trailerAutoplayEnabled = false
     private var trailerPlayInBackground = false
+
+    /** A title card plays its trailer inside itself, two seconds after it opens. */
+    var cardTrailer = false
     private var trailerHasPlayed = false
     private var trailerHandoffActive = false
     private var trailerUrlIsExternal = false
@@ -3213,12 +3216,13 @@ class MetaDetailsViewModel @Inject constructor(
         if (!isPlayButtonFocused) return
 
         idleTimerJob = viewModelScope.launch {
-            delay(trailerDelayMs)
+            val behind = trailerPlayInBackground || cardTrailer
+            delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
             setTrailerPlaybackState(
-                isPlaying = !trailerPlayInBackground,
+                isPlaying = !behind,
                 showControls = false,
                 hideLogo = false,
-                isBackgroundPlaying = trailerPlayInBackground
+                isBackgroundPlaying = behind
             )
         }
     }
@@ -3275,6 +3279,11 @@ class MetaDetailsViewModel @Inject constructor(
             showControls = true,
             hideLogo = true
         )
+    }
+
+    fun returnToCinemaFrame() {
+        idleTimerJob?.cancel()
+        handleTrailerEnded()
     }
 
     private fun handleTrailerEnded() {

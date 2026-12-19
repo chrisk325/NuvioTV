@@ -6,6 +6,9 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.v2.components.v2Surface
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.util.isRtlLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -270,7 +273,7 @@ internal fun StreamSourcesSidePanel(
     }
 
     Box(
-        modifier = modifier
+        modifier = if (LocalCinemaStyle.current) modifier.playerSideSheet() else modifier
             .fillMaxHeight()
             .width(520.dp)
             .v2Surface(

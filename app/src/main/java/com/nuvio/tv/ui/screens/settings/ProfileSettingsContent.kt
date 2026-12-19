@@ -2,6 +2,13 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.nuvio.tv.ui.screens.home.cinema.CinemaAvatarPicker
+import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaProfile
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +28,12 @@ internal fun ProfileSettingsContent(
     onManageProfiles: () -> Unit,
     initialFocusRequester: FocusRequester? = null
 ) {
+    // Null outside Cinema View, where there are no picture presets.
+    val cinemaProfile = LocalCinemaProfile.current.takeIf { LocalCinemaStyle.current }
+    var choosingPicture by remember { mutableStateOf(false) }
+    if (choosingPicture && cinemaProfile != null) {
+        CinemaAvatarPicker(profile = cinemaProfile, onDismiss = { choosingPicture = false })
+    }
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
@@ -40,6 +53,13 @@ internal fun ProfileSettingsContent(
                     Modifier
                 }
             )
+            if (cinemaProfile != null) {
+                SettingsActionRow(
+                    title = stringResource(R.string.avatar_picker_title),
+                    subtitle = null,
+                    onClick = { choosingPicture = true }
+                )
+            }
         }
     }
 }

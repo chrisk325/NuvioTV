@@ -2,6 +2,10 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+
+import com.nuvio.tv.ui.util.towardEnd
+import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.theme.NuvioMotion
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -227,7 +231,7 @@ private fun AutoPlayBody(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Default.PlayArrow,
+                imageVector = CinemaGlyphs.Play,
                 contentDescription = null,
                 tint = if (isPlayable) Color.White else Color.White.copy(alpha = 0.65f),
                 modifier = Modifier.size(14.dp),
@@ -303,7 +307,7 @@ private fun StillWatchingBody(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PostPlayPillButton(
-                icon = Icons.Default.PlayArrow,
+                icon = CinemaGlyphs.Play,
                 iconTint = Color.White,
                 label = stringResource(R.string.still_watching_continue),
                 textColor = Color.White,
@@ -322,7 +326,7 @@ private fun StillWatchingBody(
                     },
             )
             PostPlayPillButton(
-                icon = Icons.Default.Close,
+                icon = CinemaGlyphs.Close,
                 iconTint = Color.White.copy(alpha = 0.65f),
                 label = stringResource(R.string.still_watching_exit),
                 textColor = Color.White.copy(alpha = 0.72f),
