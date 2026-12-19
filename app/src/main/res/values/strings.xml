@@ -2683,15 +2683,10 @@
     <string name="nav_search">Search</string>
     <string name="nav_library">Library</string>
     <string name="nav_live_tv">Live TV</string>
-    <string name="live_tv_favorites">Favorites</string>
     <string name="live_tv_all">All</string>
-    <string name="live_tv_loading">Loading channels…</string>
     <string name="live_tv_empty">No channels. Install an add-on with a TV catalog.</string>
-    <string name="live_tv_no_favorites">Hold OK on a channel to add it here.</string>
     <string name="live_tv_favorite_added">Added to favorites</string>
     <string name="live_tv_favorite_removed">Removed from favorites</string>
-    <string name="live_tv_favorite_add">Add to favorites</string>
-    <string name="live_tv_favorite_remove">Remove from favorites</string>
     <string name="live_tv_move_left">Move left</string>
     <string name="live_tv_move_right">Move right</string>
     <string name="live_tv_move_first">Move to first</string>
