@@ -1,6 +1,10 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import android.view.KeyEvent
@@ -270,15 +274,41 @@ private fun PlayerTitle(uiState: PlayerUiState, badges: List<StreamBadge>, modif
                 if (badges.isNotEmpty()) PlayerBadges(badges = badges, modifier = Modifier.widthIn(max = 220.dp))
             }
         }
-        Text(
-            text = if (isEpisode) uiState.contentName ?: uiState.title else uiState.title,
-            style = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        val name = if (isEpisode) uiState.contentName ?: uiState.title else uiState.title
+        val logo = uiState.logo?.takeIf { it.isNotBlank() }
+        var logoFailed by remember(logo) { mutableStateOf(false) }
+        if (logo != null && !logoFailed) {
+            AsyncImage(
+                model = remember(context, logo) {
+                    ImageRequest.Builder(context)
+                        .data(logo)
+                        .memoryCacheKey(logo)
+                        .crossfade(true)
+                        .build()
+                },
+                contentDescription = name,
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.BottomStart,
+                onError = { logoFailed = true },
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .height(LogoHeight)
+                    .widthIn(max = LogoMaxWidth)
+            )
+        } else {
+            Text(
+                text = name,
+                style = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
+
+private val LogoHeight = 64.dp
+private val LogoMaxWidth = 360.dp
 
 @Composable
 private fun RoundButtons(
