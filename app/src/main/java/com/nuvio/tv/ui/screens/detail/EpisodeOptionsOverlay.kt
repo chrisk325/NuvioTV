@@ -307,13 +307,26 @@ internal fun EpisodeOptionsOverlay(
         actions
     }
     if (showFullDescription && offersFullDescription) {
+        if (isCinema) {
+            // Cinema: a glass card with the episode's picture takes the menu's place, and Back
+            // brings the menu back.
+            CinemaEpisodeSynopsis(
+                eyebrow = episodeLabel,
+                title = title,
+                description = description,
+                thumbnail = episode.thumbnail,
+                released = episode.released,
+                runtimeMinutes = episode.runtime,
+                imdbRating = imdbRating,
+                onDismiss = { showFullDescription = false }
+            )
+            return
+        }
         com.nuvio.tv.ui.components.SynopsisOverlay(
             title = listOfNotNull(episodeLabel, title).filter { it.isNotBlank() }.joinToString(" · "),
             description = description,
             onDismiss = { showFullDescription = false }
         )
-        // Cinema: the reader takes the menu's place, and Back brings the menu back.
-        if (isCinema) return
     }
     // Cinema mode: the same glass pop-up menu as a held poster, grown out of the episode card.
     if (isCinema) {
