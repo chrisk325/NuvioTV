@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -98,6 +99,13 @@ fun DiscoverScreen(
                 else Modifier.v2PageAtmosphere(NuvioTheme.colors.Background)
             )
     ) {
+        if (cinema) {
+            // The focused title's picture, blurred, behind the grid.
+            val backdrop = remember(uiState.discoverResults, discoverFocusedItemIndex) {
+                uiState.discoverResults.getOrNull(discoverFocusedItemIndex)?.focusBackdropUrl()
+            }
+            com.nuvio.tv.ui.components.CinemaFocusBackdrop(backdrop)
+        }
         if (uiState.discoverLocation == DiscoverLocation.OFF) {
             EmptyScreenState(
                 title = stringResource(R.string.discover_disabled_title),

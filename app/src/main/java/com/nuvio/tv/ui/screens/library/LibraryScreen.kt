@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.library
 
+import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.CinemaFilterOption as LibraryOption
@@ -468,6 +469,18 @@ fun LibraryScreen(
     }
     val usualSpec = LocalBringIntoViewSpec.current
 
+    // Cinema: the focused title's picture, blurred, behind the grid.
+    val cinemaBackdrop = if (cinemaPosters) {
+        val key = lastFocusedPosterKey
+        remember(key, uiState.visibleItems) {
+            uiState.visibleItems.firstOrNull { "${it.type}:${it.id}" == key }
+                ?.toMetaPreview()?.focusBackdropUrl()
+        }
+    } else {
+        null
+    }
+    Box(Modifier.fillMaxSize().then(if (cinema) Modifier.background(CinemaTokens.Page) else Modifier)) {
+    if (cinema) com.nuvio.tv.ui.components.CinemaFocusBackdrop(cinemaBackdrop)
     CompositionLocalProvider(LocalBringIntoViewSpec provides if (cinemaPosters) stillSpec else usualSpec) {
     LazyVerticalGrid(
         columns = if (cinema) {
@@ -481,7 +494,7 @@ fun LibraryScreen(
         state = gridState,
         modifier = Modifier
             .fillMaxSize()
-            .then(if (cinema) Modifier.background(CinemaTokens.Page) else Modifier.v2PageAtmosphere(NuvioTheme.colors.Background))
+            .then(if (cinema) Modifier else Modifier.v2PageAtmosphere(NuvioTheme.colors.Background))
             .focusRestorer {
                 val lastKey = lastFocusedPosterKey
                 (if (lastKey != null && lastKey in posterFocusRequesters) {
@@ -780,6 +793,7 @@ fun LibraryScreen(
         }
 
         if (!cinema) item(span = { GridItemSpan(maxLineSpan) }) { Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm)) }
+    }
     }
     }
 
