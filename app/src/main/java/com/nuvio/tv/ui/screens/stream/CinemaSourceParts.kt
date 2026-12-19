@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,7 +83,8 @@ internal object SourceText {
 
 private val Muted = Color.White.copy(alpha = 0.58f)
 private val RowFill = Color.White.copy(alpha = 0.1f)
-private val RowShape = RoundedCornerShape(50)
+// Half a single-line row's height: a pill on one line, rounded corners on a taller formatted row.
+private val RowShape = RoundedCornerShape(26.dp)
 private val BadgeShape = RoundedCornerShape(50)
 private val Ghost = Color.White.copy(alpha = 0.13f)
 
@@ -218,7 +220,7 @@ internal fun SourceRow(
         cinemaScale = 1.018f,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .onFocusChanged {
                 focused = it.hasFocus
                 if (it.hasFocus) onFocus(source)
@@ -262,9 +264,45 @@ internal fun SourceRow(
                 }
             }
     ) {
-        Row(
+        val formattedName = remember(source.stream) { source.stream.name?.trim()?.takeIf { it.isNotEmpty() } }
+        val formattedText = remember(source.stream) {
+            (source.stream.description ?: source.stream.title)?.trim()?.takeIf { it.isNotEmpty() && it != formattedName }
+        }
+        if (formattedName != null || formattedText != null) {
+            // The addon's own formatter, shown in full: its name on the left, its description beside it.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .drawBehind { drawRect(fill.value) }
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (formattedName != null) {
+                    Text(
+                        formattedName,
+                        style = SourceText.Title,
+                        color = ink,
+                        modifier = Modifier.width(150.dp)
+                    )
+                    Spacer(Modifier.width(14.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    if (!note.isNullOrEmpty()) {
+                        Text(note, style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
+                    }
+                    if (formattedText != null) {
+                        Text(formattedText, style = SourceText.Line, color = ink)
+                    }
+                    if (formattedName == null || formattedText == null) {
+                        Text(addonName(source), style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
+                    }
+                }
+            }
+        } else Row(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
                 .drawBehind { drawRect(fill.value) }
                 .padding(horizontal = 22.dp),
             verticalAlignment = Alignment.CenterVertically
