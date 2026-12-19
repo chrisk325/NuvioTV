@@ -104,6 +104,9 @@ internal object CinemaCardSize {
     val FeatureHeight = 349.5.dp
     val WideWidth = 205.dp
     val WideHeight = 139.5.dp
+    /** Landscape posters (Related, collection, Discover, Library): larger, and 16:9 like the art. */
+    val LandscapeWidth = 320.dp
+    val LandscapeHeight = 180.dp
     const val POSTER_SCALE = 1.0875f
     const val FEATURE_SCALE = 1.0625f
     const val WIDE_SCALE = 1.085f
@@ -255,7 +258,8 @@ internal fun CinemaCatalogCard(
             onClick = onClick,
             onHold = onHold,
             focusRequester = focusRequester,
-            modifier = modifier
+            modifier = modifier,
+            isWatched = isWatched
         )
         else -> PosterCard(
             if (item.posterShape == com.nuvio.tv.domain.model.PosterShape.LANDSCAPE && !item.rawPosterUrl.isNullOrBlank()) {
@@ -527,16 +531,19 @@ internal fun CinemaWideCard(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     detailIcon: ImageVector? = null,
-    scale: Float = CinemaCardSize.WIDE_SCALE
+    scale: Float = CinemaCardSize.WIDE_SCALE,
+    isWatched: Boolean = false,
+    width: Dp = CinemaCardSize.WideWidth,
+    height: Dp = CinemaCardSize.WideHeight
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     var focused by remember { mutableStateOf(false) }
-    val request = remember(picture, density) {
+    val request = remember(picture, density, width, height) {
         with(density) {
             cardArtRequest(
                 context, picture,
-                CinemaCardSize.WideWidth.roundToPx(), CinemaCardSize.WideHeight.roundToPx(),
+                width.roundToPx(), height.roundToPx(),
                 shadeFrom = 0.48f, shadeTo = 0.75f
             )
         }
@@ -547,7 +554,7 @@ internal fun CinemaWideCard(
         containerColor = CardBlank,
         cinemaScale = scale,
         modifier = modifier
-            .size(CinemaCardSize.WideWidth, CinemaCardSize.WideHeight)
+            .size(width, height)
             .onFocusChanged {
                 if (focused != it.isFocused) {
                     focused = it.isFocused
@@ -558,6 +565,9 @@ internal fun CinemaWideCard(
             .focusRequester(focusRequester)
     ) {
         CardPicture(request.takeUnless { picture.isNullOrBlank() }, name)
+        if (isWatched) {
+            WatchedMarker(Modifier.align(Alignment.TopEnd).padding(9.dp), size = 17.dp, iconSize = 15.dp)
+        }
         if (badge != null) {
             Text(
                 text = badge,

@@ -690,7 +690,12 @@ fun ModernHomeContent(
     val landscapeCatalogCardWidth = portraitBaseWidth * 1.24f * landscapeModernPosterScale
     val landscapeCatalogCardHeight = landscapeCatalogCardWidth / 1.77f
     // Poster style reuses the portrait catalog dimensions so its artwork matches the catalogs below it.
-    val continueWatchingStyle = uiState.continueWatchingCardStyle
+    // Cinema mode with landscape posters shows Continue Watching as landscape cards, so they carry
+    // the title's landscape poster (AIOMetadata's while it is used everywhere).
+    val cinemaLandscapeCw = com.nuvio.tv.ui.theme.LocalCinemaStyle.current && uiState.modernLandscapePostersEnabled
+    val continueWatchingStyle = uiState.continueWatchingCardStyle.let {
+        if (cinemaLandscapeCw && it != ContinueWatchingCardStyle.CARD) ContinueWatchingCardStyle.CARD else it
+    }
     val continueWatchingScale = 1.34f
     val continueWatchingCardWidth = when (continueWatchingStyle) {
         ContinueWatchingCardStyle.POSTER -> portraitCatalogCardWidth

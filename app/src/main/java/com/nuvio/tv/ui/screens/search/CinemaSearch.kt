@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -144,6 +146,15 @@ private val SearchPoster = PosterCardStyle(
     focusedBorderWidth = 0.dp,
     focusedScale = 1f
 )
+
+/** Results fill the page width in [SEARCH_COLUMNS] columns of 16:9 cards. */
+private const val SEARCH_COLUMNS = 2
+private const val RESULT_ROW_GAP = 20f
+
+private fun searchResultSize(screenWidth: Dp): DpSize {
+    val width = (screenWidth - CinemaTokens.SideMargin * 2 - CinemaTokens.CardGap * (SEARCH_COLUMNS - 1)) / SEARCH_COLUMNS
+    return DpSize(width, width * 9f / 16f)
+}
 
 private val Letters = ('a'..'z').map(Char::toString)
 private val Digits = "1234567890-&'.!?:,@#$%+=".map(Char::toString)
@@ -290,7 +301,10 @@ internal fun CinemaSearchPage(
     } else {
         floatArrayOf(SearchSize.BROWSE_TOP)
     }
-    val rowHeight = if (searching) SearchSize.RESULT_ROW else SearchSize.BROWSE_ROW
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val resultSize = remember(screenWidth) { searchResultSize(screenWidth) }
+    val resultRow = resultSize.height.value + RESULT_ROW_GAP
+    val rowHeight = if (searching) resultRow else SearchSize.BROWSE_ROW
     LaunchedEffect(scrollTo.floatValue, searching) {
         val target = scrollTo.floatValue
         if (target < 0f) return@LaunchedEffect
@@ -346,8 +360,9 @@ internal fun CinemaSearchPage(
                     if (searching) {
                         results(
                             state, trimmed, filter, shown, isWatched, ::requester,
+                            cardSize = resultSize,
                             onFilter = { filter = it },
-                            onRow = { row -> scrollTo.floatValue = if (row < 1) 0f else 130f + (row - 1) * SearchSize.RESULT_ROW },
+                            onRow = { row -> scrollTo.floatValue = if (row < 1) 0f else 130f + (row - 1) * resultRow },
                             toKeys = ::backToKeys,
                             focus = ::focus,
                             onOpen = { returnTo = "hit:${it.key}"; act.onOpen(it.item, it.source) },
@@ -875,6 +890,7 @@ private fun LazyListScope.results(
     shown: List<Hit>,
     isWatched: (MetaPreview) -> Boolean,
     requester: (String) -> FocusRequester,
+    cardSize: DpSize,
     onFilter: (SearchFilter) -> Unit,
     onRow: (Int) -> Unit,
     toKeys: () -> Boolean,
@@ -913,19 +929,30 @@ private fun LazyListScope.results(
         )
     }
     when {
-        shown.isNotEmpty() && filter == SearchFilter.TOP ->
-            itemsIndexed(shown.chunked(3), key = { _, line -> line.first().key }, contentType = { _, _ -> "results" }) { row, line ->
+        // Every tab is a grid of large landscape cards across the whole page.
+        shown.isNotEmpty() ->
+            itemsIndexed(shown.chunked(SEARCH_COLUMNS), key = { _, line -> "${filter.name}:${line.first().key}" }, contentType = { _, _ -> "results" }) { row, line ->
                 Row(
                     Modifier
-                        .padding(start = CinemaTokens.SideMargin, bottom = 20.dp)
+                        .padding(start = CinemaTokens.SideMargin, bottom = RESULT_ROW_GAP.dp)
                         .onFocusChanged { if (it.hasFocus) onRow(row) },
                     horizontalArrangement = Arrangement.spacedBy(CinemaTokens.CardGap)
                 ) {
                     line.forEachIndexed { column, hit ->
-                        ResultCard(
+                        val index = row * SEARCH_COLUMNS + column
+                        LandscapeResult(
                             hit.item,
                             requester("hit:${hit.key}"),
-                            onFocus = { act().onFocus(hit.item) },
+                            size = cardSize,
+                            isWatched = isWatched(hit.item),
+                            onFocus = {
+                                act().onFocus(hit.item)
+                                if (filter != SearchFilter.TOP && index >= shown.size - 6) {
+                                    state.catalogRows
+                                        .filter { r -> r.hasMore && !r.isLoading && r.items.any { item -> item.isShow() == hit.item.isShow() } }
+                                        .forEach(act().onLoadMore)
+                                }
+                            },
                             onClick = { onOpen(hit) },
                             onHold = { act().onHold(hit.item, hit.source) },
                             modifier = Modifier
@@ -936,44 +963,14 @@ private fun LazyListScope.results(
                 }
             }
 
-        shown.isNotEmpty() -> item(key = "posters_${filter.name}", contentType = "posters") {
-            Box(Modifier.onFocusChanged { if (it.hasFocus) onRow(0) }) {
-                SearchRow {
-                    itemsIndexed(shown, key = { _, hit -> hit.key }, contentType = { _, _ -> "poster" }) { index, hit ->
-                        CinemaCatalogCard(
-                            item = hit.item,
-                            kind = CinemaRowKind.GROWING,
-                            rank = 0,
-                            posterStyle = SearchPoster,
-                            isWatched = isWatched(hit.item),
-                            onFocus = {
-                                act().onFocus(it)
-                                if (index >= shown.size - 6) {
-                                    state.catalogRows
-                                        .filter { row -> row.hasMore && !row.isLoading && row.items.any { item -> item.isShow() == hit.item.isShow() } }
-                                        .forEach(act().onLoadMore)
-                                }
-                            },
-                            onClick = { onOpen(hit) },
-                            onHold = { act().onHold(hit.item, hit.source) },
-                            focusRequester = requester("hit:${hit.key}"),
-                            modifier = Modifier
-                                .then(if (index == 0) Modifier.onMove(startKey(), toKeys) else Modifier)
-                                .onMove(AndroidKeyEvent.KEYCODE_DPAD_UP, toFilter)
-                        )
-                    }
-                }
-            }
-        }
-
         state.isSearching || state.submittedQuery.trim() != query -> items(2, key = { "blank$it" }) {
             Row(
                 Modifier.padding(start = CinemaTokens.SideMargin, bottom = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(CinemaTokens.CardGap)
             ) {
-                repeat(3) {
+                repeat(SEARCH_COLUMNS) {
                     Box(
-                        Modifier.size(280.dp, 80.dp)
+                        Modifier.size(cardSize.width, cardSize.height)
                             .background(Plate.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
                     )
                 }
@@ -1065,7 +1062,7 @@ private fun Filters(
     toKeys: () -> Boolean
 ) {
     Row(
-        Modifier.width(960.dp).height(SearchSize.FILTERS_ROW.dp).padding(horizontal = CinemaTokens.SideMargin),
+        Modifier.fillMaxWidth().height(SearchSize.FILTERS_ROW.dp).padding(horizontal = CinemaTokens.SideMargin),
         horizontalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         val rule = Modifier.padding(top = 19.dp).weight(1f).height(1.dp).background(Hairline)
@@ -1107,6 +1104,71 @@ private fun Filters(
 private val ResultShape = RoundedCornerShape(18.dp)
 private val ResultTitle = cinemaText(14f, 18f)
 private val ResultLine = cinemaText(11.25f, 16f)
+
+/**
+ * One result as a landscape card: AIOMetadata's landscape poster when it has one (it carries the
+ * title's lettering, so nothing is written over it), otherwise the background with the name.
+ */
+@Composable
+private fun LandscapeResult(
+    item: MetaPreview,
+    requester: FocusRequester,
+    size: DpSize,
+    isWatched: Boolean,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    onHold: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val dedicated = item.landscapePoster?.takeIf { it.isNotBlank() && it != item.background }
+    val picture = (dedicated ?: item.background ?: item.landscapePoster ?: item.poster)?.takeIf { it.isNotBlank() }
+    val request = remember(picture, dedicated, size, density) {
+        picture?.let {
+            with(density) {
+                val w = size.width.roundToPx()
+                val h = size.height.roundToPx()
+                if (dedicated != null) cardArtRequest(context, it, w, h)
+                else cardArtRequest(context, it, w, h, shadeFrom = 0.45f, shadeTo = 0.8f)
+            }
+        }
+    }
+    Plate(
+        requester = requester,
+        onClick = onClick,
+        shape = ResultShape,
+        rest = Plate,
+        focusedColor = PlateFocused,
+        scale = 1.03f,
+        onFocus = onFocus,
+        modifier = modifier.then(rememberHoldKeys(onHold)).size(size.width, size.height)
+    ) {
+        CardPicture(request, item.name)
+        if (isWatched) {
+            com.nuvio.tv.ui.components.WatchedMarker(
+                Modifier.align(Alignment.TopEnd).padding(10.dp), size = 19.dp, iconSize = 17.dp
+            )
+        }
+        if (dedicated == null) {
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+                Text(item.name, style = ResultTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = remember(item, context) {
+                        listOfNotNull(
+                            kindAndGenre(context, item, 1),
+                            item.releaseInfo?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+                        ).joinToString(" · ")
+                    },
+                    style = ResultLine,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun ResultCard(

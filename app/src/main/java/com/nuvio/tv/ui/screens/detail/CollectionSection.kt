@@ -126,7 +126,8 @@ fun CollectionSection(
     }
 
     val cinema = cinemaTitle != null
-    val cinemaKind = com.nuvio.tv.ui.screens.home.cinema.CinemaRowKind.GROWING
+    val aioEverywhere = com.nuvio.tv.core.aiometadata.rememberAioMetadataEverywhere()
+    val cinemaLandscape = remember(items, aioEverywhere) { cinema && items.usesAioLandscape(aioEverywhere) }
     val page: @Composable (@Composable () -> Unit) -> Unit = { rows ->
         if (cinemaTitle != null) {
             CinemaDetailRow(cinemaTitle, cinemaFirst) { rows() }
@@ -195,13 +196,9 @@ fun CollectionSection(
                     )
                 ) {
                     if (cinema) {
-                        com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard(
-                            item = remember(item, cinemaKind) {
-                                item.asPoster()
-                            },
-                            kind = cinemaKind,
-                            rank = 0,
-                            posterStyle = CinemaDetailPoster,
+                        CinemaDetailTitleCard(
+                            item = item,
+                            landscape = cinemaLandscape,
                             isWatched = isItemWatched(item),
                             onFocus = {
                                 onLastFocusedItemIdChange(item.id)

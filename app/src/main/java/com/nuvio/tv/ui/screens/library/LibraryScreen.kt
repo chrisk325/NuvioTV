@@ -470,7 +470,8 @@ fun LibraryScreen(
     CompositionLocalProvider(LocalBringIntoViewSpec provides if (cinemaPosters) stillSpec else usualSpec) {
     LazyVerticalGrid(
         columns = if (cinema) {
-            GridCells.FixedSize(LibraryPoster.width)
+            // Landscape posters on: wide cards with AIOMetadata's landscape art.
+            GridCells.FixedSize(if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else LibraryPoster.width)
         } else {
             GridCells.Adaptive(
                 minSize = if (globalLandscape) posterCardStyle.height else posterCardStyle.width
@@ -613,15 +614,17 @@ fun LibraryScreen(
                 val preview = remember(item) {
                     item.toMetaPreview().copy(posterShape = PosterShape.POSTER, sourceAddonBaseUrl = item.addonBaseUrl)
                 }
-                CinemaCatalogCard(
+                com.nuvio.tv.ui.screens.detail.CinemaDetailTitleCard(
                     item = preview,
-                    kind = CinemaRowKind.GROWING,
-                    rank = 0,
-                    posterStyle = LibraryPoster,
+                    landscape = globalLandscape,
                     isWatched = if (series) item.id in watchedSeriesIds else item.id in watchedMovieIds,
                     onFocus = {
                         lastFocusedPosterKey = focusKey
-                        cinemaRow = index / LIBRARY_COLUMNS
+                        // The grid's own row (less the tools row above the posters): the number of
+                        // columns differs between portrait and landscape cards.
+                        cinemaRow = gridState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { info -> info.key == focusKey }?.row?.minus(1)
+                            ?.takeIf { it >= 0 } ?: (index / LIBRARY_COLUMNS)
                         cinemaTarget = focusKey
                         viewModel.prefetchMetaOnFocus(item.id, item.type)
                     },
@@ -638,7 +641,8 @@ fun LibraryScreen(
                         lastFocusedPosterKey = focusKey
                         viewModel.posterOptions.show(preview, item.addonBaseUrl)
                     },
-                    focusRequester = posterFocusRequesters.getValue(focusKey)
+                    focusRequester = posterFocusRequesters.getValue(focusKey),
+                    posterStyle = LibraryPoster
                 )
             } else items(uiState.visibleItems, key = { "${it.type}:${it.id}" }) { item ->
                 val focusKey = "${item.type}:${item.id}"

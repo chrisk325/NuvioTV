@@ -189,14 +189,14 @@ internal fun CinemaEpisode(
                     .focusProperties { canFocus = focusEnabled }
             ) {
                 val ink = Color.White.copy(alpha = if (textFocused) 0.78f else 0.5f)
-                Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
                     Text(label.uppercase(Locale.getDefault()), style = EpisodeNumber, color = ink, maxLines = 1)
                     Text(
                         title, style = EpisodeTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         episode.overview?.trim().orEmpty(), style = EpisodeText, color = ink,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis
+                        maxLines = 4, overflow = TextOverflow.Ellipsis
                     )
                     val line = remember(episode.released, rating) {
                         listOfNotNull(
@@ -211,9 +211,9 @@ internal fun CinemaEpisode(
     }
 }
 
-private val EpisodeNumber = cinemaText(10f, 14f)
-private val EpisodeTitle = cinemaText(13f, 16f, FontWeight.SemiBold)
-private val EpisodeText = cinemaText(11f, 14.5f)
+private val EpisodeNumber = cinemaText(11.5f, 16f)
+private val EpisodeTitle = cinemaText(15.5f, 19f, FontWeight.SemiBold)
+private val EpisodeText = cinemaText(12.5f, 17f)
 
 @Composable
 private fun episodeLabel(episode: Video): String {
@@ -242,7 +242,7 @@ internal fun CinemaTrailer(
         with(density) {
             cardArtRequest(
                 context, item.poster,
-                CinemaDetailSize.EpisodeWidth.roundToPx(), CinemaDetailSize.TrailerHeight.roundToPx(),
+                CinemaDetailSize.TrailerWidth.roundToPx(), CinemaDetailSize.TrailerHeight.roundToPx(),
                 shadeFrom = 0.5f, shadeTo = 0.5f, frost = true
             ).newBuilder().crossfade(200).build()
         }
@@ -253,7 +253,7 @@ internal fun CinemaTrailer(
         containerColor = com.nuvio.tv.ui.screens.home.cinema.CardBlank,
         cinemaScale = 1.1f,
         modifier = Modifier
-            .size(CinemaDetailSize.EpisodeWidth, CinemaDetailSize.TrailerHeight)
+            .size(CinemaDetailSize.TrailerWidth, CinemaDetailSize.TrailerHeight)
             .focusRequester(focusRequester)
             .onFocusChanged {
                 focused = it.isFocused
@@ -344,5 +344,66 @@ internal val CinemaDetailPoster = PosterCardStyle(
     focusedScale = 1f
 )
 
+/**
+ * Shows a landscape item as a portrait poster. A preview that already has a portrait poster
+ * (AIOMetadata's art, or a custom poster pattern) keeps it: [MetaPreview.rawPosterUrl] then holds
+ * the source's own poster, which would undo the addon art.
+ */
 internal fun MetaPreview.asPoster(): MetaPreview =
-    if (rawPosterUrl.isNullOrBlank()) this else copy(poster = rawPosterUrl, posterShape = PosterShape.POSTER)
+    if (posterShape == PosterShape.POSTER || rawPosterUrl.isNullOrBlank()) this
+    else copy(poster = rawPosterUrl, posterShape = PosterShape.POSTER)
+
+/**
+ * Whether a related or collection row shows AIOMetadata's landscape art: while it is used
+ * everywhere and at least one title has a picture from it.
+ */
+internal fun List<MetaPreview>.usesAioLandscape(aioEverywhere: Boolean): Boolean =
+    aioEverywhere && any { !it.landscapePoster.isNullOrBlank() || !it.background.isNullOrBlank() }
+
+/**
+ * One title in a related or collection row of the Cinema page: AIOMetadata's landscape poster
+ * when [landscape], else the portrait poster. A dedicated landscape poster carries the title's
+ * lettering, so the name is only written over plain background art.
+ */
+@Composable
+internal fun CinemaDetailTitleCard(
+    item: MetaPreview,
+    landscape: Boolean,
+    isWatched: Boolean,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+    onHold: () -> Unit,
+    focusRequester: FocusRequester,
+    posterStyle: PosterCardStyle = CinemaDetailPoster
+) {
+    if (landscape) {
+        val dedicated = item.landscapePoster?.takeIf { it.isNotBlank() && it != item.background }
+        com.nuvio.tv.ui.screens.home.cinema.CinemaWideCard(
+            name = if (dedicated != null) "" else item.name,
+            picture = dedicated ?: item.background ?: item.landscapePoster ?: item.poster,
+            badge = null,
+            detail = null,
+            onFocus = onFocus,
+            onClick = onClick,
+            onHold = onHold,
+            focusRequester = focusRequester,
+            isWatched = isWatched,
+            width = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth,
+            height = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeHeight,
+            // A smaller lift: the larger card would otherwise crowd its neighbours.
+            scale = 1.05f
+        )
+    } else {
+        com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard(
+            item = remember(item) { item.asPoster() },
+            kind = CinemaRowKind.GROWING,
+            rank = 0,
+            posterStyle = posterStyle,
+            isWatched = isWatched,
+            onFocus = { onFocus() },
+            onClick = onClick,
+            onHold = onHold,
+            focusRequester = focusRequester
+        )
+    }
+}
