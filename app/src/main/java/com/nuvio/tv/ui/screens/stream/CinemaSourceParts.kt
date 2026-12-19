@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -338,8 +339,6 @@ internal fun SourceRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                source.picture.forEach { SourceBadge(it, ink) }
-                if ("Atmos" in source.sound) SourceBadge("Atmos", ink)
                 Text(
                     text = source.sizeBytes?.let { sizeText(it) }.orEmpty(),
                     style = SourceText.Size,
@@ -349,27 +348,73 @@ internal fun SourceRow(
                     modifier = Modifier.width(64.dp)
                 )
             }
-            if (source.stream.badges.isNotEmpty()) {
-                StreamBadgeChips(
-                    badges = source.stream.badges,
-                    animate = false,
-                    focused = focused,
-                    modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp)
-                )
-            }
+            SourceBadgeStrip(
+                source = source,
+                ink = ink,
+                focused = focused,
+                // The plain row already shows the height and size in large type.
+                withHeightAndSize = formattedName != null || formattedText != null,
+                modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp)
+            )
+        }
+    }
+}
+
+/**
+ * The badges under every result card: what the release says about it (quality, source, codec, HDR,
+ * sound, languages, size), then the add-on's own badges. A result nothing is known about still gets
+ * its add-on's name, so no card is left without one.
+ */
+@Composable
+internal fun SourceBadgeStrip(
+    source: CinemaSource,
+    ink: Color,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    withHeightAndSize: Boolean = true,
+    withStreamBadges: Boolean = true
+) {
+    val size = source.sizeBytes?.takeIf { withHeightAndSize }?.let { sizeText(it) }
+    val languages = source.languages.take(2).map { languageName(it) }
+    val facts = remember(source, withHeightAndSize, size, languages) {
+        buildList {
+            if (withHeightAndSize) source.heightLabel?.let(::add)
+            releaseName(source.release)?.let(::add)
+            source.codec?.let(::add)
+            addAll(source.picture)
+            addAll(source.sound)
+            addAll(languages)
+            size?.let(::add)
+        }
+    }
+    val streamBadges = if (withStreamBadges) source.stream.badges else emptyList()
+    val shown = facts.ifEmpty { if (streamBadges.isEmpty()) listOf(addonName(source)) else emptyList() }
+    Row(
+        modifier = modifier.fillMaxWidth().clipToBounds(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        shown.forEachIndexed { index, text -> SourceBadge(text, ink, first = index == 0) }
+        if (streamBadges.isNotEmpty()) {
+            StreamBadgeChips(
+                badges = streamBadges,
+                focused = focused,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = if (shown.isEmpty()) 0.dp else 6.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun SourceBadge(text: String, ink: Color) {
+private fun SourceBadge(text: String, ink: Color, first: Boolean = false) {
     Text(
         text = text,
         style = SourceText.Badge,
         color = ink,
         maxLines = 1,
         modifier = Modifier
-            .padding(start = 5.dp)
+            .padding(start = if (first) 0.dp else 5.dp)
             .border(0.75.dp, ink.copy(alpha = 0.45f), BadgeShape)
             .padding(horizontal = 6.dp, vertical = 1.dp)
     )
