@@ -768,6 +768,7 @@ open class MainActivity : ComponentActivity() {
                     LocalRecompositionHighlighterEnabled provides highlighterEnabled,
                     LocalCardDepthStyle provides mainUiPrefs.cardDepthStyle,
                     LocalLandscapePosterMode provides (mainUiPrefs.landscapePosterMode && !mainUiPrefs.cinemaLayout),
+                    com.nuvio.tv.ui.components.LocalCinemaLandscapePosters provides (mainUiPrefs.landscapePosterMode && mainUiPrefs.cinemaLayout),
                     LocalAlwaysBackdropWithLogo provides mainUiPrefs.alwaysBackdropWithLogo,
                     LocalMemberAccess provides mainUiPrefs.memberAccess,
                     LocalAmbientIdleController provides ambientIdleController,

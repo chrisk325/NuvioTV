@@ -142,6 +142,7 @@ internal fun EpisodeOptionsOverlay(
     var ratingVisited by remember(episode.id) { mutableStateOf(false) }
     val ratingFocusRequester = remember { FocusRequester() }
     val ratingPageVisible = showRating && ratingMedia != null && ratingState.isAvailable
+    var showFullDescription by remember(episode.id) { mutableStateOf(false) }
     val title = episode.title.localizeEpisodeTitle(context)
     val description = episode.overview?.trim().orEmpty()
     val titleStyle = episodeOverlayTitleStyle(title.length)
@@ -295,8 +296,27 @@ internal fun EpisodeOptionsOverlay(
             )
         }
     }
+    val isCinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
+    // The Cinema menu shows no description and the plain style cuts it short, so both offer the
+    // whole text in the synopsis reader.
+    val fullDescriptionLabel = stringResource(R.string.episodes_show_full_description)
+    val offersFullDescription = description.isNotBlank() && (isCinema || isNoneStyle)
+    val menuActions = if (offersFullDescription) {
+        actions + EpisodeOverlayAction(label = fullDescriptionLabel, onClick = { showFullDescription = true })
+    } else {
+        actions
+    }
+    if (showFullDescription && offersFullDescription) {
+        com.nuvio.tv.ui.components.SynopsisOverlay(
+            title = listOfNotNull(episodeLabel, title).filter { it.isNotBlank() }.joinToString(" · "),
+            description = description,
+            onDismiss = { showFullDescription = false }
+        )
+        // Cinema: the reader takes the menu's place, and Back brings the menu back.
+        if (isCinema) return
+    }
     // Cinema mode: the same glass pop-up menu as a held poster, grown out of the episode card.
-    if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+    if (isCinema) {
         val playLabel = stringResource(R.string.episodes_play)
         val restartLabel = stringResource(R.string.cw_action_start_from_beginning)
         val unwatchLabels = setOf(
@@ -309,7 +329,7 @@ internal fun EpisodeOptionsOverlay(
             stringResource(R.string.episodes_mark_previous_watched)
         )
         val menuTitle = listOfNotNull(episodeLabel, title).filter { it.isNotBlank() }.joinToString(" · ")
-        val menuItems = actions.filterNot { it.isRating }
+        val menuItems = menuActions.filterNot { it.isRating }
             // Play first, as on a poster's menu.
             .sortedByDescending { it.label == playLabel }
             .map { action ->
@@ -333,10 +353,10 @@ internal fun EpisodeOptionsOverlay(
         )
         return
     }
-    val initialActionIndex = actions.indexOfFirst { it.enabled }.coerceAtLeast(0)
+    val initialActionIndex = menuActions.indexOfFirst { it.enabled }.coerceAtLeast(0)
     var acceptsSelectKey by remember { mutableStateOf(false) }
 
-    val hasEnabledAction = actions.any { it.enabled }
+    val hasEnabledAction = menuActions.any { it.enabled }
     var descriptionFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(ratingPageVisible) {
@@ -577,7 +597,7 @@ internal fun EpisodeOptionsOverlay(
                                 .focusGroup(),
                             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
                         ) {
-                            actions.forEachIndexed { index, action ->
+                            menuActions.forEachIndexed { index, action ->
                                 Button(
                                     onClick = action.onClick,
                                     enabled = action.enabled,

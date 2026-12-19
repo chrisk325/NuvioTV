@@ -209,6 +209,7 @@
     <string name="episodes_mark_previous_seasons_watched">Mark previous seasons as watched</string>
     <string name="episodes_play">Play</string>
     <string name="episodes_open_comments">Open episode comments</string>
+    <string name="episodes_show_full_description">Show full description</string>
     <string name="play_manually">Play manually</string>
     <string name="episodes_season_actions">Season actions</string>
 
