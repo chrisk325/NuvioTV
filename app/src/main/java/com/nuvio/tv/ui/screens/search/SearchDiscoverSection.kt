@@ -545,7 +545,7 @@ internal fun DiscoverGrid(
     LazyVerticalGrid(
         state = gridState,
         columns = if (cinema) GridCells.FixedSize(
-            if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.WideWidth else adaptiveStyle.width
+            if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
         ) else GridCells.Adaptive(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),

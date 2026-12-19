@@ -148,7 +148,7 @@ private val SearchPoster = PosterCardStyle(
 )
 
 /** Results fill the page width in [SEARCH_COLUMNS] columns of 16:9 cards. */
-private const val SEARCH_COLUMNS = 3
+private const val SEARCH_COLUMNS = 2
 private const val RESULT_ROW_GAP = 20f
 
 private fun searchResultSize(screenWidth: Dp): DpSize {
@@ -1140,7 +1140,7 @@ private fun LandscapeResult(
         shape = ResultShape,
         rest = Plate,
         focusedColor = PlateFocused,
-        scale = 1.04f,
+        scale = 1.03f,
         onFocus = onFocus,
         modifier = modifier.then(rememberHoldKeys(onHold)).size(size.width, size.height)
     ) {

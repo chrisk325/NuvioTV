@@ -387,7 +387,11 @@ internal fun CinemaDetailTitleCard(
             onClick = onClick,
             onHold = onHold,
             focusRequester = focusRequester,
-            isWatched = isWatched
+            isWatched = isWatched,
+            width = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth,
+            height = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeHeight,
+            // A smaller lift: the larger card would otherwise crowd its neighbours.
+            scale = 1.05f
         )
     } else {
         com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard(

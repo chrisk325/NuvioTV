@@ -471,7 +471,7 @@ fun LibraryScreen(
     LazyVerticalGrid(
         columns = if (cinema) {
             // Landscape posters on: wide cards with AIOMetadata's landscape art.
-            GridCells.FixedSize(if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.WideWidth else LibraryPoster.width)
+            GridCells.FixedSize(if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else LibraryPoster.width)
         } else {
             GridCells.Adaptive(
                 minSize = if (globalLandscape) posterCardStyle.height else posterCardStyle.width
