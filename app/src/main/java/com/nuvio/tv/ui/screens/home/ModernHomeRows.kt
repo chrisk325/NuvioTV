@@ -879,47 +879,13 @@ internal fun ModernRowSection(
 
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
+        // Focus stays on the middle card; the row clamps, so the end cards reach the edges.
         val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, rowStartPadding, isRtl) {
-            val parentStartOffsetPx = with(density) { rowStartPadding.roundToPx() }
-            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-            object : BringIntoViewSpec {
-                override val scrollAnimationSpec: AnimationSpec<Float> =
-                    defaultBringIntoViewSpec.scrollAnimationSpec
-
-                override fun calculateScrollDistance(
-                    offset: Float,
-                    size: Float,
-                    containerSize: Float
-                ): Float {
-                    val childSize = abs(size)
-                    if (isRtl) {
-                        val childSmallerThanParent = childSize <= containerSize
-                        val initialTarget = containerSize - parentStartOffsetPx.toFloat()
-                        val targetForTrailingEdge =
-                            if (childSmallerThanParent && initialTarget < childSize) {
-                                childSize
-                            } else {
-                                initialTarget
-                            }
-                        val distance = (offset + size) - targetForTrailingEdge
-                        return if (abs(distance) < 1f) 0f else distance
-                    } else {
-                        val childSmallerThanParent = childSize <= containerSize
-                        val initialTarget = parentStartOffsetPx.toFloat()
-                        val spaceAvailable = containerSize - initialTarget
-
-                        val targetForLeadingEdge =
-                            if (childSmallerThanParent && spaceAvailable < childSize) {
-                                containerSize - childSize
-                            } else {
-                                initialTarget
-                            }
-
-                        val distance = offset - targetForLeadingEdge
-                        return if (abs(distance) < 1f) 0f else distance
-                    }
-                }
-            }
+            com.nuvio.tv.ui.components.NuvioScrollDefaults.centeredRowSpec(
+                base = defaultBringIntoViewSpec,
+                edgePaddingPx = with(density) { rowStartPadding.toPx() },
+                isRtl = isRtl
+            )
         }
 
         // When a poster in this row expands, ensure it scrolls fully into view.

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.CenteredRowFocus
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
@@ -606,67 +607,69 @@ fun EpisodesRow(
         anchorPlaced = true
     }
 
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onPreviewKeyEvent { event ->
-                val native = event.nativeKeyEvent
-                val isHorizontalKey = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
-                    native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
-                if (
-                    isHorizontalKey &&
-                    native.action == AndroidKeyEvent.ACTION_DOWN &&
-                    native.repeatCount > 0
-                ) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastHorizontalKeyRepeatTime < EPISODE_SCROLL_REPEAT_THROTTLE_MS) {
-                        return@onPreviewKeyEvent true
+    CenteredRowFocus(edgePadding = cardMetrics.rowHorizontalPadding) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onPreviewKeyEvent { event ->
+                    val native = event.nativeKeyEvent
+                    val isHorizontalKey = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
+                        native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
+                    if (
+                        isHorizontalKey &&
+                        native.action == AndroidKeyEvent.ACTION_DOWN &&
+                        native.repeatCount > 0
+                    ) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastHorizontalKeyRepeatTime < EPISODE_SCROLL_REPEAT_THROTTLE_MS) {
+                            return@onPreviewKeyEvent true
+                        }
+                        lastHorizontalKeyRepeatTime = now
                     }
-                    lastHorizontalKeyRepeatTime = now
+                    false
+                },
+            state = lazyListState,
+            contentPadding = PaddingValues(
+                horizontal = cardMetrics.rowHorizontalPadding,
+                vertical = cardMetrics.rowVerticalPadding
+            ),
+            horizontalArrangement = Arrangement.spacedBy(cardMetrics.itemSpacing)
+        ) {
+            items(
+                items = dedupedEpisodes,
+                key = { it.id },
+                contentType = { EPISODE_CARD_CONTENT_TYPE }
+            ) { episode ->
+                val seasonEp = remember(episode.season, episode.episode) { episode.season?.let { s -> episode.episode?.let { e -> s to e } } }
+                val progress = remember(seasonEp, episodeProgressMap) { seasonEp?.let { episodeProgressMap[it] } }
+                val imdbRating = remember(seasonEp, episodeRatings) { seasonEp?.let { episodeRatings[it] } }
+                val isMarkedWatched = remember(seasonEp, watchedEpisodes) { seasonEp?.let { watchedEpisodes.contains(it) } ?: false }
+                val episodeFocusRequester = remember(episode.id) { episodeFocusRequesters.getOrPut(episode.id) { FocusRequester() } }
+                val episodeOnClick = remember(episode, onEpisodeClick) { { onEpisodeClick(episode) } }
+                val episodeOnLongPress = remember(episode.id) { { optionsEpisode = episode } }
+                val episodeOnFocused = remember(episode.id) { { onEpisodeFocused(episode.id) } }
+                val isRestoreTarget = episode.id == restoreEpisodeId
+                val episodeOnFocusRestored = remember(isRestoreTarget, onRestoreFocusHandled) {
+                    if (isRestoreTarget) onRestoreFocusHandled else null
                 }
-                false
-            },
-        state = lazyListState,
-        contentPadding = PaddingValues(
-            horizontal = cardMetrics.rowHorizontalPadding,
-            vertical = cardMetrics.rowVerticalPadding
-        ),
-        horizontalArrangement = Arrangement.spacedBy(cardMetrics.itemSpacing)
-    ) {
-        items(
-            items = dedupedEpisodes,
-            key = { it.id },
-            contentType = { EPISODE_CARD_CONTENT_TYPE }
-        ) { episode ->
-            val seasonEp = remember(episode.season, episode.episode) { episode.season?.let { s -> episode.episode?.let { e -> s to e } } }
-            val progress = remember(seasonEp, episodeProgressMap) { seasonEp?.let { episodeProgressMap[it] } }
-            val imdbRating = remember(seasonEp, episodeRatings) { seasonEp?.let { episodeRatings[it] } }
-            val isMarkedWatched = remember(seasonEp, watchedEpisodes) { seasonEp?.let { watchedEpisodes.contains(it) } ?: false }
-            val episodeFocusRequester = remember(episode.id) { episodeFocusRequesters.getOrPut(episode.id) { FocusRequester() } }
-            val episodeOnClick = remember(episode, onEpisodeClick) { { onEpisodeClick(episode) } }
-            val episodeOnLongPress = remember(episode.id) { { optionsEpisode = episode } }
-            val episodeOnFocused = remember(episode.id) { { onEpisodeFocused(episode.id) } }
-            val isRestoreTarget = episode.id == restoreEpisodeId
-            val episodeOnFocusRestored = remember(isRestoreTarget, onRestoreFocusHandled) {
-                if (isRestoreTarget) onRestoreFocusHandled else null
+                EpisodeCard(
+                    episode = episode,
+                    watchProgress = progress,
+                    imdbRating = imdbRating,
+                    isMarkedWatched = isMarkedWatched,
+                    blurUnwatched = blurUnwatchedEpisodes,
+                    suppressMarquee = isOverlayOpen,
+                    cardMetrics = cardMetrics,
+                    onClick = episodeOnClick,
+                    onLongPress = episodeOnLongPress,
+                    upFocusRequester = upFocusRequester,
+                    downFocusRequester = downFocusRequester,
+                    focusRequester = episodeFocusRequester,
+                    isFocusEnabled = restoreEpisodeId.isNullOrBlank() || isRestoreTarget,
+                    onFocused = episodeOnFocused,
+                    onFocusRestored = episodeOnFocusRestored
+                )
             }
-            EpisodeCard(
-                episode = episode,
-                watchProgress = progress,
-                imdbRating = imdbRating,
-                isMarkedWatched = isMarkedWatched,
-                blurUnwatched = blurUnwatchedEpisodes,
-                suppressMarquee = isOverlayOpen,
-                cardMetrics = cardMetrics,
-                onClick = episodeOnClick,
-                onLongPress = episodeOnLongPress,
-                upFocusRequester = upFocusRequester,
-                downFocusRequester = downFocusRequester,
-                focusRequester = episodeFocusRequester,
-                isFocusEnabled = restoreEpisodeId.isNullOrBlank() || isRestoreTarget,
-                onFocused = episodeOnFocused,
-                onFocusRestored = episodeOnFocusRestored
-            )
         }
     }
 

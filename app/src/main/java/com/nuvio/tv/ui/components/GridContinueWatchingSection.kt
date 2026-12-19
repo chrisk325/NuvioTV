@@ -108,74 +108,76 @@ fun GridContinueWatchingSection(
             }
         }
 
-        LazyRow(
-            state = listState,
-            modifier = Modifier
-                .then(
-                    if (fullWidth != Dp.Unspecified)
-                        Modifier.requiredWidth(fullWidth)
-                    else
-                        Modifier.fillMaxWidth()
-                )
-                .focusRequester(rowFocusRequester)
-                .focusRestorer {
-                    // Take the remembered card when it is on screen, otherwise the nearest one
-                    // that is, the way the classic row does it. Falling back to whichever
-                    // requester was registered first can hand focus to a card that is not
-                    // composed, and focus then lands wherever the directional search goes.
-                    val visible = listState.layoutInfo.visibleItemsInfo
-                        .map { it.index }
-                        .filter { it in items.indices }
-                    val remembered = lastFocusedIndex.intValue
-                    val idx = remembered.takeIf { it in visible }
-                        ?: visible.minByOrNull { abs(it - remembered) }
-                    idx?.let { focusRequesters[it] }
-                        ?: FocusRequester.Default
-                }
-                .focusGroup(),
-            contentPadding = PaddingValues(horizontal = 36.dp, vertical = NuvioTheme.spacing.none),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-        ) {
-            itemsIndexed(
-                items = items,
-                key = { _, item -> continueWatchingItemKey(item) }
-            ) { index, progress ->
-                val requester = focusRequesters.getOrPut(index) { FocusRequester() }
-                val focusModifier = Modifier.focusRequester(requester)
-                val stableOnClick = remember(progress) { { onItemClick(progress) } }
-                val stableOnLongPress = remember(progress) { { optionsItem = progress } }
-                var isCardFocused by remember { mutableStateOf(false) }
-
-                ContinueWatchingCard(
-                    item = progress,
-                    onClick = stableOnClick,
-                    onLongPress = stableOnLongPress,
-                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                    useEpisodeThumbnails = useEpisodeThumbnails,
-                    cardStyle = cardStyle,
-                    cornerRadius = cornerRadius,
-                    isFocused = isCardFocused,
-                    modifier = focusModifier
-                        .onFocusChanged { focusState ->
-                            isCardFocused = focusState.isFocused
-                            if (focusState.isFocused) {
-                                if (lastFocusedIndex.intValue != index) {
-                                    lastFocusedIndex.intValue = index
-                                }
-                                onItemFocused(index)
-                            }
-                        },
-                    cardWidth = when (cardStyle) {
-                        ContinueWatchingCardStyle.POSTER -> posterCardWidth ?: posterCardHeight?.let { it * (2f / 3f) } ?: 120.dp
-                        ContinueWatchingCardStyle.WIDE -> 320.dp
-                        ContinueWatchingCardStyle.CARD -> 220.dp
-                    },
-                    imageHeight = when (cardStyle) {
-                        ContinueWatchingCardStyle.POSTER -> posterCardHeight ?: posterCardWidth?.let { it * 1.5f } ?: 180.dp
-                        ContinueWatchingCardStyle.WIDE -> 128.dp
-                        ContinueWatchingCardStyle.CARD -> 124.dp
+        CenteredRowFocus(edgePadding = 36.dp) {
+            LazyRow(
+                state = listState,
+                modifier = Modifier
+                    .then(
+                        if (fullWidth != Dp.Unspecified)
+                            Modifier.requiredWidth(fullWidth)
+                        else
+                            Modifier.fillMaxWidth()
+                    )
+                    .focusRequester(rowFocusRequester)
+                    .focusRestorer {
+                        // Take the remembered card when it is on screen, otherwise the nearest one
+                        // that is, the way the classic row does it. Falling back to whichever
+                        // requester was registered first can hand focus to a card that is not
+                        // composed, and focus then lands wherever the directional search goes.
+                        val visible = listState.layoutInfo.visibleItemsInfo
+                            .map { it.index }
+                            .filter { it in items.indices }
+                        val remembered = lastFocusedIndex.intValue
+                        val idx = remembered.takeIf { it in visible }
+                            ?: visible.minByOrNull { abs(it - remembered) }
+                        idx?.let { focusRequesters[it] }
+                            ?: FocusRequester.Default
                     }
-                )
+                    .focusGroup(),
+                contentPadding = PaddingValues(horizontal = 36.dp, vertical = NuvioTheme.spacing.none),
+                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+            ) {
+                itemsIndexed(
+                    items = items,
+                    key = { _, item -> continueWatchingItemKey(item) }
+                ) { index, progress ->
+                    val requester = focusRequesters.getOrPut(index) { FocusRequester() }
+                    val focusModifier = Modifier.focusRequester(requester)
+                    val stableOnClick = remember(progress) { { onItemClick(progress) } }
+                    val stableOnLongPress = remember(progress) { { optionsItem = progress } }
+                    var isCardFocused by remember { mutableStateOf(false) }
+
+                    ContinueWatchingCard(
+                        item = progress,
+                        onClick = stableOnClick,
+                        onLongPress = stableOnLongPress,
+                        blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                        useEpisodeThumbnails = useEpisodeThumbnails,
+                        cardStyle = cardStyle,
+                        cornerRadius = cornerRadius,
+                        isFocused = isCardFocused,
+                        modifier = focusModifier
+                            .onFocusChanged { focusState ->
+                                isCardFocused = focusState.isFocused
+                                if (focusState.isFocused) {
+                                    if (lastFocusedIndex.intValue != index) {
+                                        lastFocusedIndex.intValue = index
+                                    }
+                                    onItemFocused(index)
+                                }
+                            },
+                        cardWidth = when (cardStyle) {
+                            ContinueWatchingCardStyle.POSTER -> posterCardWidth ?: posterCardHeight?.let { it * (2f / 3f) } ?: 120.dp
+                            ContinueWatchingCardStyle.WIDE -> 320.dp
+                            ContinueWatchingCardStyle.CARD -> 220.dp
+                        },
+                        imageHeight = when (cardStyle) {
+                            ContinueWatchingCardStyle.POSTER -> posterCardHeight ?: posterCardWidth?.let { it * 1.5f } ?: 180.dp
+                            ContinueWatchingCardStyle.WIDE -> 128.dp
+                            ContinueWatchingCardStyle.CARD -> 124.dp
+                        }
+                    )
+                }
             }
         }
     }

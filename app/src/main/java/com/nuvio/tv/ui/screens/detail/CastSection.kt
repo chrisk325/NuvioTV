@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.CenteredRowFocus
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
@@ -236,50 +237,102 @@ fun CastSection(
             Spacer(modifier = Modifier.height(NuvioTheme.spacing.md))
         }
 
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
-                .onFocusChanged { state ->
-                    val entered = state.hasFocus && !rowHasFocus
-                    rowHasFocus = state.hasFocus
-                    if (entered && !restorePending && sectionVerticallyOnScreen) {
-                        holdEnterRowScrollSuppress = true
-                        enterRowHoldToken += 1
+        CenteredRowFocus(edgePadding = NuvioTheme.spacing.xxxl) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
+                    .onFocusChanged { state ->
+                        val entered = state.hasFocus && !rowHasFocus
+                        rowHasFocus = state.hasFocus
+                        if (entered && !restorePending && sectionVerticallyOnScreen) {
+                            holdEnterRowScrollSuppress = true
+                            enterRowHoldToken += 1
+                        }
                     }
-                }
-                .focusRestorer {
-                    when {
-                        restorePending -> restoreTargetRequester
-                        blockDefaultRestore -> FocusRequester.Cancel
-                        else -> lastFocusedRequester
+                    .focusRestorer {
+                        when {
+                            restorePending -> restoreTargetRequester
+                            blockDefaultRestore -> FocusRequester.Cancel
+                            else -> lastFocusedRequester
+                        }
                     }
-                }
-                .focusGroup(),
-            state = listState,
-            contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
-            horizontalArrangement = Arrangement.Start
-        ) {
-            val standardGap = NuvioTheme.spacing.sm
-            val deadSpace = itemWidth - cardSize
+                    .focusGroup(),
+                state = listState,
+                contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
+                horizontalArrangement = Arrangement.Start
+            ) {
+                val standardGap = NuvioTheme.spacing.sm
+                val deadSpace = itemWidth - cardSize
 
-            if (leadingCast.isNotEmpty()) {
+                if (leadingCast.isNotEmpty()) {
+                    itemsIndexed(
+                        items = leadingCast,
+                        key = { index, member -> leadingCastLazyKey(index, member) }
+                    ) { index, member ->
+                        val isLastLeading = member == leadingCast.last()
+                        val endPadding = if (isLastLeading && cast.isNotEmpty()) NuvioTheme.spacing.none else standardGap
+                        val isRestoreTarget = member.tmdbId == restorePersonId
+                        val isFirstItem = index == 0
+                        val focusKey = "leading:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
+                        val focusRequester = if (isFirstItem) {
+                            firstItemFocusRequester
+                        } else {
+                            remember(focusKey) { itemFocusRequesters.getOrPut(focusKey) { FocusRequester() } }
+                        }
+
+                        Box(modifier = restoreItemModifier.padding(end = endPadding)) {
+                            CastMemberItem(
+                                member = member,
+                                modifier = Modifier
+                                    .focusRequester(focusRequester)
+                                    .then(itemFocusPropertiesModifier),
+                                itemWidth = itemWidth,
+                                cardSize = cardSize,
+                                onFocused = {
+                                    onLastFocusedPersonKeyChange(focusKey)
+                                    onCastMemberFocused(member)
+                                    if (isRestoreTarget && restoreFocusToken > 0) {
+                                        restorePending = false
+                                    }
+                                },
+                                onClick = { onCastMemberClick(member) }
+                            )
+                        }
+                    }
+                }
+
+                if (leadingCast.isNotEmpty() && cast.isNotEmpty()) {
+                    item(key = CAST_ROLE_DIVIDER_ID) {
+                        Box(
+                            modifier = Modifier.height(cardSize),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(NuvioTheme.spacing.hairline)
+                                    .height(72.dp)
+                                    .offset(x = -deadSpace / 2)
+                                    .background(NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.9f))
+                            )
+                        }
+                    }
+                }
+
                 itemsIndexed(
-                    items = leadingCast,
-                    key = { index, member -> leadingCastLazyKey(index, member) }
+                    items = cast,
+                    key = { index, member -> castMemberLazyKey(index, member) }
                 ) { index, member ->
-                    val isLastLeading = member == leadingCast.last()
-                    val endPadding = if (isLastLeading && cast.isNotEmpty()) NuvioTheme.spacing.none else standardGap
                     val isRestoreTarget = member.tmdbId == restorePersonId
-                    val isFirstItem = index == 0
-                    val focusKey = "leading:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
-                    val focusRequester = if (isFirstItem) {
+                    val isFirstCastItem = index == 0 && leadingCast.isEmpty()
+                    val focusKey = "cast:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
+                    val focusRequester = if (isFirstCastItem) {
                         firstItemFocusRequester
                     } else {
                         remember(focusKey) { itemFocusRequesters.getOrPut(focusKey) { FocusRequester() } }
                     }
 
-                    Box(modifier = restoreItemModifier.padding(end = endPadding)) {
+                    Box(modifier = restoreItemModifier.padding(end = standardGap)) {
                         CastMemberItem(
                             member = member,
                             modifier = Modifier
@@ -297,56 +350,6 @@ fun CastSection(
                             onClick = { onCastMemberClick(member) }
                         )
                     }
-                }
-            }
-
-            if (leadingCast.isNotEmpty() && cast.isNotEmpty()) {
-                item(key = CAST_ROLE_DIVIDER_ID) {
-                    Box(
-                        modifier = Modifier.height(cardSize),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(NuvioTheme.spacing.hairline)
-                                .height(72.dp)
-                                .offset(x = -deadSpace / 2)
-                                .background(NuvioTheme.colors.SurfaceVariant.copy(alpha = 0.9f))
-                        )
-                    }
-                }
-            }
-
-            itemsIndexed(
-                items = cast,
-                key = { index, member -> castMemberLazyKey(index, member) }
-            ) { index, member ->
-                val isRestoreTarget = member.tmdbId == restorePersonId
-                val isFirstCastItem = index == 0 && leadingCast.isEmpty()
-                val focusKey = "cast:${member.tmdbId ?: member.name}:${member.character.orEmpty()}"
-                val focusRequester = if (isFirstCastItem) {
-                    firstItemFocusRequester
-                } else {
-                    remember(focusKey) { itemFocusRequesters.getOrPut(focusKey) { FocusRequester() } }
-                }
-
-                Box(modifier = restoreItemModifier.padding(end = standardGap)) {
-                    CastMemberItem(
-                        member = member,
-                        modifier = Modifier
-                            .focusRequester(focusRequester)
-                            .then(itemFocusPropertiesModifier),
-                        itemWidth = itemWidth,
-                        cardSize = cardSize,
-                        onFocused = {
-                            onLastFocusedPersonKeyChange(focusKey)
-                            onCastMemberFocused(member)
-                            if (isRestoreTarget && restoreFocusToken > 0) {
-                                restorePending = false
-                            }
-                        },
-                        onClick = { onCastMemberClick(member) }
-                    )
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.CenteredRowFocus
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -177,80 +178,82 @@ fun TrailerSection(
             .fillMaxWidth()
             .padding(top = NuvioTheme.spacing.sm, bottom = NuvioTheme.spacing.sm)
     ) {
-        LazyRow(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
-                .focusRestorer {
-                    when {
-                        restorePending -> restoreFocusRequester
-                        else -> lastFocusedRequester
-                    }
-                }
-                .focusGroup(),
-            contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-        ) {
-            itemsIndexed(
-                items = trailerItems,
-                key = { index, item -> previewRowLazyKey(index, item.preview.id, item.preview.name) }
-            ) { index, item ->
-                val isRestoreTarget = item.preview.id == restoreTrailerId
-                val isFirstItem = index == 0
-                val focusRequester = when {
-                    isRestoreTarget && restoreFocusToken > 0 -> restoreFocusRequester
-                    isFirstItem -> firstItemFocusRequester
-                    else -> remember(item.preview.id) {
-                        itemFocusRequesters.getOrPut(item.preview.id) { FocusRequester() }
-                    }
-                }
-
-                Column(
-                    modifier = restoreItemModifier.then(
-                        if (isRestoreTarget && suppressRestoreScroll) {
-                            Modifier.onPlaced {
-                                if (placedFocused) return@onPlaced
-                                placedFocused = true
-                                runCatching { focusRequester.requestFocus() }
-                            }
-                        } else {
-                            Modifier
+        CenteredRowFocus(edgePadding = NuvioTheme.spacing.xxxl) {
+            LazyRow(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
+                    .focusRestorer {
+                        when {
+                            restorePending -> restoreFocusRequester
+                            else -> lastFocusedRequester
                         }
-                    )
-                ) {
-                    GridContentCard(
-                        item = item.preview,
-                        onClick = { onTrailerClick(item.trailer) },
-                        posterCardStyle = landscapeStyle,
-                        showLabel = true,
-                        imageCrossfade = true,
-                        focusRequester = focusRequester,
-                        upFocusRequester = upFocusRequester,
-                        downFocusRequester = downFocusRequester,
-                        depthSurface = CardDepthSurface.TRAILERS,
-                        onFocused = {
-                            onLastFocusedTrailerIdChange(item.preview.id)
-                            onTrailerFocused(item.trailer)
-                            if (isRestoreTarget && restoreFocusToken > 0) {
-                                restorePending = false
-                                onRestoreFocusHandled()
-                            }
+                    }
+                    .focusGroup(),
+                contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+            ) {
+                itemsIndexed(
+                    items = trailerItems,
+                    key = { index, item -> previewRowLazyKey(index, item.preview.id, item.preview.name) }
+                ) { index, item ->
+                    val isRestoreTarget = item.preview.id == restoreTrailerId
+                    val isFirstItem = index == 0
+                    val focusRequester = when {
+                        isRestoreTarget && restoreFocusToken > 0 -> restoreFocusRequester
+                        isFirstItem -> firstItemFocusRequester
+                        else -> remember(item.preview.id) {
+                            itemFocusRequesters.getOrPut(item.preview.id) { FocusRequester() }
                         }
-                    )
+                    }
 
-                    val subtitle = item.preview.releaseInfo
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NuvioTheme.colors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .width(landscapeStyle.width)
-                                .padding(start = NuvioTheme.spacing.xxs, end = NuvioTheme.spacing.xxs, top = NuvioTheme.spacing.xxs)
+                    Column(
+                        modifier = restoreItemModifier.then(
+                            if (isRestoreTarget && suppressRestoreScroll) {
+                                Modifier.onPlaced {
+                                    if (placedFocused) return@onPlaced
+                                    placedFocused = true
+                                    runCatching { focusRequester.requestFocus() }
+                                }
+                            } else {
+                                Modifier
+                            }
                         )
+                    ) {
+                        GridContentCard(
+                            item = item.preview,
+                            onClick = { onTrailerClick(item.trailer) },
+                            posterCardStyle = landscapeStyle,
+                            showLabel = true,
+                            imageCrossfade = true,
+                            focusRequester = focusRequester,
+                            upFocusRequester = upFocusRequester,
+                            downFocusRequester = downFocusRequester,
+                            depthSurface = CardDepthSurface.TRAILERS,
+                            onFocused = {
+                                onLastFocusedTrailerIdChange(item.preview.id)
+                                onTrailerFocused(item.trailer)
+                                if (isRestoreTarget && restoreFocusToken > 0) {
+                                    restorePending = false
+                                    onRestoreFocusHandled()
+                                }
+                            }
+                        )
+
+                        val subtitle = item.preview.releaseInfo
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NuvioTheme.colors.TextTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .width(landscapeStyle.width)
+                                    .padding(start = NuvioTheme.spacing.xxs, end = NuvioTheme.spacing.xxs, top = NuvioTheme.spacing.xxs)
+                            )
+                        }
                     }
                 }
             }
