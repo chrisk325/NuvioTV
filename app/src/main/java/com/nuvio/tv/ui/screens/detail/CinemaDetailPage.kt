@@ -574,9 +574,10 @@ internal fun CinemaStarring(meta: Meta, modifier: Modifier = Modifier) {
 /** The title's lettering in the middle of the page top while the rows are up. */
 @Composable
 internal fun CinemaPageTitle(meta: Meta, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(50.dp).showWhenLow(LocalCinemaPage.current), Alignment.Center) {
+    // Large lettering: the page top is empty while the rows are up.
+    Box(modifier.fillMaxWidth().height(140.dp).showWhenLow(LocalCinemaPage.current), Alignment.Center) {
         TitleArt(
-            name = meta.name, logo = meta.logo, maxWidth = 320.dp, maxHeight = 50.dp, fontSize = 31f,
+            name = meta.name, logo = meta.logo, maxWidth = 640.dp, maxHeight = 140.dp, fontSize = 64f,
             alignment = Alignment.Center
         )
     }
