@@ -475,6 +475,15 @@ class PlaybackSettingsViewModel @Inject constructor(
     suspend fun setVodCacheEnabled(enabled: Boolean) {
         playerSettingsDataStore.setVodCacheEnabled(enabled)
     }
+    suspend fun setReadAheadEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setReadAheadEnabled(enabled)
+    }
+    suspend fun setReadAheadConnections(count: Int) {
+        playerSettingsDataStore.setReadAheadConnections(count)
+    }
+    suspend fun setReadAheadStartBufferSeconds(seconds: Int) {
+        playerSettingsDataStore.setReadAheadStartBufferSeconds(seconds)
+    }
     suspend fun setBufferEngineEnabled(enabled: Boolean) {
         playerSettingsDataStore.setBufferEngineEnabled(enabled)
     }

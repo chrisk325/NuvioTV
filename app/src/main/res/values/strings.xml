@@ -3502,6 +3502,12 @@
     <string name="playback_cache_auto_size">Auto Size</string>
     <string name="playback_cache_auto_size_sub">When on, the cache is sized from free disk space. Turn off to pick a size manually.</string>
     <string name="playback_cache_vod_size">VOD Cache Size</string>
+    <string name="playback_read_ahead">Read-Ahead</string>
+    <string name="playback_read_ahead_sub">Downloads ahead of playback into the disk cache, as far as the cache can hold, so the stream keeps downloading past the memory buffer. Needs a cache of about 1 GB or more.</string>
+    <string name="playback_read_ahead_connections">Read-Ahead Connections</string>
+    <string name="playback_read_ahead_connections_sub">How many connections the read-ahead downloads over at once. More connections can use more of a fast line when the server limits each connection.</string>
+    <string name="playback_read_ahead_start_buffer">Read-Ahead Start Buffer</string>
+    <string name="playback_read_ahead_start_buffer_sub">Seconds of memory buffer needed before the read-ahead starts; it pauses again below half of this so playback gets the link first. 0 runs it all the time.</string>
     <string name="playback_cache_vod_size_sub">Maximum disk usage for progressive VOD cache (LRU-evicted).</string>
     <string name="playback_cache_info_range">Range: %1$d-%2$d MB.</string>
     <string name="playback_cache_info_auto">Auto mode targets about 10% of free space.</string>

@@ -736,6 +736,9 @@ internal fun PlayerRuntimeController.initializePlayer(
             mediaSourceFactory.bufferEngineEnabled = playerSettings.bufferEngineEnabled
             mediaSourceFactory.bufferBudgetManaged = playerSettings.bufferBudgetManaged
             mediaSourceFactory.vodCacheEnabled = playerSettings.vodCacheEnabled
+            mediaSourceFactory.readAheadEnabled = playerSettings.readAheadEnabled
+            mediaSourceFactory.readAheadConnections = playerSettings.readAheadConnections
+            mediaSourceFactory.readAheadStartBufferSeconds = playerSettings.readAheadStartBufferSeconds
             mediaSourceFactory.vodCacheSizeMode = playerSettings.vodCacheSizeMode
             mediaSourceFactory.vodCacheSizeMb = playerSettings.vodCacheSizeMb
             mediaSourceFactory.nativeEngineEnabled = playerSettings.nuvioPerformanceModeEnabled
