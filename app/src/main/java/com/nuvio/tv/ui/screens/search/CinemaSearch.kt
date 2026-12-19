@@ -148,7 +148,7 @@ private val SearchPoster = PosterCardStyle(
 )
 
 /** Results fill the page width in [SEARCH_COLUMNS] columns of 16:9 cards. */
-private const val SEARCH_COLUMNS = 2
+private const val SEARCH_COLUMNS = 3
 private const val RESULT_ROW_GAP = 20f
 
 private fun searchResultSize(screenWidth: Dp): DpSize {

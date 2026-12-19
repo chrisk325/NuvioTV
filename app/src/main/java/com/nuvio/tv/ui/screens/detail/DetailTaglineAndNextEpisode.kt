@@ -146,6 +146,7 @@ internal fun formatFullReleaseDate(raw: String?): String? {
 internal fun DetailNextEpisodePill(
     meta: Meta,
     modifier: Modifier = Modifier,
+    textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelLarge,
 ) {
     val today = remember { LocalDate.now(ZoneId.systemDefault()) }
     val upcoming = remember(meta.id, meta.videos, meta.nextEpisodeToAir, today) {
@@ -165,7 +166,6 @@ internal fun DetailNextEpisodePill(
     val description = stringResource(R.string.detail_next_episode_content_description, code, relative, dateText)
 
     val shape = RoundedCornerShape(50)
-    val textStyle = MaterialTheme.typography.labelLarge
     val isSoon = days <= 1
     Row(
         modifier = modifier

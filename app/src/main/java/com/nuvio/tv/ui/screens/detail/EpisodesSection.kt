@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import com.nuvio.tv.ui.theme.NuvioMotion
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -58,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -378,6 +380,14 @@ private fun SeasonTab(
         label = "seasonTabText"
     )
 
+    // Posters other than the focused one (or the chosen season, while the row is not focused)
+    // sit back under a shade.
+    val posterDim by animateFloatAsState(
+        targetValue = if (isPosterMode && !isHighlighted) 0.55f else 0f,
+        animationSpec = NuvioMotion.mediumTween(),
+        label = "seasonPosterDim"
+    )
+
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Card(
             onClick = {
@@ -448,7 +458,7 @@ private fun SeasonTab(
             scale = tabScale
         ) {
             if (isPosterMode) {
-                SeasonPosterImage(posterUrl = posterUrl, shape = tabShape)
+                SeasonPosterImage(posterUrl = posterUrl, shape = tabShape, dim = posterDim)
             } else {
                 Text(
                     text = label,
@@ -479,7 +489,7 @@ private fun SeasonTab(
 }
 
 @Composable
-private fun SeasonPosterImage(posterUrl: String?, shape: Shape) {
+private fun SeasonPosterImage(posterUrl: String?, shape: Shape, dim: Float = 0f) {
     val context = LocalContext.current
     val cardDepthStyle = LocalCardDepthStyle.current
     val density = LocalDensity.current
@@ -518,6 +528,9 @@ private fun SeasonPosterImage(posterUrl: String?, shape: Shape) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
+        }
+        if (dim > 0f) {
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = dim) })
         }
     }
 }

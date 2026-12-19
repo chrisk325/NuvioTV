@@ -469,6 +469,7 @@ internal fun DiscoverGrid(
 
     val globalLandscape = com.nuvio.tv.ui.components.LocalLandscapePosterMode.current
     val cinema = LocalCinemaStyle.current
+    val cinemaLandscape = cinema && com.nuvio.tv.ui.components.LocalCinemaLandscapePosters.current
     val adaptiveStyle = remember(posterCardStyle) {
         val cardWidth = posterCardStyle.width
         posterCardStyle.copy(
@@ -545,7 +546,7 @@ internal fun DiscoverGrid(
     LazyVerticalGrid(
         state = gridState,
         columns = if (cinema) GridCells.FixedSize(
-            if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
+            if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
         ) else GridCells.Adaptive(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
@@ -615,7 +616,7 @@ internal fun DiscoverGrid(
             val series = item.apiType.equals("series", true) || item.apiType.equals("tv", true)
             val watched = item.id in (if (series) watchedSeriesIds else watchedMovieIds)
             // Landscape posters on: wide cards with the landscape art, as on the title page.
-            if (cinema && globalLandscape) com.nuvio.tv.ui.screens.detail.CinemaDetailTitleCard(
+            if (cinemaLandscape) com.nuvio.tv.ui.screens.detail.CinemaDetailTitleCard(
                 item = item,
                 landscape = true,
                 isWatched = watched,
@@ -714,7 +715,9 @@ private fun DiscoverActionCard(
         DiscoverGridAction.None -> ""
     }
     val cardDepthStyle = LocalCardDepthStyle.current
-    val globalLandscape = com.nuvio.tv.ui.components.LocalLandscapePosterMode.current
+    // Wide like the cards around it, in Cinema's landscape grid as well.
+    val globalLandscape = com.nuvio.tv.ui.components.LocalLandscapePosterMode.current ||
+        (LocalCinemaStyle.current && com.nuvio.tv.ui.components.LocalCinemaLandscapePosters.current)
 
     Column(
         modifier = modifier.then(if (globalLandscape) Modifier.fillMaxWidth() else Modifier.width(posterCardStyle.width))

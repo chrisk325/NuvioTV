@@ -344,6 +344,7 @@ fun LibraryScreen(
     val lastKeyRepeatTime = remember { longArrayOf(0L) }
 
     val globalLandscape = com.nuvio.tv.ui.components.LocalLandscapePosterMode.current
+    val cinemaLandscape = cinema && com.nuvio.tv.ui.components.LocalCinemaLandscapePosters.current
 
     val modesRow: @Composable () -> Unit = {
         LibraryViewModeRow(
@@ -471,7 +472,7 @@ fun LibraryScreen(
     LazyVerticalGrid(
         columns = if (cinema) {
             // Landscape posters on: wide cards with AIOMetadata's landscape art.
-            GridCells.FixedSize(if (globalLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else LibraryPoster.width)
+            GridCells.FixedSize(if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else LibraryPoster.width)
         } else {
             GridCells.Adaptive(
                 minSize = if (globalLandscape) posterCardStyle.height else posterCardStyle.width
@@ -616,7 +617,7 @@ fun LibraryScreen(
                 }
                 com.nuvio.tv.ui.screens.detail.CinemaDetailTitleCard(
                     item = preview,
-                    landscape = globalLandscape,
+                    landscape = cinemaLandscape,
                     isWatched = if (series) item.id in watchedSeriesIds else item.id in watchedMovieIds,
                     onFocus = {
                         lastFocusedPosterKey = focusKey
