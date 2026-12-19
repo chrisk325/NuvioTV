@@ -102,7 +102,9 @@ fun StreamBadgeChips(
     showFileSizeBadge: Boolean = false,
     animate: Boolean = false,
     focused: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Drawn behind image badges that bring no fill of their own, so white artwork stays visible on a light card. */
+    imageBackdrop: Color? = null
 ) {
     val imageBadges = remember(badges) { badges.filter { it.imageURL.isNotBlank() } }
     val labelBadges = remember(badges) {
@@ -138,7 +140,7 @@ fun StreamBadgeChips(
                 StreamLabelBadgeChip(badge = badge)
             }
             imageBadges.forEach { badge ->
-                StreamImportedBadgeChip(badge = badge)
+                StreamImportedBadgeChip(badge = badge, backdrop = imageBackdrop)
             }
             if (sizeBytes != null) {
                 StreamFileSizeBadge(bytes = sizeBytes)
@@ -205,7 +207,7 @@ private fun StreamLabelBadgeChip(badge: StreamBadge) {
 }
 
 @Composable
-internal fun StreamImportedBadgeChip(badge: StreamBadge, crossfade: Boolean = false) {
+internal fun StreamImportedBadgeChip(badge: StreamBadge, crossfade: Boolean = false, backdrop: Color? = null) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val backgroundColor = remember(badge.tagColor, badge.tagStyle) {
@@ -244,7 +246,13 @@ internal fun StreamImportedBadgeChip(badge: StreamBadge, crossfade: Boolean = fa
     }
     val chipModifier = Modifier
         .height(20.dp)
-        .then(if (backgroundColor != null) Modifier.background(backgroundColor, BadgeChipShape) else Modifier)
+        .then(
+            when {
+                backgroundColor != null -> Modifier.background(backgroundColor, BadgeChipShape)
+                backdrop != null -> Modifier.background(backdrop, BadgeChipShape)
+                else -> Modifier
+            }
+        )
         .then(if (outlineColor != null) Modifier.border(NuvioTheme.spacing.hairline, outlineColor, BadgeChipShape) else Modifier)
 
     Box(
