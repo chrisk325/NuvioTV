@@ -879,38 +879,13 @@ internal fun ModernRowSection(
 
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
+        // Focus stays on the middle card; the row clamps, so the end cards reach the edges.
         val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, rowStartPadding, isRtl) {
-            val parentStartOffsetPx = with(density) { rowStartPadding.roundToPx() }
-            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-            object : BringIntoViewSpec {
-                override val scrollAnimationSpec: AnimationSpec<Float> =
-                    defaultBringIntoViewSpec.scrollAnimationSpec
-
-                override fun calculateScrollDistance(
-                    offset: Float,
-                    size: Float,
-                    containerSize: Float
-                ): Float {
-                    // Keep the focused card in the middle of the row. The list clamps at its ends,
-                    // so the first and last few cards still sit at the row's edges.
-                    val childSize = abs(size)
-                    if (childSize > containerSize - 2f * parentStartOffsetPx) {
-                        // Too wide to centre with the row padding on both sides: align to the start.
-                        val distance = if (isRtl) {
-                            (offset + size) - (containerSize - parentStartOffsetPx.toFloat())
-                        } else {
-                            offset - parentStartOffsetPx.toFloat()
-                        }
-                        return if (abs(distance) < 1f) 0f else distance
-                    }
-                    val distance = if (isRtl) {
-                        (offset + size) - (containerSize + childSize) / 2f
-                    } else {
-                        offset - (containerSize - childSize) / 2f
-                    }
-                    return if (abs(distance) < 1f) 0f else distance
-                }
-            }
+            com.nuvio.tv.ui.components.NuvioScrollDefaults.centeredRowSpec(
+                base = defaultBringIntoViewSpec,
+                edgePaddingPx = with(density) { rowStartPadding.toPx() },
+                isRtl = isRtl
+            )
         }
 
         // When a poster in this row expands, ensure it scrolls fully into view.

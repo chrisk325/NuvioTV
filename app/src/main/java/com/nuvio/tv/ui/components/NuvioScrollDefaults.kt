@@ -68,6 +68,35 @@ object NuvioScrollDefaults {
     }
 
     /**
+     * Horizontal card rows: keeps the focused card in the middle of the row.
+     *
+     * Near either end the row cannot scroll any further (the lazy list clamps), so the first cards
+     * stay at the start and the last card ends up at the far edge, inside the row's padding. A
+     * card too wide to centre within [edgePaddingPx] on both sides is aligned to the start edge.
+     * The scroll animation is taken from [base], so the row keeps the feel of its surroundings.
+     */
+    fun centeredRowSpec(
+        base: BringIntoViewSpec,
+        edgePaddingPx: Float,
+        isRtl: Boolean
+    ): BringIntoViewSpec = object : BringIntoViewSpec {
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override val scrollAnimationSpec: AnimationSpec<Float> = base.scrollAnimationSpec
+
+        override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+            if (containerSize <= 0f) return 0f
+            val childSize = abs(size)
+            val distance = if (childSize > containerSize - 2f * edgePaddingPx) {
+                if (isRtl) (offset + size) - (containerSize - edgePaddingPx) else offset - edgePaddingPx
+            } else {
+                if (isRtl) (offset + size) - (containerSize + childSize) / 2f
+                else offset - (containerSize - childSize) / 2f
+            }
+            return if (abs(distance) < 1f) 0f else distance
+        }
+    }
+
+    /**
      * Wraps the platform's own bring-into-view behaviour (where it pivots, how far it moves) with
      * the settling spring, for when the user turned the Nuvio pivot off. The scroll still ends
      * cleanly instead of crawling through sub-pixel frames.

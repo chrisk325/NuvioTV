@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.cast
 
+import com.nuvio.tv.ui.components.CenteredRowFocus
 import com.nuvio.tv.ui.util.rememberSmoothScroller
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -597,51 +598,53 @@ private fun FilmographyRow(
         restoreFocusRequester.requestFocusAfterFrames()
     }
 
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusRestorer { if (restorePending) restoreFocusRequester else firstItemFocusRequester },
-        state = lazyListState,
-        contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-    ) {
-        itemsIndexed(
-            items = credits,
-            key = { _, item -> item.id + item.name }
-        ) { index, item ->
-            val isRestoreTarget = item.id == restoreItemId
-            val isFirstItem = index == 0
-            val itemFocusRequester = when {
-                isRestoreTarget -> restoreFocusRequester
-                isFirstItem -> firstItemFocusRequester
-                else -> null
-            }
+    CenteredRowFocus(edgePadding = NuvioTheme.spacing.xxxl) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRestorer { if (restorePending) restoreFocusRequester else firstItemFocusRequester },
+            state = lazyListState,
+            contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+        ) {
+            itemsIndexed(
+                items = credits,
+                key = { _, item -> item.id + item.name }
+            ) { index, item ->
+                val isRestoreTarget = item.id == restoreItemId
+                val isFirstItem = index == 0
+                val itemFocusRequester = when {
+                    isRestoreTarget -> restoreFocusRequester
+                    isFirstItem -> firstItemFocusRequester
+                    else -> null
+                }
 
-            GridContentCard(
-                item = item,
-                onClick = { onItemClick(item) },
-                onLongPress = { onItemLongPress(item) },
-                isWatched = isItemWatched(item),
-                modifier = if (isFirstItem) {
-                    Modifier.onGloballyPositioned {
-                        if (!hasRequestedInitialFocus.value) {
-                            hasRequestedInitialFocus.value = true
-                            runCatching { firstItemFocusRequester.requestFocus() }
+                GridContentCard(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    onLongPress = { onItemLongPress(item) },
+                    isWatched = isItemWatched(item),
+                    modifier = if (isFirstItem) {
+                        Modifier.onGloballyPositioned {
+                            if (!hasRequestedInitialFocus.value) {
+                                hasRequestedInitialFocus.value = true
+                                runCatching { firstItemFocusRequester.requestFocus() }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                    posterCardStyle = posterCardStyle,
+                    showLabel = true,
+                    focusRequester = itemFocusRequester,
+                    onFocused = {
+                        if (isRestoreTarget && restoreFocusToken > 0) {
+                            onRestoreFocusHandled()
+                            restorePending = false
                         }
                     }
-                } else {
-                    Modifier
-                },
-                posterCardStyle = posterCardStyle,
-                showLabel = true,
-                focusRequester = itemFocusRequester,
-                onFocused = {
-                    if (isRestoreTarget && restoreFocusToken > 0) {
-                        onRestoreFocusHandled()
-                        restorePending = false
-                    }
-                }
-            )
+                )
+            }
         }
     }
 }
