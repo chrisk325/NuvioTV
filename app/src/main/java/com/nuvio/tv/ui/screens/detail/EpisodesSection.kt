@@ -1313,6 +1313,36 @@ fun SeasonOptionsDialog(
     onMarkSeasonUnwatched: () -> Unit,
     onMarkPreviousSeasonsWatched: () -> Unit = {}
 ) {
+    // Cinema mode: the glass pop-up menu a held poster opens.
+    if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+        val toggleLabel = stringResource(
+            if (isFullyWatched) R.string.episodes_mark_season_unwatched else R.string.episodes_mark_season_watched
+        )
+        val previousLabel = stringResource(R.string.episodes_mark_previous_seasons_watched)
+        com.nuvio.tv.ui.components.CinemaContextMenu(
+            title = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season),
+            items = buildList {
+                add(
+                    com.nuvio.tv.ui.components.CinemaMenuItem(
+                        label = toggleLabel,
+                        icon = if (isFullyWatched) com.nuvio.tv.ui.theme.CinemaGlyphs.Close else com.nuvio.tv.ui.theme.CinemaGlyphs.Tick,
+                        onClick = if (isFullyWatched) onMarkSeasonUnwatched else onMarkSeasonWatched
+                    )
+                )
+                if (hasPreviousSeasons && season > 0) {
+                    add(
+                        com.nuvio.tv.ui.components.CinemaMenuItem(
+                            label = previousLabel,
+                            icon = com.nuvio.tv.ui.theme.CinemaGlyphs.Tick,
+                            onClick = onMarkPreviousSeasonsWatched
+                        )
+                    )
+                }
+            },
+            onDismiss = onDismiss
+        )
+        return
+    }
     val primaryFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {

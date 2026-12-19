@@ -3850,7 +3850,8 @@ private fun BackdropLayer(
             val rowsShown by remember(motion) { derivedStateOf { motion.low.value > 0f } }
             if (rowsShown || isScrolledPastHero) {
                 val context = LocalContext.current
-                val soft = remember(artworkUrl) { softBackdropRequest(context, artworkUrl) }
+                // A lighter blur, so the backdrop (AIOMetadata's while it is used everywhere) shows through.
+                val soft = remember(artworkUrl) { softBackdropRequest(context, artworkUrl, light = true) }
                 AsyncImage(
                     model = soft,
                     contentDescription = null,

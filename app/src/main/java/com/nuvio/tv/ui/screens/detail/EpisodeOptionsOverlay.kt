@@ -295,6 +295,44 @@ internal fun EpisodeOptionsOverlay(
             )
         }
     }
+    // Cinema mode: the same glass pop-up menu as a held poster, grown out of the episode card.
+    if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+        val playLabel = stringResource(R.string.episodes_play)
+        val restartLabel = stringResource(R.string.cw_action_start_from_beginning)
+        val unwatchLabels = setOf(
+            stringResource(R.string.episodes_mark_unwatched),
+            stringResource(R.string.episodes_mark_season_unwatched)
+        )
+        val watchLabels = setOf(
+            stringResource(R.string.episodes_mark_watched),
+            stringResource(R.string.episodes_mark_season_watched),
+            stringResource(R.string.episodes_mark_previous_watched)
+        )
+        val menuTitle = listOfNotNull(episodeLabel, title).filter { it.isNotBlank() }.joinToString(" · ")
+        val menuItems = actions.filterNot { it.isRating }
+            // Play first, as on a poster's menu.
+            .sortedByDescending { it.label == playLabel }
+            .map { action ->
+                com.nuvio.tv.ui.components.CinemaMenuItem(
+                    label = action.label,
+                    icon = when (action.label) {
+                        playLabel -> com.nuvio.tv.ui.theme.CinemaGlyphs.Play
+                        restartLabel -> com.nuvio.tv.ui.theme.CinemaGlyphs.Replay
+                        in unwatchLabels -> com.nuvio.tv.ui.theme.CinemaGlyphs.Close
+                        in watchLabels -> com.nuvio.tv.ui.theme.CinemaGlyphs.Tick
+                        else -> com.nuvio.tv.ui.theme.CinemaGlyphs.Info
+                    },
+                    enabled = action.enabled,
+                    onClick = action.onClick
+                )
+            }
+        com.nuvio.tv.ui.components.CinemaContextMenu(
+            title = menuTitle,
+            items = menuItems,
+            onDismiss = onDismiss
+        )
+        return
+    }
     val initialActionIndex = actions.indexOfFirst { it.enabled }.coerceAtLeast(0)
     var acceptsSelectKey by remember { mutableStateOf(false) }
 

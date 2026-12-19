@@ -26,6 +26,20 @@ fun PlayManualOverrideDialog(
     showStartFromBeginning: Boolean = false,
     onStartFromBeginning: () -> Unit = {}
 ) {
+    // Cinema mode: the glass pop-up menu a held poster opens.
+    if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+        val manualLabel = stringResource(R.string.play_manually)
+        val restartLabel = stringResource(R.string.cw_action_start_from_beginning)
+        CinemaContextMenu(
+            title = listOfNotNull(title, subtitle).filter { it.isNotBlank() }.joinToString(" · "),
+            items = buildList {
+                if (showPlayManually) add(CinemaMenuItem(manualLabel, com.nuvio.tv.ui.theme.CinemaGlyphs.Play, onClick = onPlayManually))
+                if (showStartFromBeginning) add(CinemaMenuItem(restartLabel, com.nuvio.tv.ui.theme.CinemaGlyphs.Replay, onClick = onStartFromBeginning))
+            },
+            onDismiss = onDismiss
+        )
+        return
+    }
     val primaryFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {

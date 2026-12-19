@@ -324,13 +324,26 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStretched(imag
     )
 }
 
-/** The artwork as a soft, dark wash behind the rows; made once, at a size that costs nothing to draw. */
-private object SoftBackdrop : Transformation() {
-    override val cacheKey = "cinemaSoftBackdrop1"
+/**
+ * The artwork as a soft, dark wash behind the rows; made once, at a size that costs nothing to draw.
+ * [Light] keeps more of the picture: the title page shows its backdrop through a lighter blur.
+ */
+private class SoftBackdrop(
+    private val w: Int,
+    private val h: Int,
+    private val blurRadius: Int,
+    private val brightness: Float,
+    private val vignette: Float,
+    name: String
+) : Transformation() {
+    override val cacheKey = name
+
+    companion object {
+        val Strong = SoftBackdrop(96, 54, 9, 0.62f, 0.72f, "cinemaSoftBackdrop1")
+        val Light = SoftBackdrop(256, 144, 5, 0.86f, 0.5f, "cinemaSoftBackdropLight1")
+    }
 
     override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
-        val w = 96
-        val h = 54
         val small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val scale = maxOf(w / input.width.toFloat(), h / input.height.toFloat()) * 1.25f
         val dw = input.width * scale
@@ -343,14 +356,14 @@ private object SoftBackdrop : Transformation() {
         val pixels = IntArray(w * h)
         small.getPixels(pixels, 0, w, 0, 0, w, h)
         small.recycle()
-        StackBlur.blur(pixels, w, h, 9)
+        StackBlur.blur(pixels, w, h, blurRadius)
         for (i in pixels.indices) {
             val p = pixels[i]
             val r = (p shr 16 and 255).toFloat()
             val g = (p shr 8 and 255).toFloat()
             val b = (p and 255).toFloat()
             val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            fun tone(c: Float) = ((luma + (c - luma) * 1.3f) * 0.62f).toInt().coerceIn(0, 255)
+            fun tone(c: Float) = ((luma + (c - luma) * 1.3f) * brightness).toInt().coerceIn(0, 255)
             pixels[i] = (255 shl 24) or (tone(r) shl 16) or (tone(g) shl 8) or tone(b)
         }
         val washed = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
@@ -362,7 +375,7 @@ private object SoftBackdrop : Transformation() {
         // Light falls from the top middle.
         paint.shader = RadialGradient(
             0f, 0f, w * 2f,
-            intArrayOf((0.12f * 255).toInt() shl 24, (0.72f * 255).toInt() shl 24),
+            intArrayOf((0.12f * vignette / 0.72f * 255).toInt() shl 24, (vignette * 255).toInt() shl 24),
             floatArrayOf(0f, 0.55f),
             Shader.TileMode.CLAMP
         )
@@ -372,13 +385,13 @@ private object SoftBackdrop : Transformation() {
     }
 }
 
-internal fun softBackdropRequest(context: Context, url: String?): ImageRequest =
+internal fun softBackdropRequest(context: Context, url: String?, light: Boolean = false): ImageRequest =
     ImageRequest.Builder(context)
         .data(url)
         .crossfade(false)
-        .size(320, 180)
+        .size(if (light) 640 else 320, if (light) 360 else 180)
         .allowHardware(false)
-        .transformations(SoftBackdrop)
+        .transformations(if (light) SoftBackdrop.Light else SoftBackdrop.Strong)
         .build()
 
 /** Centres the pictures of the focused row; the hero and anything asking for nothing stay put. */
