@@ -373,7 +373,8 @@ internal fun CinemaDetailTitleCard(
     onFocus: () -> Unit,
     onClick: () -> Unit,
     onHold: () -> Unit,
-    focusRequester: FocusRequester
+    focusRequester: FocusRequester,
+    posterStyle: PosterCardStyle = CinemaDetailPoster
 ) {
     if (landscape) {
         val dedicated = item.landscapePoster?.takeIf { it.isNotBlank() && it != item.background }
@@ -392,7 +393,7 @@ internal fun CinemaDetailTitleCard(
             item = remember(item) { item.asPoster() },
             kind = CinemaRowKind.GROWING,
             rank = 0,
-            posterStyle = CinemaDetailPoster,
+            posterStyle = posterStyle,
             isWatched = isWatched,
             onFocus = { onFocus() },
             onClick = onClick,
