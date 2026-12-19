@@ -122,7 +122,8 @@ internal fun CinemaStreamPage(
     onMoreNeeded: () -> Unit,
     onSharedSelected: (Stream) -> Unit,
     onSelected: (Stream) -> Unit,
-    onDownload: ((Stream) -> Unit)? = null
+    onDownload: ((Stream) -> Unit)? = null,
+    onAddonOrder: () -> Unit = {}
 ) {
     var height by rememberSaveable { mutableStateOf<Int?>(null) }
     var language by rememberSaveable { mutableStateOf<String?>(null) }
@@ -143,7 +144,9 @@ internal fun CinemaStreamPage(
         sources = withContext(Dispatchers.Default) { synchronized(known) { cinemaSources(streams, known) } }
         sourcesOf = streams
     }
-    val narrowed = height != null || language != null || sort != CinemaSourceSort.RECOMMENDED
+    // The add-on order is the order results arrive in, so it needs no more of them than the default.
+    val narrowed = height != null || language != null ||
+        (sort != CinemaSourceSort.RECOMMENDED && sort != CinemaSourceSort.ADDON_ORDER)
     val shown = remember(sources, height, language, sort) { sources.pick(height, language, sort) }
     // Results come a page at a time; a filter or a sort has to see all of them.
     LaunchedEffect(narrowed, state.filteredStreams.size) { if (narrowed) onMoreNeeded() }
@@ -608,6 +611,8 @@ internal fun CinemaStreamPage(
                 SourceMenu.SORT -> CinemaSourceSort.entries.map { option ->
                     CinemaMenuRow.Choice(option.name, sortName(option), sort == option) {
                         sort = option
+                        // The list underneath may be in a sort remembered from the other layout.
+                        if (option == CinemaSourceSort.ADDON_ORDER) onAddonOrder()
                         startOver()
                         closeMenu()
                     }
@@ -668,6 +673,7 @@ private fun menuName(menu: SourceMenu): String = stringResource(
 private fun sortName(sort: CinemaSourceSort): String = stringResource(
     when (sort) {
         CinemaSourceSort.RECOMMENDED -> R.string.cinema_sources_recommended
+        CinemaSourceSort.ADDON_ORDER -> R.string.cinema_sources_addon_order
         CinemaSourceSort.QUALITY -> R.string.cinema_sources_quality
         CinemaSourceSort.LARGEST -> R.string.cinema_sources_largest
         CinemaSourceSort.SMALLEST -> R.string.cinema_sources_smallest

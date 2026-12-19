@@ -497,7 +497,12 @@ fun StreamScreen(
                 onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                 onMoreNeeded = { viewModel.expandFilteredStreamsIfNeeded() },
                 onSharedSelected = onSharedStreamSelected,
-                onSelected = onStreamSelected
+                onSelected = onStreamSelected,
+                onAddonOrder = {
+                    if (uiState.sortMode != StreamSortMode.ADDON_ORDER) {
+                        viewModel.onEvent(StreamScreenEvent.OnSortModeSelected(StreamSortMode.ADDON_ORDER))
+                    }
+                }
             )
         } else {
             // Content overlay
