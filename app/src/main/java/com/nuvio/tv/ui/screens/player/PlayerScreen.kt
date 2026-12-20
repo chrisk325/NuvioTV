@@ -1476,9 +1476,22 @@ fun PlayerScreen(
             )
         }
 
+        val pauseScreenVisible = uiState.showPauseOverlay && uiState.error == null &&
+            !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible
+        // The Cinema player pauses into slow-moving scenes from the title; live TV has no scenes.
+        val pauseScenesStyle = cinemaStyle && uiState.pauseScenesEnabled && !uiState.isLive
+        PauseScenesOverlay(
+            visible = pauseScreenVisible && pauseScenesStyle,
+            scenes = uiState.pauseScenes,
+            fallbackBackdrop = uiState.backdrop,
+            title = uiState.title,
+            logo = uiState.logo,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(2.5f)
+        )
         PauseOverlay(
-            visible = uiState.showPauseOverlay && uiState.error == null &&
-                !uiState.showLoadingOverlay && !postPlayRecommendationState.isVisible,
+            visible = pauseScreenVisible && !pauseScenesStyle,
             onClose = { viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay) },
             title = uiState.title,
             logo = uiState.logo,
