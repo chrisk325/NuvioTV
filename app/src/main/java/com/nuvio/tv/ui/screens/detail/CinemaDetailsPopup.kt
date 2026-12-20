@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.ui.theme.CinemaTokens
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -182,7 +181,6 @@ private fun CinemaTextPopup(title: String, onDismiss: () -> Unit, content: @Comp
                     }
                     .semantics { contentDescription = title }
                     .focusRequester(focus)
-                    .cinemaFocusOutlineHidden()
                     .focusable()
             ) {
                 Column(

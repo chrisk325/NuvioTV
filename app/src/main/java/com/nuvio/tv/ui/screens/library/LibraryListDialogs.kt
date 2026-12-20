@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.library
 
 import android.view.KeyEvent as AndroidKeyEvent
-import com.nuvio.tv.ui.components.cinemaFocusShapeAtFocusBounds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -250,7 +249,6 @@ internal fun ListEditorDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(nameFocusRequester)
-                .cinemaFocusShapeAtFocusBounds(androidx.compose.material3.OutlinedTextFieldDefaults.shape)
                 .onFocusChanged {
                     if (!it.isFocused) {
                         nameEditing = false
@@ -285,7 +283,7 @@ internal fun ListEditorDialog(
                 unfocusedTextColor = NuvioTheme.colors.TextPrimary,
                 focusedContainerColor = NuvioTheme.colors.BackgroundCard,
                 unfocusedContainerColor = NuvioTheme.colors.BackgroundCard,
-                focusedBorderColor = NuvioTheme.colors.FocusRing,
+                focusedBorderColor = if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) Color.White else NuvioTheme.colors.FocusRing,
                 unfocusedBorderColor = NuvioTheme.colors.Border,
                 focusedLabelColor = NuvioTheme.colors.TextSecondary,
                 unfocusedLabelColor = NuvioTheme.colors.TextTertiary,
@@ -300,7 +298,6 @@ internal fun ListEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(descriptionFocusRequester)
-                    .cinemaFocusShapeAtFocusBounds(androidx.compose.material3.OutlinedTextFieldDefaults.shape)
                     .onFocusChanged {
                         if (!it.isFocused) {
                             descriptionEditing = false
@@ -328,7 +325,7 @@ internal fun ListEditorDialog(
                     unfocusedTextColor = NuvioTheme.colors.TextPrimary,
                     focusedContainerColor = NuvioTheme.colors.BackgroundCard,
                     unfocusedContainerColor = NuvioTheme.colors.BackgroundCard,
-                    focusedBorderColor = NuvioTheme.colors.FocusRing,
+                    focusedBorderColor = if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) Color.White else NuvioTheme.colors.FocusRing,
                     unfocusedBorderColor = NuvioTheme.colors.Border,
                     focusedLabelColor = NuvioTheme.colors.TextSecondary,
                     unfocusedLabelColor = NuvioTheme.colors.TextTertiary,

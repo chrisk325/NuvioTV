@@ -3,9 +3,8 @@ package com.nuvio.tv.ui.components
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.currentValueOf
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.drawscope.withTransform
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.animation.core.Animatable
@@ -61,7 +60,7 @@ internal class CinemaCardVisualNode(
     private var focusedScale: Float,
     private var shadow: CinemaShadowKind
 ) : Modifier.Node(), LayoutModifierNode, DrawModifierNode, CardFocusVisual, CinemaMenuAnchor.Card,
-    CompositionLocalConsumerModifierNode, FocusOutlineSource {
+    CompositionLocalConsumerModifierNode {
 
     private class Motion {
         val lift = Animatable(0f)
@@ -103,25 +102,6 @@ internal class CinemaCardVisualNode(
 
     override val hasFocus: Boolean get() = focused
 
-    override val ownerView: android.view.View?
-        get() = if (isAttached) currentValueOf(LocalView) else null
-
-    /** The card as drawn: its laid-out box grown about its centre by the current lift scale. */
-    override fun geometry(out: FocusOutlineGeometry): Boolean {
-        if (!isAttached) return false
-        val coordinates = requireLayoutCoordinates().takeIf { it.isAttached } ?: return false
-        out.setFrom(coordinates)
-        val scale = motion?.scale() ?: 1f
-        val v = out.visual
-        val halfW = v.width * scale / 2f
-        val halfH = v.height * scale / 2f
-        out.visual = Rect(v.center.x - halfW, v.center.y - halfH, v.center.x + halfW, v.center.y + halfH)
-        out.shape = shape
-        out.layoutDirection = currentValueOf(LocalLayoutDirection)
-        out.density = currentValueOf(LocalDensity)
-        return true
-    }
-
     override fun windowBounds(): Rect? =
         if (isAttached) requireLayoutCoordinates().takeIf { it.isAttached }?.boundsInWindow() else null
 
@@ -145,7 +125,6 @@ internal class CinemaCardVisualNode(
     override fun onReset() = reset()
 
     private fun reset() {
-        FocusOutlineSources.remove(this)
         liftJob?.cancel(); pressJob?.cancel()
         liftJob = null; pressJob = null
         focused = false
@@ -160,7 +139,6 @@ internal class CinemaCardVisualNode(
         val m = motion ?: Motion().also { motion = it }
         zIndex = if (nowFocused) 1f else 0.5f
         if (nowFocused) CinemaMenuAnchor.set(this)
-        if (nowFocused) FocusOutlineSources.add(this) else FocusOutlineSources.remove(this)
         invalidatePlacement()
         invalidateDraw()
 
@@ -201,6 +179,14 @@ internal class CinemaCardVisualNode(
             }
         }
         drawContent()
+        // The focus border, drawn here with the same scale the card's layer uses this frame,
+        // so it moves with the card exactly and goes the moment focus leaves.
+        if (focused && currentValueOf(LocalCinemaStyle)) {
+            val lift = motion?.scale() ?: 1f
+            withTransform({ scale(lift, lift, pivot = center) }) {
+                drawCinemaFocusBorder(shape, scale = lift)
+            }
+        }
     }
 
     private val layerBlock: GraphicsLayerScope.() -> Unit = {

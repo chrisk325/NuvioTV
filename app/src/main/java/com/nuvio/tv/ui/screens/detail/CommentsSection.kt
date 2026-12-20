@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.ui.util.rememberSmoothScroller
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.animation.AnimatedContent
@@ -869,7 +868,6 @@ fun CommentOverlay(
                     .width(168.dp)
                     .padding(top = 6.dp, end = NuvioTheme.spacing.xs)
                     .focusRequester(primaryFocusRequester)
-                    .cinemaFocusOutlineHidden()
                     .focusable()
                     // The node itself has no text: it is the Trakt wordmark plus the
                     // "click back to close" hint, so merge those two children into its name.
@@ -977,7 +975,6 @@ private fun CommentOverlayContent(
                     .weight(1f)
                     .verticalScroll(commentScrollState)
                     .focusRequester(mainContentFocusRequester)
-                    .cinemaFocusOutlineHidden()
                     .focusable()
                     // The scrollable body captures D-pad scrolling, so it needs the comment text
                     // as its name rather than being an unnamed focus stop.

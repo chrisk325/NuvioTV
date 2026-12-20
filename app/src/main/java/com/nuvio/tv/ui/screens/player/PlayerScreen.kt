@@ -6,7 +6,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.theme.CinemaGlyphs
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
+import com.nuvio.tv.ui.components.cinemaFocusShape
 
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -751,7 +751,6 @@ fun PlayerScreen(
             .fillMaxSize()
             .then(if (transparentLetterbox) Modifier else Modifier.background(Color.Black))
             .focusRequester(containerFocusRequester)
-            .cinemaFocusOutlineHidden()
             .focusable(enabled = uiState.error == null)
             .onPreviewKeyEvent { keyEvent ->
                 PlaybackInteractionGate.noteInteraction()
@@ -3954,6 +3953,7 @@ private fun ProgressBar(
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused?.invoke()
             }
+            .cinemaFocusShape(androidx.compose.ui.graphics.RectangleShape)
             .focusable()
             .semantics {
                 contentDescription = seekBarLabel

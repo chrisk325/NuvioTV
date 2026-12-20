@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
 import android.view.WindowManager
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
@@ -244,7 +243,6 @@ internal fun CinemaEpisodeSynopsis(
                             }
                         }
                         .focusRequester(textFocus)
-                        .cinemaFocusOutlineHidden()
                         .focusable()
                         .verticalScroll(scrollState)
                 ) {

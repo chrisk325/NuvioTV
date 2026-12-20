@@ -152,6 +152,7 @@ fun HeroCarousel(
                 isFocused = it.hasFocus || it.isFocused
             }
             .semantics { this.contentDescription = items.getOrNull(activeIndex)?.name.orEmpty() }
+            .cinemaFocusShape(androidx.compose.ui.graphics.RectangleShape)
             .focusable()
             .semantics {
                 role = Role.Button

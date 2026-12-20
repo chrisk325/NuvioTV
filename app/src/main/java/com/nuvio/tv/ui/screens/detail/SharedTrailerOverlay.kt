@@ -2,7 +2,6 @@ package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.components.cinemaFocusShape
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -105,7 +104,6 @@ fun SharedTrailerOverlay(
                 .fillMaxSize()
                 .background(Color.Black)
                 .focusRequester(overlayFocusRequester)
-                .cinemaFocusOutlineHidden()
                 .focusable()
                 // This surface exists only to capture remote keys (back/play/pause/seek) and has no
                 // label of its own, so merge the overlay's own text (title + "press back" hint)

@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.profile
 
 import androidx.tv.material3.MaterialTheme
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import com.nuvio.tv.ui.components.cinemaFocusShape
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.util.contentTextDirection
@@ -2417,8 +2416,6 @@ private fun ProfilePinOverlay(
             modifier = Modifier
                 .size(NuvioTheme.spacing.hairline)
                 .graphicsLayer { alpha = 0f }
-                // An invisible field that only takes the PIN digits: not an item to outline.
-                .cinemaFocusOutlineHidden()
                 .semantics { contentDescription = pinFieldLabel }
                 .focusRequester(focusRequester)
                 .onFocusChanged { state ->
