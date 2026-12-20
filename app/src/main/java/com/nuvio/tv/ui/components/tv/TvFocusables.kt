@@ -1,6 +1,5 @@
 package com.nuvio.tv.ui.components.tv
 
-import android.view.View
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -10,7 +9,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -18,12 +19,12 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ButtonBorder
@@ -61,9 +62,7 @@ import androidx.tv.material3.SelectableSurfaceScale
 import androidx.tv.material3.SelectableSurfaceShape
 import androidx.tv.material3.SurfaceColors
 import androidx.tv.material3.SurfaceDefaults
-import com.nuvio.tv.ui.components.FocusOutlineGeometry
-import com.nuvio.tv.ui.components.FocusOutlineSource
-import com.nuvio.tv.ui.components.FocusOutlineSources
+import com.nuvio.tv.ui.components.drawCinemaFocusBorder
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import java.lang.reflect.Field
 import androidx.tv.material3.Button as TvButton
@@ -106,8 +105,9 @@ fun Card(
         onClick, modifier.then(outline.surfaceModifier), onLongClick, shape, colors, scale, border, glow,
         outline.interactionSource
     ) {
-        Spacer(outline.anchorModifier)
         content()
+        // Last, so the focus border is drawn over the content.
+        Spacer(outline.anchorModifier)
     }
 }
 
@@ -140,8 +140,9 @@ fun Button(
         onClick, modifier.then(outline.surfaceModifier), onLongClick, enabled, scale, glow, shape, colors,
         tonalElevation, border, contentPadding, outline.interactionSource
     ) {
-        Spacer(outline.anchorModifier)
         content()
+        // Last, so the focus border is drawn over the content.
+        Spacer(outline.anchorModifier)
     }
 }
 
@@ -169,8 +170,9 @@ fun IconButton(
         onClick, modifier.then(outline.surfaceModifier), onLongClick, enabled, scale, glow, shape, colors,
         border, outline.interactionSource
     ) {
-        Spacer(outline.anchorModifier)
         content()
+        // Last, so the focus border is drawn over the content.
+        Spacer(outline.anchorModifier)
     }
 }
 
@@ -216,8 +218,9 @@ fun Surface(
         onClick, modifier.then(outline.surfaceModifier), onLongClick, enabled, tonalElevation, shape, colors,
         scale, border, glow, outline.interactionSource
     ) {
-        Spacer(outline.anchorModifier)
         content()
+        // Last, so the focus border is drawn over the content.
+        Spacer(outline.anchorModifier)
     }
 }
 
@@ -250,8 +253,9 @@ fun Surface(
         selected, onClick, modifier.then(outline.surfaceModifier), enabled, onLongClick, tonalElevation, shape,
         colors, scale, border, glow, outline.interactionSource
     ) {
-        Spacer(outline.anchorModifier)
         content()
+        // Last, so the focus border is drawn over the content.
+        Spacer(outline.anchorModifier)
     }
 }
 
@@ -286,68 +290,69 @@ fun FilterChip(
         selected, onClick, modifier.then(outline.surfaceModifier), enabled, onLongClick, leadingIcon,
         trailingIcon, shape, colors, scale, border, glow, outline.interactionSource
     ) {
-        Spacer(outline.anchorModifier)
         content()
+        // Last, so the focus border is drawn over the content.
+        Spacer(outline.anchorModifier)
     }
 }
 
 /**
- * Reports a tv-material surface to the Cinema focus outline while it has focus.
+ * The Cinema focus border of a tv-material surface.
  *
  * [surfaceModifier] goes at the end of the caller's modifier: it sees the surface's laid-out box.
- * [anchorModifier] goes on an empty child of the surface's content: from there the surface's own
- * box is found inside the surface's focus scale layer, so the outline is where the surface is drawn.
+ * [anchorModifier] goes on an empty child added after the surface's content. That child is drawn
+ * inside the surface's focus scale and shape clip, after the content, so the border it draws over
+ * the surface's box moves, scales and clips with the surface in the same frame.
  */
-internal class SurfaceOutline(
-    val interactionSource: MutableInteractionSource,
-    override val ownerView: View
-) : FocusOutlineSource {
+@Stable
+internal class SurfaceOutline(val interactionSource: MutableInteractionSource) {
     var pressed = false
-    private var shape: Shape = RectangleShape
-    var layoutDirection: LayoutDirection = LayoutDirection.Ltr
-    var density: Density = Density(1f)
+    var focused by mutableStateOf(false)
+    private var shape by mutableStateOf<Shape>(RectangleShape)
     private var surface: LayoutCoordinates? = null
     private var anchor: LayoutCoordinates? = null
 
     val surfaceModifier: Modifier = Modifier.onPlaced { surface = it }
-    val anchorModifier: Modifier = Modifier.onPlaced { anchor = it }
+    val anchorModifier: Modifier = Modifier
+        .onPlaced { anchor = it }
+        .drawBehind { drawBorder() }
 
     fun update(shape: Shape?) {
-        this.shape = shape ?: RectangleShape
+        val next = shape ?: RectangleShape
+        if (this.shape != next) this.shape = next
     }
 
-    override fun geometry(out: FocusOutlineGeometry): Boolean {
-        val box = surface?.takeIf { it.isAttached } ?: return false
-        var c: LayoutCoordinates? = anchor?.takeIf { it.isAttached }
+    private fun DrawScope.drawBorder() {
+        if (!focused) return
+        val box = surface?.takeIf { it.isAttached } ?: return
+        val from = anchor?.takeIf { it.isAttached } ?: return
+        // Climb from the empty child to the surface's own box, inside its scale layer.
+        var target: LayoutCoordinates? = from
         var steps = 0
-        while (c != null && c.size != box.size && steps < 8) {
-            c = c.parentLayoutCoordinates
+        while (target != null && target.size != box.size && steps < 8) {
+            target = target.parentLayoutCoordinates
             steps++
         }
-        out.setFrom(if (c != null && c.size == box.size) c else box)
-        out.shape = shape
-        out.layoutDirection = layoutDirection
-        out.density = density
-        return true
+        val found = target?.takeIf { it.size == box.size } ?: return
+        val at = found.localPositionOf(from, Offset.Zero)
+        val size = found.size.toSize()
+        val borderShape = shape
+        translate(-at.x, -at.y) {
+            drawCinemaFocusBorder(borderShape, size)
+        }
     }
 }
 
 @Composable
 private fun rememberSurfaceOutline(interactionSource: MutableInteractionSource?): SurfaceOutline? {
     if (!LocalCinemaStyle.current) return null
-    val view = LocalView.current
     val own = remember { MutableInteractionSource() }
     val source = interactionSource ?: own
-    val outline = remember(source, view) { SurfaceOutline(source, view) }
+    val outline = remember(source) { SurfaceOutline(source) }
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
     outline.pressed = pressed
-    outline.layoutDirection = LocalLayoutDirection.current
-    outline.density = LocalDensity.current
-    DisposableEffect(outline, focused) {
-        if (focused) FocusOutlineSources.add(outline)
-        onDispose { FocusOutlineSources.remove(outline) }
-    }
+    outline.focused = focused
     return outline
 }
 

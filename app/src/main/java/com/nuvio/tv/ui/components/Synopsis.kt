@@ -299,7 +299,6 @@ fun SynopsisOverlay(
                         }
                         .focusRequester(contentFocusRequester)
                         .semantics { this.contentDescription = title }
-                        .cinemaFocusOutlineHidden()
                         .focusable()
                         .semantics { contentDescription = title }
                         .verticalScroll(scrollState)

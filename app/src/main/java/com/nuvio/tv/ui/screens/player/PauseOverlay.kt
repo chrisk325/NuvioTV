@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.components.cinemaFocusShape
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
@@ -308,6 +309,7 @@ private fun CastDetailView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .cinemaFocusShape(androidx.compose.ui.graphics.RectangleShape)
                 .clickable(onClick = onBack)
                 .semantics { role = Role.Button }
                 .padding(bottom = 28.dp),

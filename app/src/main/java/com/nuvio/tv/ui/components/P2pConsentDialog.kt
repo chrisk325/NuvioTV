@@ -118,7 +118,6 @@ fun P2pConsentDialog(
                                     }
                                 } else false
                             }
-                            .cinemaFocusOutlineHidden()
                             .focusable()
                             // Merge the body copy into this focusable scroll node so it is
                             // announced once, instead of as an unnamed container.

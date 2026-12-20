@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.collection
 
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.nuvio.tv.ui.components.cinemaFocusShape
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -348,9 +349,9 @@ private fun TabbedGridContent(
                             onSelectTab(index)
                             gridScrollToTopTrigger++
                         },
-                        modifier = if (index < tabFocusRequesters.size) {
+                        modifier = (if (index < tabFocusRequesters.size) {
                             Modifier.focusRequester(tabFocusRequesters[index])
-                        } else Modifier
+                        } else Modifier).cinemaFocusShape(androidx.compose.ui.graphics.RectangleShape)
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.sm),

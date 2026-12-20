@@ -3,7 +3,6 @@ package com.nuvio.tv.ui.screens.library
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.components.cinemaFocusWithin
 import com.nuvio.tv.ui.components.cinemaFocusShape
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.CinemaFilterOption as LibraryOption
@@ -322,7 +321,6 @@ fun LibraryScreen(
                     .fillMaxSize()
                     .focusRequester(loadingFocusRequester)
                     .semantics { contentDescription = loadingLabel }
-                    .cinemaFocusOutlineHidden()
                     .focusable()
             )
             Column(

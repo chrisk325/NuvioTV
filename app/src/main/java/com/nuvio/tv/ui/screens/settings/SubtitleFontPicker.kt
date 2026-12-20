@@ -147,7 +147,6 @@ internal fun SubtitleFontPickerDialog(
             onDismissRequest = viewModel::stopImport,
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            com.nuvio.tv.ui.components.CinemaFocusOutlineEffect()
             QrCodeOverlay(
                 qrBitmap = importState.qrCodeBitmap,
                 serverUrl = importState.serverUrl,

@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.compose.animation.EnterTransition
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -109,7 +108,6 @@ internal fun PlayerOverlayScaffold(
                                     else -> false
                                 }
                             }
-                            .cinemaFocusOutlineHidden()
                             .focusable()
                     } else {
                         Modifier
