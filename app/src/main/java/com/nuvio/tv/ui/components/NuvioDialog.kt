@@ -164,6 +164,7 @@ internal fun NuvioDialogWindow(
     content: @Composable () -> Unit
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        CinemaFocusOutlineEffect()
         CinemaMenuScroll(content)
     }
 }
