@@ -315,6 +315,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             mpvHi10pGnextSoftwareFallbackEnabledSetting =
                 playerSettings.mpvHi10pGnextSoftwareFallbackEnabled
             mpvHardwareDecodeModeSetting = playerSettings.mpvHardwareDecodeMode
+            mpvUserConfigSetting = playerSettings.mpvUserConfig
             var effectiveInternalPlayerEngine = overrideInternalPlayerEngine ?: settingsInternalPlayerEngine
             if (clearKeysNeedExoPlayer) effectiveInternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
             if (effectiveInternalPlayerEngine == InternalPlayerEngine.AUTO) {

@@ -192,6 +192,15 @@ internal fun PlaybackVideoSection(
             },
             enabled = enabled
         )
+        val userConfigLines = settings.mpvUserConfig.lineSequence()
+            .count { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        SettingsActionRow(
+            title = stringResource(R.string.playback_mpv_user_config_title),
+            subtitle = stringResource(R.string.playback_mpv_user_config_subtitle),
+            value = if (userConfigLines == 0) null else stringResource(R.string.playback_mpv_user_config_lines, userConfigLines),
+            enabled = enabled,
+            onClick = { onOpenDialog(PlaybackDialog.MPV_USER_CONFIG) }
+        )
     }
 }
 
@@ -349,6 +358,14 @@ internal fun VideoSettingsDialogs(
             selectedMode = settings.mpvHardwareDecodeMode,
             onModeSelected = { mode ->
                 onUpdate { setMpvHardwareDecodeMode(mode) }
+                onDismiss()
+            },
+            onDismiss = onDismiss
+        )
+        PlaybackDialog.MPV_USER_CONFIG -> MpvUserConfigDialog(
+            config = settings.mpvUserConfig,
+            onSave = { config ->
+                onUpdate { setMpvUserConfig(config) }
                 onDismiss()
             },
             onDismiss = onDismiss

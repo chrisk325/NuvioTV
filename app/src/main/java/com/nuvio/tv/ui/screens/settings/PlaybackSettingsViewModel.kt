@@ -238,6 +238,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setResolutionMatchingEnabled(false)
     }
 
+    suspend fun setMpvUserConfig(config: String) {
+        playerSettingsDataStore.setMpvUserConfig(config)
+    }
+
     suspend fun setMpvHardwareDecodeMode(mode: MpvHardwareDecodeMode) {
         playerSettingsDataStore.setMpvHardwareDecodeMode(mode)
     }
