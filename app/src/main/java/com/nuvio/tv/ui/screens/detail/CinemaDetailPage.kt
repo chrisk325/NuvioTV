@@ -153,6 +153,12 @@ internal object CinemaDetailSize {
     /** What the screen shows of the first row while the artwork is up. */
     val HeroShort = 50.dp
     val ButtonsBottom = 31.5.dp
+    /** The hero's action buttons: pills and round buttons share this height. */
+    val Button = 44.dp
+    val ButtonIcon = 20.dp
+    val PlayIcon = 16.dp
+    val ButtonGap = 14.dp
+    val PillPadding = 24.dp
     val SeasonRow = 30.dp
     // Episodes are as wide as the landscape posters, with room for a longer description.
     val EpisodeWidth = 320.dp
