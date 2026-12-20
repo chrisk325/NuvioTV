@@ -328,7 +328,7 @@ private fun RoundButtons(
 ) {
     Row(
         modifier = modifier.padding(bottom = 1.5.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isLive) {
@@ -749,10 +749,10 @@ private fun RoundButton(
             onLongClick = onLongClick,
             interactionSource = interactions,
             modifier = modifier
-                .height(33.dp).widthIn(min = 33.dp, max = 140.dp)
+                .height(46.dp).widthIn(min = 46.dp, max = 190.dp)
                 .onFocusChanged { focused = it.isFocused }
                 .graphicsLayer { scaleX = lift.value; scaleY = lift.value }
-                .then(if (open) Modifier else Modifier.border(0.75.dp, Color.White.copy(alpha = 0.07f), CircleShape)),
+                .then(if (open) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.07f), CircleShape)),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = if (open) ControlOpen else ControlFill,
@@ -767,13 +767,13 @@ private fun RoundButton(
             Row(
                 Modifier.align(Alignment.Center).animateContentSize(
                     androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 150f)
-                ).padding(horizontal = 8.dp),
+                ).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Icon(icon, contentDescription = label, modifier = Modifier.size(16.dp))
+                Icon(icon, contentDescription = label, modifier = Modifier.size(23.dp))
                 if (focused && (icon == CinemaGlyphs.Layers || icon == CinemaGlyphs.Episodes)) {
-                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
