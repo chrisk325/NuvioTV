@@ -980,6 +980,10 @@
     <string name="dv7_libdovi_mode_4_title" translatable="false">Mode 4 — 8.4 (static)</string>
     <string name="dv7_libdovi_mode_4_sub" translatable="false">Convert to static profile 8.4.</string>
     <string name="audio_mpv_hi10p_gnext_sw_title">Hi10P G-NEXT SW fallback (MPV-only)</string>
+    <string name="playback_mpv_user_config_title">Custom mpv.conf</string>
+    <string name="playback_mpv_user_config_subtitle">Your own mpv options, one per line. They are applied after the app\'s defaults (profile=fast).</string>
+    <string name="playback_mpv_user_config_lines">%1$d line(s)</string>
+    <string name="playback_mpv_user_config_hint">One option per line, as in mpv.conf, e.g. deband=yes. Lines starting with # are comments. Profile sections ([name]) are not supported.</string>
     <string name="audio_mpv_hi10p_gnext_sw_subtitle">Use G-NEXT software decoding when stream details identify H.264 Hi10P. Off by default; enable only if Hi10P playback freezes or fails.</string>
     <string name="audio_mpv_hwdec_title">Hardware Decoding (MPV-only)</string>
     <string name="audio_mpv_hwdec_dialog_subtitle">Select how libmpv should use hardware decoders.</string>

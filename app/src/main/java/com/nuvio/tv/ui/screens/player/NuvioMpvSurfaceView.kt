@@ -55,6 +55,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     private var requestedMediaUrl: String? = null
     private var pathAtMediaRequest: String? = null
     private var hardwareDecodeMode: MpvHardwareDecodeMode = MpvHardwareDecodeMode.AUTO_SAFE
+    private var userConfig: String = ""
     private var hi10pGnextSoftwareFallbackActive = false
     private var appliedHi10pGnextSoftwareFallback: Boolean? = null
     private var cachedTrackList: MpvTrackListCache? = null
@@ -346,6 +347,40 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         }.onFailure {
             Log.w(TAG, "Failed to set audio language preference: ${it.message}")
         }
+    }
+
+    /**
+     * The user's own mpv.conf lines from settings. Set before the view initializes, they are
+     * applied with the startup options; a change after that is applied to the running player.
+     */
+    fun applyUserConfig(config: String) {
+        if (config == userConfig) return
+        userConfig = config
+        if (initialized) setUserConfigOptions()
+    }
+
+    private fun setUserConfigOptions() {
+        if (userConfig.isBlank()) return
+        val config = MpvUserConfig.parse(userConfig)
+        config.options.forEach { (key, value) ->
+            runCatching {
+                // A profile is applied by command, the way the app applies "fast".
+                if (key == "profile") {
+                    value.split(',').map(String::trim).filter(String::isNotEmpty).forEach {
+                        mpv.command("apply-profile", it)
+                    }
+                } else {
+                    mpv.setOptionString(key, value)
+                }
+            }.onFailure {
+                Log.w(TAG, "Failed to apply user mpv.conf option $key=$value: ${it.message}")
+            }
+        }
+        Log.i(
+            TAG,
+            "Applied ${config.options.size} user mpv.conf option(s)" +
+                if (config.skippedLines.isEmpty()) "" else "; skipped ${config.skippedLines.size} line(s)"
+        )
     }
 
     fun applyHardwareDecodeMode(mode: MpvHardwareDecodeMode) {
@@ -882,6 +917,8 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         mpv.setOptionString("keep-open", "yes")
         mpv.setOptionString("softvol", "yes")
         mpv.setOptionString("volume-max", MPV_MAX_VOLUME_PERCENT.toInt().toString())
+        // Last, so the user's mpv.conf lines override the app's defaults above.
+        setUserConfigOptions()
     }
 
     override fun postInitOptions() {
