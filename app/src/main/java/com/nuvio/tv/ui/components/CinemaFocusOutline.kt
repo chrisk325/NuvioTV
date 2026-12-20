@@ -11,7 +11,12 @@ import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import java.util.WeakHashMap
 import kotlin.math.abs
@@ -38,6 +43,33 @@ fun CinemaFocusOutlineEffect() {
     }
 }
 
+/**
+ * The shape of the focused element, for elements that know it (Cinema cards set it while focused),
+ * so the outline follows it exactly: round cast photos get a round outline. Main thread only.
+ */
+internal object CinemaFocusShapeHint {
+    private var owner: Any? = null
+    var shape: Shape? = null
+        private set
+    /** Where the element is in its window, to tell it apart from focus in another window. */
+    var windowBounds: (() -> androidx.compose.ui.geometry.Rect?)? = null
+        private set
+
+    fun set(owner: Any, shape: Shape, windowBounds: () -> androidx.compose.ui.geometry.Rect?) {
+        this.owner = owner
+        this.shape = shape
+        this.windowBounds = windowBounds
+    }
+
+    fun clear(owner: Any) {
+        if (this.owner === owner) {
+            this.owner = null
+            shape = null
+            windowBounds = null
+        }
+    }
+}
+
 private class FocusOutline(private val view: View) :
     Drawable(),
     ViewTreeObserver.OnPreDrawListener,
@@ -56,6 +88,7 @@ private class FocusOutline(private val view: View) :
     private val shown = RectF()
     private val next = RectF()
     private var outlineOn = false
+    private var shownShape: Shape? = null
     private var observer: ViewTreeObserver? = null
 
     fun attach() {
@@ -96,9 +129,11 @@ private class FocusOutline(private val view: View) :
 
     private fun refresh() {
         val nowOn = readFocusedBounds()
-        if (nowOn == outlineOn && (!nowOn || next == shown)) return
+        val shape = if (nowOn) hintedShape() else null
+        if (nowOn == outlineOn && (!nowOn || (next == shown && shape == shownShape))) return
         outlineOn = nowOn
         shown.set(next)
+        shownShape = shape
         invalidateSelf()
     }
 
@@ -113,6 +148,19 @@ private class FocusOutline(private val view: View) :
         return true
     }
 
+    private val location = IntArray(2)
+
+    /** The hinted shape, only when it belongs to the element this window has focused. */
+    private fun hintedShape(): Shape? {
+        val shape = CinemaFocusShapeHint.shape ?: return null
+        val bounds = CinemaFocusShapeHint.windowBounds?.invoke() ?: return null
+        view.getLocationInWindow(location)
+        val slack = 4f * density
+        val cx = next.centerX() + location[0]
+        val cy = next.centerY() + location[1]
+        return shape.takeIf { abs(bounds.center.x - cx) < slack && abs(bounds.center.y - cy) < slack }
+    }
+
     override fun draw(canvas: Canvas) {
         if (!outlineOn) return
         val inflate = OUTLINE_GAP_DP * density + paint.strokeWidth / 2f
@@ -124,10 +172,17 @@ private class FocusOutline(private val view: View) :
         )
     }
 
-    /** The focused element's shape is not known here, so the corners follow its proportions. */
     private fun cornerRadius(r: RectF): Float {
         val w = r.width()
         val h = r.height()
+        shownShape?.let { shape ->
+            when (val outline = shape.createOutline(Size(w, h), view.layoutDirectionCompose(), Density(density))) {
+                is Outline.Rounded -> return outline.roundRect.topLeftCornerRadius.x
+                is Outline.Rectangle -> return 0f
+                is Outline.Generic -> Unit
+            }
+        }
+        // Shape not known: the corners follow the element's proportions.
         return when {
             // Round icon buttons and avatars.
             w < 72f * density && h < 72f * density && abs(w - h) < 8f * density -> minOf(w, h) / 2f
@@ -136,6 +191,9 @@ private class FocusOutline(private val view: View) :
             else -> 12f * density
         }
     }
+
+    private fun View.layoutDirectionCompose() =
+        if (layoutDirection == View.LAYOUT_DIRECTION_RTL) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     override fun setAlpha(alpha: Int) {
         paint.alpha = alpha

@@ -83,6 +83,7 @@ internal class CinemaCardVisualNode(
         }
         val visualChanged = this.shape != shape || this.focusedScale != focusedScale
         this.shape = shape
+        if (focused) CinemaFocusShapeHint.set(this, shape, ::windowBounds)
         this.focusedScale = focusedScale
         if (bridgeChanged && focused != bridge.focused) onFocusChanged(bridge.focused)
         if (visualChanged && motion != null) {
@@ -120,6 +121,7 @@ internal class CinemaCardVisualNode(
     override fun onReset() = reset()
 
     private fun reset() {
+        CinemaFocusShapeHint.clear(this)
         liftJob?.cancel(); pressJob?.cancel()
         liftJob = null; pressJob = null
         focused = false
@@ -134,6 +136,7 @@ internal class CinemaCardVisualNode(
         val m = motion ?: Motion().also { motion = it }
         zIndex = if (nowFocused) 1f else 0.5f
         if (nowFocused) CinemaMenuAnchor.set(this)
+        if (nowFocused) CinemaFocusShapeHint.set(this, shape, ::windowBounds) else CinemaFocusShapeHint.clear(this)
         invalidatePlacement()
         invalidateDraw()
 
