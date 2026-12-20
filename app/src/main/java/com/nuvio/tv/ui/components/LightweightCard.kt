@@ -217,6 +217,8 @@ private fun buildLightweightCardModifier(
                 suppressFocusChrome = suppressFocusChrome
             )
         )
+        // Inside the focus scale layer, so the Cinema focus outline follows the card as drawn.
+        .cinemaFocusShape(shape)
         .focusable(interactionSource = null)
         .background(containerColor, shape)
         .graphicsLayer {

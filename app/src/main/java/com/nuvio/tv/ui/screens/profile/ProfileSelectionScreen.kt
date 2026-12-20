@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.profile
 
 import androidx.tv.material3.MaterialTheme
+import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.theme.NuvioMotion
@@ -109,7 +111,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import androidx.compose.ui.res.stringResource
@@ -1178,6 +1180,7 @@ private fun ProfileCard(
                 }
                 false
             }
+            .cinemaFocusShape(androidx.compose.ui.graphics.RectangleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1345,6 +1348,7 @@ private fun AddProfileCard(
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
             }
+            .cinemaFocusShape(androidx.compose.ui.graphics.RectangleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -2413,6 +2417,8 @@ private fun ProfilePinOverlay(
             modifier = Modifier
                 .size(NuvioTheme.spacing.hairline)
                 .graphicsLayer { alpha = 0f }
+                // An invisible field that only takes the PIN digits: not an item to outline.
+                .cinemaFocusOutlineHidden()
                 .semantics { contentDescription = pinFieldLabel }
                 .focusRequester(focusRequester)
                 .onFocusChanged { state ->
@@ -2695,6 +2701,7 @@ private fun OverlayButton(
                 shape = RoundedCornerShape(NuvioTheme.radii.md)
             )
             .onFocusChanged { isFocused = it.isFocused }
+            .cinemaFocusShape(RoundedCornerShape(NuvioTheme.radii.md))
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent

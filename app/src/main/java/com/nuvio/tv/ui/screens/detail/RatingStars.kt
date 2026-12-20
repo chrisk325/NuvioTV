@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.detail
 
 import android.view.KeyEvent as AndroidKeyEvent
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -144,6 +145,7 @@ internal fun RatingStars(
                     true
                 }
             }
+            .cinemaFocusShape(shape)
             .focusable()
             .background(container, shape)
             .border(NuvioTheme.spacing.xxs, border, shape)

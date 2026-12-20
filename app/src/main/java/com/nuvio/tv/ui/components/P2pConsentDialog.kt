@@ -43,7 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -118,6 +118,7 @@ fun P2pConsentDialog(
                                     }
                                 } else false
                             }
+                            .cinemaFocusOutlineHidden()
                             .focusable()
                             // Merge the body copy into this focusable scroll node so it is
                             // announced once, instead of as an unnamed container.

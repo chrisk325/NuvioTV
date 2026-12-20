@@ -271,6 +271,7 @@ private fun CategoryTab(
                 shape = RoundedCornerShape(20.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
+            .cinemaFocusShape(RoundedCornerShape(20.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -346,6 +347,7 @@ private fun AvatarGridItem(
                 },
                 shape = CircleShape
             )
+            .cinemaFocusShape(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

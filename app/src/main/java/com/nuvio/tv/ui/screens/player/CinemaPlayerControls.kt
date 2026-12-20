@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.compose.ui.zIndex
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import com.nuvio.tv.ui.screens.player.seekpreview.SeekPreviewController
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
@@ -81,7 +82,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.times
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
+import com.nuvio.tv.ui.components.tv.Surface
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.InternalPlayerEngine
@@ -560,6 +561,7 @@ private fun Scrubber(
                     else -> false
                 }
             }
+            .cinemaFocusShape(RoundedCornerShape(50))
             .focusable()
             .pointerInput(duration) {
                 detectTapGestures { if (duration > 0) act.seekTo((duration * (it.x / size.width)).toLong()) }

@@ -382,7 +382,7 @@ fun CatalogSeeAllScreen(
                                 modifier = Modifier
                                     .then(if (globalLandscape) Modifier.fillMaxWidth() else Modifier.width(posterCardStyle.width))
                             ) {
-                                androidx.tv.material3.Card(
+                                com.nuvio.tv.ui.components.tv.Card(
                                     onClick = {},
                                     modifier = Modifier
                                         .then(

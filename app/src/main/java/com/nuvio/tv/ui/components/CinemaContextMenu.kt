@@ -256,6 +256,7 @@ private fun MenuRow(item: CinemaMenuItem, modifier: Modifier) {
             .clip(RoundedCornerShape(23.dp))
             .drawBehind { if (fill.value > 0f) drawRect(CinemaTokens.GlassFocused, alpha = fill.value) }
             .onFocusChanged { focused = it.isFocused }
+            .cinemaFocusShape(RoundedCornerShape(23.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

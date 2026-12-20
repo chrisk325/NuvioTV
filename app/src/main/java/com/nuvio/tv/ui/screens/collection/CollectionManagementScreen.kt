@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.collection
 
 import android.os.Build
+import com.nuvio.tv.ui.components.cinemaFocusWithin
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -59,13 +60,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
+import com.nuvio.tv.ui.components.tv.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.data.local.ValidationResult
@@ -461,6 +462,7 @@ private fun ImportContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(200.dp)
+                                .cinemaFocusWithin(RoundedCornerShape(NuvioTheme.radii.md))
                         ) {
                             Box(modifier = Modifier.padding(NuvioTheme.spacing.md)) {
                                 BasicTextField(
@@ -518,6 +520,7 @@ private fun ImportContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(NuvioTheme.spacing.huge)
+                                .cinemaFocusWithin(RoundedCornerShape(NuvioTheme.radii.md))
                         ) {
                             Box(modifier = Modifier.padding(horizontal = NuvioTheme.spacing.md), contentAlignment = Alignment.CenterStart) {
                                 BasicTextField(

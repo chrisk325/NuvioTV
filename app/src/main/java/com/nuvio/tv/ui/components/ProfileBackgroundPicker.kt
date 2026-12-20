@@ -152,6 +152,7 @@ private fun ProfileBackgroundItem(
                 scaleY = scale
             }
             .onFocusChanged { isFocused = it.isFocused }
+            .cinemaFocusShape(androidx.compose.ui.graphics.RectangleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

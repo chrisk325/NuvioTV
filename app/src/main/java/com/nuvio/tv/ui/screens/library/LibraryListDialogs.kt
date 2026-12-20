@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.library
 
 import android.view.KeyEvent as AndroidKeyEvent
+import com.nuvio.tv.ui.components.cinemaFocusShapeAtFocusBounds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -249,6 +250,7 @@ internal fun ListEditorDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(nameFocusRequester)
+                .cinemaFocusShapeAtFocusBounds(androidx.compose.material3.OutlinedTextFieldDefaults.shape)
                 .onFocusChanged {
                     if (!it.isFocused) {
                         nameEditing = false
@@ -298,6 +300,7 @@ internal fun ListEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(descriptionFocusRequester)
+                    .cinemaFocusShapeAtFocusBounds(androidx.compose.material3.OutlinedTextFieldDefaults.shape)
                     .onFocusChanged {
                         if (!it.isFocused) {
                             descriptionEditing = false

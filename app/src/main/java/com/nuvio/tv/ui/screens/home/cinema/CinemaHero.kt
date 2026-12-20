@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.home.cinema
 
 import androidx.compose.ui.graphics.drawscope.clipRect
+import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import androidx.compose.ui.draw.drawWithContent
 import kotlin.math.roundToInt
 import coil3.toBitmap
@@ -339,6 +340,7 @@ internal fun CinemaHero(
                     else -> false
                 }
             }
+            .cinemaFocusOutlineHidden()
             .focusable()
             .semantics {
                 role = Role.Button
@@ -501,7 +503,8 @@ private fun HeroButton(icon: ImageVector, label: String?, highlighted: Boolean, 
     CinemaPill(
         highlighted = highlighted,
         pressed = highlighted && pressed,
-        modifier = if (label != null) Modifier.padding(horizontal = 22.dp) else Modifier.width(33.dp)
+        modifier = if (label != null) Modifier.padding(horizontal = 22.dp) else Modifier.width(33.dp),
+        virtualFocus = true
     ) { ink ->
         Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(if (label != null) 15.dp else 17.dp))
         if (label != null) {
@@ -516,7 +519,8 @@ private fun NextArrow(highlighted: Boolean, pressed: Boolean) {
     CinemaPill(
         highlighted = highlighted,
         pressed = highlighted && pressed,
-        modifier = Modifier.width(33.dp)
+        modifier = Modifier.width(33.dp),
+        virtualFocus = true
     ) { ink ->
         Icon(CinemaGlyphs.ChevronRight, contentDescription = null, tint = ink, modifier = Modifier.size(17.dp))
     }

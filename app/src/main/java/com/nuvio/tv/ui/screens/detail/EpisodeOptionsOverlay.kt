@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.detail
 
 import com.nuvio.tv.ui.util.rememberSmoothScroller
+import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
@@ -68,7 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -488,6 +489,7 @@ internal fun EpisodeOptionsOverlay(
                                             }
                                         }
                                     }
+                                    .cinemaFocusOutlineHidden()
                                     .focusable()
                                     .onFocusChanged { descriptionFocused = it.isFocused }
                                     .semantics { contentDescription = title }

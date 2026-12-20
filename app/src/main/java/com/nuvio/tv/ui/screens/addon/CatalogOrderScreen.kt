@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.addon
 
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.components.cinemaFocusShape
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -41,7 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -108,7 +109,9 @@ fun CatalogOrderScreen(
                     Switch(
                         checked = uiState.followAddonsOrder,
                         onCheckedChange = { viewModel.toggleFollowAddonsOrder(it) },
-                        modifier = Modifier.semantics { contentDescription = followAddonsLabel },
+                        modifier = Modifier
+                            .cinemaFocusShape(RoundedCornerShape(50))
+                            .semantics { contentDescription = followAddonsLabel },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = NuvioTheme.colors.Primary,
                             checkedTrackColor = NuvioTheme.colors.Primary.copy(alpha = 0.5f)
