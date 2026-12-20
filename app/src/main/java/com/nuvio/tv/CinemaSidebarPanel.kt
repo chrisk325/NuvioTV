@@ -1,6 +1,7 @@
 package com.nuvio.tv
 
 import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.components.cinemaVirtualFocus
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloatAsState
@@ -193,6 +194,8 @@ internal fun CinemaSidebar(
         Box(
             Modifier
                 .fillMaxSize()
+                // The hero's profile button lights this label; the outline goes round the label.
+                .cinemaVirtualFocus(place.labelFocused && !expanded && !switcherOpen, shape)
                 .drawWithCache {
                     val still = glass.value
                     val brush = still?.let {

@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon

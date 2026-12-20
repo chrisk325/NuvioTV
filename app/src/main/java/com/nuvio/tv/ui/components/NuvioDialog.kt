@@ -211,7 +211,11 @@ internal fun NuvioDropdownMenu(
             border = if (cinema) null else androidx.compose.foundation.BorderStroke(
                 NuvioTheme.spacing.hairline, NuvioTheme.colors.Border
             ),
-            content = content
+            content = {
+                // The menu is its own popup window.
+                CinemaFocusOutlineEffect()
+                content()
+            }
         )
     }
 }

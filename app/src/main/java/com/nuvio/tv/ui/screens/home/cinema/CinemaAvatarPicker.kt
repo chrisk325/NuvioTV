@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.home.cinema
 
 import androidx.compose.animation.core.animateFloatAsState
+import com.nuvio.tv.ui.components.cinemaVirtualFocus
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -133,6 +135,8 @@ private fun PresetCircle(
                 shadowElevation = 14.dp.toPx() * lift.value.coerceIn(0f, 1f)
                 shape = CircleShape
             }
+            // The lift scale comes after the clickable, so the outline is told from inside it.
+            .cinemaVirtualFocus(focused, CircleShape)
             .drawWithContent {
                 drawContent()
                 val ring = if (selected) 1f else lift.value.coerceIn(0f, 1f)
@@ -164,6 +168,7 @@ private fun SwitchProfileButton(onClick: () -> Unit) {
                 scaleY = scale.value
             }
             .onFocusChanged { focused = it.isFocused }
+            .cinemaFocusShape(RoundedCornerShape(CinemaTokens.PillRadius))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

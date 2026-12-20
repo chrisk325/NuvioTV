@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.account
 
 import com.nuvio.tv.ui.theme.CinemaGlyphs
+import com.nuvio.tv.ui.components.cinemaFocusShape
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.LayoutDirection
@@ -48,11 +49,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
+import com.nuvio.tv.ui.components.tv.IconButton
 import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -196,7 +197,8 @@ private fun ServerMenuItem(
                 color = if (isFocused && !cinema) NuvioTheme.colors.FocusRing else Color.Transparent,
                 shape = RoundedCornerShape(10.dp)
             )
-            .onFocusChanged { state -> isFocused = state.isFocused || state.hasFocus },
+            .onFocusChanged { state -> isFocused = state.isFocused || state.hasFocus }
+            .cinemaFocusShape(RoundedCornerShape(if (cinema) 24.dp else 10.dp)),
         text = {
             Text(
                 text = text,

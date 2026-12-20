@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.reshaped.livetv
 
 import android.text.format.DateFormat
+import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -87,7 +88,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -699,6 +700,7 @@ fun LiveTvScreen(
                             .onPreviewKeyEvent { guide.onKey(it.nativeKeyEvent) }
                             // Focusable even when empty: a list emptied under the focus (the last channel taken out)
                             // keeps it here until it goes on to the categories, instead of dropping it.
+                            .cinemaFocusOutlineHidden()
                             .focusable(),
                     ) {
                         LiveTvGuideGrid(

@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.v2.components
 
 import androidx.compose.foundation.clickable
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,7 @@ fun NuvioFilterPill(
             .nuvioV2Focus(focused, shape, stationary = true)
             .nuvioGlass(GlassRole.CONTROL, selected, shape)
             .nuvioRemoteClick(onClick)
+            .cinemaFocusShape(shape)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
             .semantics { this.selected = selected }
             .padding(horizontal = 16.dp, vertical = 10.dp),

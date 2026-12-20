@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.screens.account
 
 import com.nuvio.tv.ui.theme.NuvioPrimitives
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.contentTextDirection
 
@@ -48,7 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -276,6 +277,7 @@ private fun ProfileSyncRow(profile: ProfileSyncStats) {
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
+            .cinemaFocusShape(rowShape)
             .focusable()
             .background(
                 color = if (isFocused) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundElevated,

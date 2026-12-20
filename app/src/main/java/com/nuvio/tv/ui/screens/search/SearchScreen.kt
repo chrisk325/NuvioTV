@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.search
 
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.components.cinemaFill
@@ -104,10 +105,10 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.IconButton as TvIconButton
+import com.nuvio.tv.ui.components.tv.IconButton as TvIconButton
 import androidx.tv.material3.IconButtonDefaults as TvIconButtonDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.components.CatalogRowSection
@@ -1322,6 +1323,7 @@ private fun SearchInputField(
             IconButton(
                 onClick = onOpenDiscover,
                 modifier = Modifier
+                    .cinemaFocusShape(RoundedCornerShape(NuvioTheme.radii.md))
                     .then(
                         discoverFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
                     )

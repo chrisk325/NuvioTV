@@ -1,6 +1,7 @@
 package com.nuvio.tv
 
 import androidx.compose.animation.animateColorAsState
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -45,7 +46,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
@@ -473,6 +474,7 @@ private fun SidebarItemSurface(
         Box(
             modifier
                 .background(backgroundColor, shape)
+                .cinemaFocusShape(shape)
                 .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
         ) {
             content()

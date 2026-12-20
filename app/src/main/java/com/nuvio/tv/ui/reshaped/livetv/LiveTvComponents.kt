@@ -3,6 +3,7 @@
 package com.nuvio.tv.ui.reshaped.livetv
 
 import android.view.KeyEvent
+import com.nuvio.tv.ui.components.cinemaFocusWithin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -53,9 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -173,7 +174,9 @@ internal fun LiveTvTextField(
             .onFocusChanged {
                 focused = it.isFocused || it.hasFocus
                 cardFocused = it.isFocused
-            },
+            }
+            // Stays round the field's card while the text inside it is being edited.
+            .cinemaFocusWithin(shape),
         colors = CardDefaults.colors(
             containerColor = NuvioTheme.colors.TextPrimary.copy(alpha = 0.05f),
             focusedContainerColor = NuvioTheme.colors.TextPrimary.copy(alpha = 0.08f),

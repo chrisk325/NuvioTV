@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.stream
 
 import android.view.KeyEvent
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -484,6 +485,7 @@ internal fun SourcePill(
         pressed = pressed,
         fill = if (selected) Color.White.copy(alpha = 0.26f) else CinemaTokens.GlassControl,
         modifier = modifier
+            .cinemaFocusShape(RoundedCornerShape(16.5.dp))
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = inset),
         content = content

@@ -1,6 +1,9 @@
 package com.nuvio.tv.ui.screens.library
 
 import com.nuvio.tv.ui.components.focusBackdropUrl
+import com.nuvio.tv.ui.components.cinemaFocusWithin
+import com.nuvio.tv.ui.components.cinemaFocusShape
+import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.CinemaFilterOption as LibraryOption
@@ -101,16 +104,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.tv.material3.Button
+import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Border
-import androidx.tv.material3.Card
+import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
+import com.nuvio.tv.ui.components.tv.Surface
 import androidx.tv.material3.Text
 import com.nuvio.tv.core.cloud.CloudLibraryFile
 import com.nuvio.tv.core.cloud.CloudLibraryItem
@@ -319,6 +322,7 @@ fun LibraryScreen(
                     .fillMaxSize()
                     .focusRequester(loadingFocusRequester)
                     .semantics { contentDescription = loadingLabel }
+                    .cinemaFocusOutlineHidden()
                     .focusable()
             )
             Column(
@@ -1089,7 +1093,8 @@ private fun CloudLibrarySearchRow(
             onClick = { editing = true },
             modifier = Modifier
                 .weight(1f)
-                .focusRequester(fieldFocusRequester),
+                .focusRequester(fieldFocusRequester)
+                .cinemaFocusWithin(RoundedCornerShape(NuvioTheme.radii.md)),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = NuvioTheme.colors.BackgroundCard,
                 focusedContainerColor = NuvioTheme.colors.BackgroundCard
@@ -1737,7 +1742,8 @@ private fun LibraryDropdownPicker(
                                 focusedOptionValue == option.value -> null
                                 else -> focusedOptionValue
                             }
-                        },
+                        }
+                        .cinemaFocusShape(RoundedCornerShape(if (LocalCinemaStyle.current) 24.dp else 10.dp)),
                     text = {
                         Text(
                             text = option.label,

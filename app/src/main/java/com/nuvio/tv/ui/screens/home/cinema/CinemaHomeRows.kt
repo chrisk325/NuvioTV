@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.home.cinema
 
 import android.view.KeyEvent as AndroidKeyEvent
+import com.nuvio.tv.ui.components.cinemaVirtualFocus
+import com.nuvio.tv.ui.components.cinemaFocusShape
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -601,6 +603,7 @@ internal fun CinemaMoviesBanner(
                     else -> false
                 }
             }
+            .cinemaFocusShape(BannerShape)
             .focusable()
             .semantics {
                 role = Role.Button
@@ -673,6 +676,8 @@ private fun BannerPosters(posters: List<String>) {
     }
 }
 
+private val PillShape = RoundedCornerShape(16.5.dp)
+
 /** A 33 dp glass button that turns solid and steps up under focus. */
 @Composable
 internal fun CinemaPill(
@@ -680,6 +685,8 @@ internal fun CinemaPill(
     pressed: Boolean,
     modifier: Modifier = Modifier,
     fill: Color = CinemaTokens.GlassControl,
+    /** Set where the pill is highlighted inside a focused container rather than focused itself. */
+    virtualFocus: Boolean = false,
     content: @Composable (ink: Color) -> Unit
 ) {
     val scale = animateFloatAsState(
@@ -700,6 +707,7 @@ internal fun CinemaPill(
                 scaleY = scaleX
             }
             .glass(RoundedCornerShape(16.5.dp), fill = fill, focusAmount = { light.value })
+            .then(if (virtualFocus) Modifier.cinemaVirtualFocus(highlighted, PillShape) else Modifier)
             .height(33.dp)
             .then(modifier),
         horizontalArrangement = Arrangement.Center,

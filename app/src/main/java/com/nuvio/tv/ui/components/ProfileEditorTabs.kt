@@ -104,6 +104,7 @@ private fun ProfileEditorTabItem(
                 shape = shape
             )
             .onFocusChanged { isFocused = it.isFocused }
+            .cinemaFocusShape(shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

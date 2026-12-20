@@ -70,6 +70,7 @@ internal fun CinemaLibraryTab(
             .glass(RoundedCornerShape(50), if (chosen) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill) { light }
             .onFocusChanged { focused = it.isFocused }
             .semantics { selected = chosen }
+            .cinemaFocusShape(RoundedCornerShape(50))
             .clickable(interaction, indication = null, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -112,6 +113,7 @@ internal fun CinemaFilterPicker(
                 .glass(RoundedCornerShape(50), CinemaTokens.GlassFill) { light }
                 .onFocusChanged { focused = it.isFocused }
                 .focusProperties { canFocus = !blockFocus }
+                .cinemaFocusShape(RoundedCornerShape(50))
                 .clickable(interaction, indication = null, enabled = options.isNotEmpty(), role = Role.Button) {
                     onExpandedChange(true)
                 }
@@ -241,6 +243,7 @@ private fun FilterChoiceRow(
             }
             .onFocusChanged { focused = it.isFocused }
             .semantics { selected = checked }
+            .cinemaFocusShape(RoundedCornerShape(50))
             .clickable(interaction, indication = null, role = Role.RadioButton, onClick = choose)
             .padding(end = 12.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically

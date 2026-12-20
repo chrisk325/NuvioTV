@@ -123,6 +123,7 @@ fun SynopsisDescription(
                             Modifier
                         }
                     )
+                    .cinemaFocusShape(RoundedCornerShape(8.dp))
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,
@@ -298,6 +299,7 @@ fun SynopsisOverlay(
                         }
                         .focusRequester(contentFocusRequester)
                         .semantics { this.contentDescription = title }
+                        .cinemaFocusOutlineHidden()
                         .focusable()
                         .semantics { contentDescription = title }
                         .verticalScroll(scrollState)

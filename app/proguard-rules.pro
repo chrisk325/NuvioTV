@@ -179,3 +179,13 @@
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep interface com.k2fsa.sherpa.onnx.** { *; }
+
+# Cinema focus outline: ui/components/tv/TvFocusables.kt reads tv-material's internal shape fields
+# by name to outline the focused surface with its exact shape.
+-keepclassmembers class androidx.tv.material3.CardShape,
+                        androidx.tv.material3.ButtonShape,
+                        androidx.tv.material3.ClickableSurfaceShape,
+                        androidx.tv.material3.SelectableSurfaceShape,
+                        androidx.tv.material3.SelectableChipShape {
+    <fields>;
+}
