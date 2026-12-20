@@ -1220,6 +1220,30 @@ class TmdbMetadataService(
         return value.takeIf { it.all(Char::isDigit) }
     }
 
+    private val sceneStillsCache = ConcurrentHashMap<String, List<String>>()
+
+    /**
+     * Stills of a title's scenes for the pause screen: the textless backdrops TMDB holds for it,
+     * shuffled so each pause does not open on the same scene. Empty when TMDB has none.
+     */
+    suspend fun fetchSceneStills(tmdbId: String, contentType: ContentType, limit: Int = 24): List<String> =
+        withContext(ioDispatcher) {
+            val cacheKey = "$tmdbId:${contentType.name}"
+            sceneStillsCache[cacheKey]?.let { return@withContext it.shuffled() }
+            val numericId = tmdbId.toIntOrNull() ?: return@withContext emptyList()
+            // A network failure is thrown to the caller, which may try again on a later pause.
+            val images = when (contentType) {
+                ContentType.SERIES, ContentType.TV -> tmdbApi.getTvImages(numericId, TMDB_API_KEY, "null")
+                else -> tmdbApi.getMovieImages(numericId, TMDB_API_KEY, "null")
+            }.body()
+            val stills = images?.backdrops.orEmpty()
+                .mapNotNull { buildImageUrl(it.filePath, size = "w1280") }
+                .distinct()
+                .take(limit)
+            if (stills.isNotEmpty()) sceneStillsCache[cacheKey] = stills
+            stills.shuffled()
+        }
+
     private fun buildImageUrl(path: String?, size: String): String? {
         val clean = path?.trim()?.takeIf { it.isNotBlank() } ?: return null
         return "https://image.tmdb.org/t/p/$size$clean"

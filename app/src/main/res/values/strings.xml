@@ -803,6 +803,10 @@
     <string name="playback_loading_overlay_sub">Show loading screen until first video frame appears.</string>
     <string name="playback_pause_overlay">Pause Overlay</string>
     <string name="playback_pause_overlay_sub">Show details overlay after 5 seconds while paused.</string>
+    <string name="playback_pause_scenes">Pause Scenes</string>
+    <string name="playback_pause_scenes_sub">In the Cinema style, show slow-moving scenes from the title in place of its details while paused.</string>
+    <string name="pause_scenes_paused">Paused</string>
+    <string name="pause_scenes_resume_hint">Press play to resume</string>
     <string name="playback_show_clock_sub">Show current time and end time while controls are visible.</string>
     <string name="playback_osd_clock">OSD Clock</string>
     <string name="playback_seek_preview">Seek Bar Thumbnails</string>

@@ -93,6 +93,9 @@ data class PlayerUiState(
     val loadingIssueReportVisible: Boolean = false,
     val loadingIssueElapsedMs: Long = 0L,
     val pauseOverlayEnabled: Boolean = true,
+    val pauseScenesEnabled: Boolean = true,
+    /** Stills of the title's scenes the Cinema pause screen drifts through; loaded on the first pause. */
+    val pauseScenes: List<String> = emptyList(),
     val osdClockEnabled: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val transparentLetterbox: Boolean = false,

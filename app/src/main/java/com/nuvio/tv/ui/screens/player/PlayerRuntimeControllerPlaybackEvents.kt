@@ -28,6 +28,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.nuvio.tv.domain.model.ContentType
 
 internal const val AUDIO_AMPLIFICATION_MIN_DB = 0
 internal const val AUDIO_AMPLIFICATION_MAX_DB = 10
@@ -1448,6 +1450,7 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
     }
 
     _uiState.update { it.copy(showPauseOverlay = false) }
+    loadPauseScenes()
     pauseOverlayJob = scope.launch {
         delay(pauseOverlayDelayMs)
         val s = _uiState.value
@@ -1457,6 +1460,37 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
             s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel
         if (!s.isPlaying && s.pauseOverlayEnabled && s.error == null && !anyPanelOpen) {
             _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
+        }
+    }
+}
+
+/**
+ * Fetches the stills the Cinema pause screen shows, once per title, while the pause timer runs.
+ * Without TMDB the screen falls back to the title's backdrop.
+ */
+internal fun PlayerRuntimeController.loadPauseScenes() {
+    val state = _uiState.value
+    if (!state.pauseScenesEnabled || state.isLive || pauseScenesRequested) return
+    val id = contentId?.takeIf { it.isNotBlank() } ?: return
+    val type = contentType?.takeIf { it.isNotBlank() } ?: return
+    if (type.equals("cloud", ignoreCase = true)) return
+    pauseScenesRequested = true
+    pauseScenesJob = scope.launch {
+        // null: the lookup failed, and a later pause may try again.
+        val stills: List<String>? = runCatching {
+            if (!tmdbSettingsDataStore.settings.first().enabled) return@runCatching emptyList<String>()
+            val tmdbId = tmdbService.ensureTmdbId(id, type) ?: return@runCatching emptyList<String>()
+            val tmdbType = when (type.lowercase()) {
+                "series", "tv" -> ContentType.SERIES
+                else -> ContentType.MOVIE
+            }
+            tmdbMetadataService.fetchSceneStills(tmdbId, tmdbType)
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+        }.getOrNull()
+        when {
+            stills == null -> pauseScenesRequested = false
+            stills.isNotEmpty() -> _uiState.update { it.copy(pauseScenes = stills) }
         }
     }
 }
