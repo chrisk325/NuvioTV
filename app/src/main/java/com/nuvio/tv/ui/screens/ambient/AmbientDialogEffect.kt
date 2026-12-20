@@ -15,7 +15,6 @@ val LocalAmbientIdleController = staticCompositionLocalOf<AmbientIdleController?
 
 @Composable
 fun AmbientDialogEffect(onDismiss: () -> Unit) {
-    com.nuvio.tv.ui.components.CinemaFocusOutlineEffect()
     val controller = LocalAmbientIdleController.current ?: return
     val dismiss by rememberUpdatedState(onDismiss)
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window

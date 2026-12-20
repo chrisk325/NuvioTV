@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.home.cinema
 
 import androidx.compose.ui.graphics.drawscope.clipRect
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import androidx.compose.ui.draw.drawWithContent
 import kotlin.math.roundToInt
 import coil3.toBitmap
@@ -340,7 +339,6 @@ internal fun CinemaHero(
                     else -> false
                 }
             }
-            .cinemaFocusOutlineHidden()
             .focusable()
             .semantics {
                 role = Role.Button

@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
 import androidx.compose.animation.core.Animatable
-import com.nuvio.tv.ui.components.cinemaFocusOutlineHidden
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import dev.chrisbanes.haze.hazeSource
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -1333,7 +1332,6 @@ internal fun MetaDetailsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .focusRequester(trailerControllerFocusRequester)
-                    .cinemaFocusOutlineHidden()
                     .focusable()
                     .semantics { contentDescription = trailerControlsDescription }
             )
