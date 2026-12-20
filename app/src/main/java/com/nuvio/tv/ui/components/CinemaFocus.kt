@@ -3,7 +3,6 @@ package com.nuvio.tv.ui.components
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.currentValueOf
-import androidx.compose.ui.graphics.drawscope.withTransform
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.geometry.Rect
@@ -179,14 +178,6 @@ internal class CinemaCardVisualNode(
             }
         }
         drawContent()
-        // The focus border, drawn here with the same scale the card's layer uses this frame,
-        // so it moves with the card exactly and goes the moment focus leaves.
-        if (focused && currentValueOf(LocalCinemaStyle)) {
-            val lift = motion?.scale() ?: 1f
-            withTransform({ scale(lift, lift, pivot = center) }) {
-                drawCinemaFocusBorder(shape, scale = lift)
-            }
-        }
     }
 
     private val layerBlock: GraphicsLayerScope.() -> Unit = {
@@ -209,5 +200,55 @@ internal class CinemaCardVisualNode(
                 placeable.place(0, 0)
             }
         }
+    }
+}
+
+internal data class CinemaCardBorderElement(
+    val bridge: LightweightCardFocusBridge,
+    val shape: Shape
+) : ModifierNodeElement<CinemaCardBorderNode>() {
+    override fun create() = CinemaCardBorderNode(bridge, shape)
+    override fun update(node: CinemaCardBorderNode) = node.update(bridge, shape)
+    override fun InspectorInfo.inspectableProperties() {
+        name = "cinemaCardBorder"
+    }
+}
+
+/**
+ * The Cinema focus border of a card. It sits after the card's shape clip, so it is drawn on the card
+ * as the card is drawn: same box, same lift scale, same frame.
+ */
+internal class CinemaCardBorderNode(
+    private var bridge: LightweightCardFocusBridge,
+    private var shape: Shape
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+
+    override val shouldAutoInvalidate: Boolean = false
+
+    fun update(bridge: LightweightCardFocusBridge, shape: Shape) {
+        if (this.bridge !== bridge) {
+            if (this.bridge.borderNode === this) this.bridge.borderNode = null
+            this.bridge = bridge
+            if (isAttached) bridge.borderNode = this
+        }
+        this.shape = shape
+        if (isAttached) invalidateDraw()
+    }
+
+    fun onFocusChanged() {
+        if (isAttached) invalidateDraw()
+    }
+
+    override fun onAttach() {
+        bridge.borderNode = this
+    }
+
+    override fun onDetach() {
+        if (bridge.borderNode === this) bridge.borderNode = null
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (bridge.focused && currentValueOf(LocalCinemaStyle)) drawCinemaFocusBorder(shape)
     }
 }

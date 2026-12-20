@@ -179,6 +179,8 @@ private fun buildLightweightCardModifier(
                 this.shape = shape
                 clip = true
             }
+            // Inside the card's lift scale and shape clip: the border is drawn on the card itself.
+            .then(CinemaCardBorderElement(bridge = cinemaBridge, shape = shape))
             .then(contentModifier)
     }
     val hasEligibleGlow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
@@ -681,6 +683,8 @@ internal class LightweightCardFocusBridge {
     var pressed: Boolean = false
         private set
     var visualNode: CardFocusVisual? = null
+    /** Draws the Cinema focus border inside the card's clip; redrawn when focus changes. */
+    var borderNode: CinemaCardBorderNode? = null
 
     fun updateFocused(nowFocused: Boolean) {
         if (focused == nowFocused) return
@@ -689,6 +693,7 @@ internal class LightweightCardFocusBridge {
             pressed = false
         }
         visualNode?.onFocusChanged(nowFocused)
+        borderNode?.onFocusChanged()
     }
 
     fun updatePressed(nowPressed: Boolean) {
@@ -700,6 +705,7 @@ internal class LightweightCardFocusBridge {
     fun clearInteractionState() {
         focused = false
         pressed = false
+        borderNode?.onFocusChanged()
     }
 }
 
