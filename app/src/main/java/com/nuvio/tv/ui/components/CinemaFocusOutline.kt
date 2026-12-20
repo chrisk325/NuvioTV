@@ -29,14 +29,14 @@ import com.nuvio.tv.ui.theme.LocalCinemaStyle
  * leaves. Its shape is the element's own shape: the border is the band just inside that outline.
  *
  * Who draws it:
- * - Cinema cards (CinemaCardVisualNode) and LightweightCard.
+ * - Cinema cards (CinemaCardBorderNode, inside the card's clip) and LightweightCard.
  * - The tv-material wrappers in `ui.components.tv` (Card, Button, IconButton, Surface, FilterChip).
  * - Hand-built focusables, marked with [cinemaFocusShape].
  * - A selection drawn inside one focusable (the home hero's buttons): [cinemaVirtualFocus].
  * - A container while focus is inside it (a text field's box): [cinemaFocusWithin].
  */
 
-internal val CinemaFocusBorderWidth = 2.5.dp
+internal val CinemaFocusBorderWidth = 2.dp
 
 /**
  * Draws the focus border just inside [shape] laid out at [size]. [scale] is a scale the caller has
