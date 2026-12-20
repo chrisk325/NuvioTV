@@ -322,7 +322,7 @@ fun HeroContentSection(
                 Column {
                     val actions: @Composable () -> Unit = {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(if (cinema) 12.dp else NuvioTheme.spacing.md),
+                            horizontalArrangement = Arrangement.spacedBy(if (cinema) CinemaDetailSize.ButtonGap else NuvioTheme.spacing.md),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             PlayButton(
@@ -665,7 +665,7 @@ internal fun PlayButton(
             }
         },
         modifier = modifier
-            .then(if (cinema) Modifier.height(33.dp).buttonBlur(RoundedCornerShape(NuvioTheme.spacing.xxl)) else Modifier)
+            .then(if (cinema) Modifier.height(CinemaDetailSize.Button).buttonBlur(RoundedCornerShape(NuvioTheme.spacing.xxl)) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
                 if (it.isFocused) {
@@ -737,7 +737,7 @@ internal fun PlayButton(
         } else {
             ButtonDefaults.scale()
         },
-        contentPadding = if (cinema) PaddingValues(horizontal = 19.dp) else PaddingValues(horizontal = NuvioTheme.spacing.xl, vertical = 14.dp)
+        contentPadding = if (cinema) PaddingValues(horizontal = CinemaDetailSize.PillPadding) else PaddingValues(horizontal = NuvioTheme.spacing.xl, vertical = 14.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -750,7 +750,7 @@ internal fun PlayButton(
             )
         ) {
             if (cinema) {
-                if (showIcon) Icon(CinemaIcons.Play, null, modifier = Modifier.size(13.dp))
+                if (showIcon) Icon(CinemaIcons.Play, null, modifier = Modifier.size(CinemaDetailSize.PlayIcon))
             } else Icon(
                 painter = playPainter,
                 contentDescription = null,
@@ -763,7 +763,7 @@ internal fun PlayButton(
             ) {
                 Text(
                     text = text ?: "",
-                    style = if (cinema) com.nuvio.tv.ui.screens.home.cinema.cinemaText(13.5f, 17f, FontWeight.SemiBold)
+                    style = if (cinema) com.nuvio.tv.ui.screens.home.cinema.cinemaText(17f, 21f, FontWeight.SemiBold)
                     else MaterialTheme.typography.labelLarge
                 )
             }
@@ -786,7 +786,7 @@ private fun ActionIconButtonPainter(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier
-            .size(if (cinema) 33.dp else NuvioTheme.spacing.xxxl)
+            .size(if (cinema) CinemaDetailSize.Button else NuvioTheme.spacing.xxxl)
             .buttonBlur(CircleShape)
             .onFocusChanged { state ->
                 if (state.isFocused) onFocused()
@@ -819,7 +819,7 @@ private fun ActionIconButtonPainter(
         Icon(
             painter = painter,
             contentDescription = contentDescription,
-            modifier = Modifier.size(if (cinema) 16.dp else 22.dp)
+            modifier = Modifier.size(if (cinema) CinemaDetailSize.ButtonIcon else 22.dp)
         )
     }
 }
@@ -858,7 +858,7 @@ private fun ActionIconButton(
         enabled = enabled,
         modifier = Modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .size(if (cinema) 33.dp else NuvioTheme.spacing.xxxl)
+            .size(if (cinema) CinemaDetailSize.Button else NuvioTheme.spacing.xxxl)
             .buttonBlur(CircleShape)
             .onFocusChanged { state ->
                 if (state.isFocused) onFocused()
@@ -935,12 +935,12 @@ private fun ActionIconButton(
             painter != null -> Icon(
                 painter = painter,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(if (cinema) 16.dp else 22.dp)
+                modifier = Modifier.size(if (cinema) CinemaDetailSize.ButtonIcon else 22.dp)
             )
             icon != null -> Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(if (cinema) 16.dp else NuvioTheme.spacing.xl)
+                modifier = Modifier.size(if (cinema) CinemaDetailSize.ButtonIcon else NuvioTheme.spacing.xl)
             )
         }
     }

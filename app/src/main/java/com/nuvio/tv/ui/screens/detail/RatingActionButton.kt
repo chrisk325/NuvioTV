@@ -118,8 +118,8 @@ internal fun RatingActionButton(
     ) {
         Row(
             modifier = Modifier
-                .height(NuvioTheme.spacing.xxxl)
-                .defaultMinSize(minWidth = NuvioTheme.spacing.xxxl)
+                .height(if (cinema) CinemaDetailSize.Button else NuvioTheme.spacing.xxxl)
+                .defaultMinSize(minWidth = if (cinema) CinemaDetailSize.Button else NuvioTheme.spacing.xxxl)
                 .animateContentSize(
                     animationSpec = tween(
                         durationMillis = NuvioMotion.tokens.durations.fast,
@@ -135,7 +135,7 @@ internal fun RatingActionButton(
                 contentDescription = null,
                 tint = if (rated && !focused) NuvioTheme.colors.Secondary else LocalContentColor.current,
                 modifier = Modifier
-                    .size(NuvioTheme.spacing.xl)
+                    .size(if (cinema) CinemaDetailSize.ButtonIcon else NuvioTheme.spacing.xl)
                     .graphicsLayer {
                         val progress = twirl.value
                         val pop = 1f + 0.3f * sin(PI * progress.coerceIn(0f, 1f)).toFloat()
