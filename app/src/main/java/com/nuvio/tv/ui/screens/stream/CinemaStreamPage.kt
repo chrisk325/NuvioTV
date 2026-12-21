@@ -127,7 +127,9 @@ internal fun CinemaStreamPage(
 ) {
     var height by rememberSaveable { mutableStateOf<Int?>(null) }
     var language by rememberSaveable { mutableStateOf<String?>(null) }
-    var sort by rememberSaveable { mutableStateOf(CinemaSourceSort.RECOMMENDED) }
+    var sort by rememberSaveable { mutableStateOf(CinemaSourceSort.ADDON_ORDER) }
+    // The list underneath may be in a sort remembered from the other layout; the default here is the add-ons' order.
+    LaunchedEffect(Unit) { if (sort == CinemaSourceSort.ADDON_ORDER) onAddonOrder() }
     var menu by remember { mutableStateOf<SourceMenu?>(null) }
     var menuRight by remember { mutableFloatStateOf(0f) }
     var menuFrom by remember { mutableStateOf(SourceMenu.QUALITY) }
