@@ -307,17 +307,7 @@ internal data class SmartDeviceProfile(
             val lines = runCatching {
                 display?.supportedModes?.maxOfOrNull { minOf(it.physicalWidth, it.physicalHeight) }
             }.getOrNull()?.takeIf { it > 0 } ?: 1080
-            val hdr = runCatching {
-                @Suppress("DEPRECATION")
-                display?.hdrCapabilities?.supportedHdrTypes?.mapNotNull {
-                    when (it) {
-                        Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> SmartHdr.DOLBY_VISION
-                        Display.HdrCapabilities.HDR_TYPE_HDR10 -> SmartHdr.HDR10
-                        Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> SmartHdr.HDR10_PLUS
-                        else -> null
-                    }
-                }?.toSet()
-            }.getOrNull().orEmpty()
+            val hdr: Set<SmartHdr> = runCatching { hdrFormatsOf(display) }.getOrDefault(emptySet())
             val decoders = runCatching {
                 MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder && isHardware(it) }
             }.getOrDefault(emptyList())
@@ -339,6 +329,21 @@ internal data class SmartDeviceProfile(
                 memoryMb = memoryMb,
                 languages = languages,
             )
+        }
+
+        /** The HDR formats [display] says it can show. */
+        @Suppress("DEPRECATION")
+        private fun hdrFormatsOf(display: Display?): Set<SmartHdr> {
+            val types: IntArray = display?.hdrCapabilities?.supportedHdrTypes ?: return emptySet()
+            val formats = HashSet<SmartHdr>()
+            for (type in types) {
+                when (type) {
+                    Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> formats.add(SmartHdr.DOLBY_VISION)
+                    Display.HdrCapabilities.HDR_TYPE_HDR10 -> formats.add(SmartHdr.HDR10)
+                    Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> formats.add(SmartHdr.HDR10_PLUS)
+                }
+            }
+            return formats
         }
 
         private fun isHardware(info: android.media.MediaCodecInfo): Boolean =
