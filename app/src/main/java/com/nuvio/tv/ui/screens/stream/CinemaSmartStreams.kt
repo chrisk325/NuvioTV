@@ -543,3 +543,36 @@ internal data class SmartStreamFilters(
 }
 
 internal fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
+
+/** Quality tiers a source card's edge tells apart at a glance, as on mobile. */
+internal enum class StreamQualityTier { Premium, High, Standard }
+
+internal fun streamQualityTier(info: SmartStreamInfo): StreamQualityTier? = when {
+    info.hdr == SmartHdr.DOLBY_VISION -> StreamQualityTier.Premium
+    info.resolution == SmartResolution.UHD4K && info.hdr != null -> StreamQualityTier.Premium
+    info.resolution == SmartResolution.UHD4K || info.resolution == SmartResolution.FHD1080 -> StreamQualityTier.High
+    info.resolution != null -> StreamQualityTier.Standard
+    else -> null
+}
+
+internal fun StreamQualityTier.edgeColor(): androidx.compose.ui.graphics.Color = when (this) {
+    StreamQualityTier.Premium -> androidx.compose.ui.graphics.Color(0xFFE8C46A)
+    StreamQualityTier.High -> androidx.compose.ui.graphics.Color(0xFFC9CED6)
+    StreamQualityTier.Standard -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f)
+}
+
+/** Whether every word of [query] is somewhere in what the stream says about itself. */
+internal fun Stream.matchesSearch(query: String): Boolean {
+    val terms = query.trim().lowercase(Locale.ROOT).split(' ').filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return true
+    val haystack = buildString {
+        name?.let { append(it).append(' ') }
+        title?.let { append(it).append(' ') }
+        description?.let { append(it).append(' ') }
+        pluginSourceName?.let { append(it).append(' ') }
+        append(addonName).append(' ')
+        behaviorHints?.filename?.let { append(it).append(' ') }
+        badges.forEach { append(it.name).append(' ') }
+    }.lowercase(Locale.ROOT)
+    return terms.all { haystack.contains(it) }
+}

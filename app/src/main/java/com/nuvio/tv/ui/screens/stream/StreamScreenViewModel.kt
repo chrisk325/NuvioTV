@@ -85,6 +85,7 @@ import javax.inject.Inject
 private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
+private const val AIO_ARTWORK_TIMEOUT_MS = 8_000L
 
 @HiltViewModel
 class StreamScreenViewModel @Inject constructor(
@@ -317,6 +318,7 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     init {
+        loadAioArtwork()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // Links kept by earlier versions still hold their indexer's API key: take it out.
             runCatching {
@@ -1292,6 +1294,29 @@ class StreamScreenViewModel @Inject constructor(
             addonLogo = null,
             streams = streams
         )
+    }
+
+    /**
+     * The poster, background and logo AIOMetadata gives the title, in place of the ones the page was
+     * opened with; those stay when AIOMetadata is off or has nothing for it.
+     */
+    private fun loadAioArtwork() {
+        val ids = listOfNotNull(contentId, videoId.substringBefore(":")).filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty() || contentType.isBlank()) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val artwork = kotlinx.coroutines.withTimeoutOrNull(AIO_ARTWORK_TIMEOUT_MS) {
+                ids.firstNotNullOfOrNull { id ->
+                    com.nuvio.tv.core.aiometadata.AioMetadataIntegration.artwork(contentType, id)
+                }
+            } ?: return@launch
+            updateUiStateIfChanged { state ->
+                state.copy(
+                    poster = artwork.poster?.takeIf { it.isNotBlank() } ?: state.poster,
+                    backdrop = artwork.background?.takeIf { it.isNotBlank() } ?: state.backdrop,
+                    logo = artwork.logo?.takeIf { it.isNotBlank() } ?: state.logo
+                )
+            }
+        }
     }
 
     private fun loadMissingMetaDetailsIfNeeded() {

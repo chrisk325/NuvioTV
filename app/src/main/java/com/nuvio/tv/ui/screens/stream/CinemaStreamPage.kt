@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -93,14 +95,22 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 private val PageShade =
-    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.45f)))
-private val SourceListTop = 122.dp
-private val PosterWidth = 192.dp
-private val PosterHeight = 288.dp
+    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.62f)))
+// Darker behind the left panel, so its text reads on any backdrop.
+private val PanelShade = Brush.horizontalGradient(
+    0f to Color.Black.copy(alpha = 0.72f),
+    0.38f to Color.Black.copy(alpha = 0.45f),
+    1f to Color.Black.copy(alpha = 0.18f)
+)
+private val SourceListTop = 146.dp
+private val PosterWidth = 150.dp
+private val PosterHeight = 225.dp
+/** The left panel: logo, poster, the title's lines and the focused result's details. */
+private val PanelWidth = 250.dp
 private val PosterShape = RoundedCornerShape(12.dp)
-private val ContentStart = 288.dp
-private val HomeSourceFocusCentre = 260.dp
-private val SourceRowHeight = 52.dp
+private val ContentStart = 330.dp
+private val HomeSourceFocusCentre = 300.dp
+private val SourceRowHeight = 80.dp
 
 /** [ROOT] is the Filters page; [SORT] opens on its own from the Sort pill. */
 private enum class SourceMenu { ROOT, RESOLUTION, HDR, VIDEO, AUDIO, SOURCE, LANGUAGE, SIZE, SORT }
@@ -131,6 +141,7 @@ internal fun CinemaStreamPage(
 ) {
     val pageContext = LocalContext.current
     var language by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     // The smart filters, kept between titles as on mobile.
     var filters by remember { mutableStateOf(SmartStreamFilters.load(pageContext)) }
     val setFilters: (SmartStreamFilters) -> Unit = {
@@ -163,10 +174,10 @@ internal fun CinemaStreamPage(
         sourcesOf = streams
     }
     // The add-on order is the order results arrive in, so it needs no more of them than the default.
-    val narrowed = language != null || filters.narrows ||
+    val narrowed = language != null || filters.narrows || query.isNotBlank() ||
         (sort != CinemaSourceSort.RECOMMENDED && sort != CinemaSourceSort.ADDON_ORDER)
-    val shown = remember(sources, language, sort, filters, device) {
-        sources.filter { filters.matches(SmartStreamQuality.cached(it.stream)) }
+    val shown = remember(sources, language, sort, filters, device, query) {
+        sources.filter { it.stream.matchesSearch(query) && filters.matches(SmartStreamQuality.cached(it.stream)) }
             .pick(null, language, sort) { SmartStreamRanking.score(SmartStreamQuality.cached(it.stream), device, state.isEpisode) }
     }
     // Results come a page at a time; a filter or a sort has to see all of them.
@@ -379,52 +390,140 @@ internal fun CinemaStreamPage(
             modifier = Modifier.fillMaxSize()
         )
         Box(Modifier.fillMaxSize().background(PageShade))
+        Box(Modifier.fillMaxSize().background(PanelShade))
         if (onDownload != null) {
             Text(
-                "Hold OK on a source to download",
+                stringResource(R.string.cinema_sources_download_hint),
                 style = SourceText.Detail,
                 color = Color.White.copy(alpha = 0.5f),
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = CinemaTokens.SideMargin, bottom = 14.dp)
             )
         }
 
+        // Left panel: the title's logo, its poster, its lines, then the focused result's details.
         Column(
             Modifier
-                .padding(start = CinemaTokens.SideMargin, top = 36.dp)
-                .width(PosterWidth)
+                .padding(start = CinemaTokens.SideMargin, top = 28.dp, bottom = 34.dp)
+                .width(PanelWidth)
                 .fillMaxHeight()
         ) {
+            TitleArt(state.title, state.logo, maxWidth = PanelWidth, maxHeight = 70.dp, fontSize = 24f)
+            Spacer(Modifier.height(14.dp))
             val poster = state.poster
-            if (poster.isNullOrBlank()) {
-                TitleArt(state.title, state.logo, maxWidth = 190.dp, maxHeight = 85.dp, fontSize = 26f)
-            } else {
+            if (!poster.isNullOrBlank()) {
                 AsyncImage(
                     model = poster,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(PosterWidth, PosterHeight).clip(PosterShape)
+                    modifier = Modifier
+                        .size(PosterWidth, PosterHeight)
+                        .clip(PosterShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), PosterShape)
                 )
+                Spacer(Modifier.height(14.dp))
             }
-            Spacer(Modifier.height(12.dp))
-            SourceTitleLines(state, resumeText)
-            Spacer(Modifier.height(8.dp))
+            // The logo already names the title.
+            SourceTitleLines(state, resumeText, showTitle = false)
+            Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.15f)))
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             SourceFacts(current, waiting, tabs)
         }
 
-        Text(
-            stringResource(R.string.cinema_sources_title),
-            style = SourceText.Heading,
-            color = Color.White,
-            maxLines = 1,
-            modifier = Modifier.padding(start = ContentStart, top = 38.dp)
-        )
-
-        // One row: the add-ons scroll, Filter stays at the end.
+        // Heading, with how many results are listed.
         Row(
             Modifier
-                .padding(start = ContentStart - 18.dp, end = CinemaTokens.SideMargin, top = 74.dp)
+                .padding(start = ContentStart, end = CinemaTokens.SideMargin, top = 28.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Text(
+                stringResource(R.string.cinema_sources_title),
+                style = SourceText.Heading,
+                color = Color.White,
+                maxLines = 1
+            )
+            Spacer(Modifier.weight(1f))
+            if (shown.isNotEmpty()) {
+                Text(
+                    pluralStringResource(R.plurals.cinema_sources_count, shown.size, shown.size),
+                    style = SourceText.Fact,
+                    color = Color.White.copy(alpha = 0.6f),
+                    maxLines = 1
+                )
+            }
+        }
+
+        // The search bar stays above the results, with Sort and Filters beside it.
+        Row(
+            Modifier
+                .padding(start = ContentStart, end = CinemaTokens.SideMargin, top = 62.dp)
+                .fillMaxWidth()
+                .focusGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SourceSearchBar(
+                query = query,
+                onQuery = {
+                    query = it
+                    startOver()
+                },
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(10.dp))
+            SourcePill(
+                onClick = {
+                    menuRight = filterRight[0]
+                    menuFrom = SourceMenu.SORT
+                    menu = SourceMenu.SORT
+                },
+                selected = sort != CinemaSourceSort.ADDON_ORDER,
+                inset = 16.dp,
+                modifier = Modifier
+                    .widthIn(min = 132.dp)
+                    .focusRequester(sortPill)
+                    .onGloballyPositioned { filterRight[0] = it.boundsInRoot().right }
+            ) { ink ->
+                Icon(CinemaIcons.Sort, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
+                Text(
+                    stringResource(R.string.cinema_sources_sort),
+                    style = ControlPillText,
+                    color = ink.copy(alpha = 0.7f),
+                    maxLines = 1
+                )
+                Text(
+                    sortName(sort),
+                    style = ControlPillText,
+                    color = ink,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            SourcePill(
+                onClick = {
+                    menuRight = filterRight[1]
+                    menuFrom = SourceMenu.RESOLUTION
+                    menu = SourceMenu.ROOT
+                },
+                selected = filters.narrows || language != null,
+                inset = 16.dp,
+                modifier = Modifier
+                    .widthIn(min = 120.dp)
+                    .focusRequester(filterPill)
+                    .onGloballyPositioned { filterRight[1] = it.boundsInRoot().right }
+            ) { ink ->
+                Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
+                Text(stringResource(R.string.cinema_sources_filters), style = ControlPillText, color = ink, maxLines = 1)
+                val active = filters.activeCount + (if (language != null) 1 else 0)
+                if (active > 0) SourceCount(active.toString(), ink)
+            }
+        }
+
+        // The add-ons, one tab each.
+        Row(
+            Modifier
+                .padding(start = ContentStart - 18.dp, end = CinemaTokens.SideMargin, top = 100.dp)
                 .fillMaxWidth()
                 .focusGroup()
                 // Down goes back to the result that was left, not whichever is nearest the pill.
@@ -504,55 +603,6 @@ internal fun CinemaStreamPage(
                         }
                     }
                 }
-            }
-            // Sort and Filters side by side at the end of the row, wide enough to read and reach easily.
-            SourcePill(
-                onClick = {
-                    menuRight = filterRight[0]
-                    menuFrom = SourceMenu.SORT
-                    menu = SourceMenu.SORT
-                },
-                selected = sort != CinemaSourceSort.ADDON_ORDER,
-                inset = 16.dp,
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .widthIn(min = 132.dp)
-                    .focusRequester(sortPill)
-                    .onGloballyPositioned { filterRight[0] = it.boundsInRoot().right }
-            ) { ink ->
-                Icon(CinemaIcons.Sort, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
-                Text(
-                    stringResource(R.string.cinema_sources_sort),
-                    style = ControlPillText,
-                    color = ink.copy(alpha = 0.7f),
-                    maxLines = 1
-                )
-                Text(
-                    sortName(sort),
-                    style = ControlPillText,
-                    color = ink,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            SourcePill(
-                onClick = {
-                    menuRight = filterRight[1]
-                    menuFrom = SourceMenu.RESOLUTION
-                    menu = SourceMenu.ROOT
-                },
-                selected = filters.narrows || language != null,
-                inset = 16.dp,
-                modifier = Modifier
-                    .widthIn(min = 120.dp)
-                    .focusRequester(filterPill)
-                    .onGloballyPositioned { filterRight[1] = it.boundsInRoot().right }
-            ) { ink ->
-                Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
-                Text(stringResource(R.string.cinema_sources_filters), style = ControlPillText, color = ink, maxLines = 1)
-                val active = filters.activeCount + (if (language != null) 1 else 0)
-                if (active > 0) SourceCount(active.toString(), ink)
             }
         }
 
@@ -640,18 +690,27 @@ internal fun CinemaStreamPage(
                     item(key = "\u0000empty") {
                         // Results came, but none is left once filtered.
                         val filtered = sources.isNotEmpty()
+                        val searching = query.isNotBlank() && filtered
                         LaunchedEffect(Unit) { current = null }
                         NoSources(
                             text = when {
+                                searching -> stringResource(R.string.cinema_sources_search_none)
                                 filtered -> stringResource(R.string.cinema_sources_no_match)
                                 state.error != null -> state.error.toString()
                                 else -> stringResource(R.string.stream_no_streams_hint)
                             },
                             action = stringResource(
-                                if (filtered) R.string.cinema_sources_clear else R.string.cinema_search_retry
+                                when {
+                                    searching -> R.string.cinema_sources_search_clear
+                                    filtered -> R.string.cinema_sources_clear
+                                    else -> R.string.cinema_search_retry
+                                }
                             ),
                             onClick = {
-                                if (filtered) {
+                                if (searching) {
+                                    query = ""
+                                    toTop = true
+                                } else if (filtered) {
                                     language = null
                                     // Keep cams out, unless they are all there is.
                                     val allLow = sources.all { SmartStreamQuality.cached(it.stream).isLowQuality }
@@ -821,7 +880,7 @@ private fun SourceMenuPanel(
         open = menu != null,
         width = 226.dp,
         modifier = Modifier
-            .padding(top = 118.dp)
+            .padding(top = 100.dp)
             .offset { IntOffset((right - width).roundToInt(), 0) }
             .graphicsLayer {
                 alpha = open.value
