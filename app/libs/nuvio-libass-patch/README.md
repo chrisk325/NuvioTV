@@ -23,14 +23,14 @@ which is why this AAR has `AssCpuBlendSurfaceView`, `replaceTrack` and `AssHandl
 - the `sans-serif` fontconfig fallback (Roboto, then Noto Sans, then Droid Sans; 34b11d6).
 - the `nativeCpuBlend*` natives that `AssCpuBlendSurfaceView` needs, which upstream's v0.0.14 AAR lacks.
 
-### libass 1a25d26 (from 6dc26f5): `native/build.sh` bumped, AAR not yet rebuilt
+### libass 1a25d26 (from 6dc26f5)
 
-`native/build.sh` now builds the fork's head on 2026-12-21, 1a25d26
-(1a25d26ea5d658aa73a7e3d4cda58b72fa87a5bc, `0.17.5-laskco-1a25d26`). The checked-in AAR still
-carries 6dc26f5 until the script is run (NDK r29 from dl.google.com, meson wraps from
-wrapdb.mesonbuild.com); then copy the AAR to NuvioMobile's `composeApp/libs/` too, as both apps
-ship the same file. No public header or exported symbol changes, so the JNI code, `asskt.map` and
-the app's `dlsym` lookups are unaffected. What the 20 commits bring:
+The fork's head on 2026-12-21, 1a25d26 (1a25d26ea5d658aa73a7e3d4cda58b72fa87a5bc,
+`0.17.5-laskco-1a25d26`), built with `native/build.sh` (NDK r29) for arm64-v8a and armeabi-v7a;
+x86 and x86_64 keep their older build. Only those two `libasskt.so` files changed in the AAR, which
+NuvioMobile's `composeApp/libs/` ships byte for byte too. Their exported symbols (288 and 316) and
+linked libraries are the same as before, so the JNI code, `asskt.map` and the app's `dlsym`
+lookups are unaffected. Not run on a device. What the 20 commits bring:
 
 - **b3f4c59** (#5) drains worker message buffers after every pool job. A worker that logged during
   an events job and was then given a vertical-blur or slice job hit the assertion in
