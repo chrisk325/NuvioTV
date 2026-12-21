@@ -3754,6 +3754,7 @@ private fun BackdropLayer(
         }
     ) {
         if (motion != null) {
+            CinemaBlurredSurround(artworkUrl, motion) { isTrailerShown }
             CinemaNeighbourCards(
                 neighbours,
                 motion,

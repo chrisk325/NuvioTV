@@ -292,19 +292,53 @@ internal fun cinemaScrim(rtl: Boolean): ImageBitmap {
     return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-/** The page's own colour everywhere but the card, so a trailer underneath shows only inside it. */
-internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAroundCinemaCard(wide: Float) {
+/** The card's outline while the page is one; [wide] is 1 when it fills the screen. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.cinemaCardPath(wide: Float): androidx.compose.ui.graphics.Path {
     val rest = (1f - wide).coerceIn(0f, 1f)
     val side = FrameSide.toPx() * rest
     val radius = CornerRadius(FrameRadius.toPx() * rest)
-    val card = androidx.compose.ui.graphics.Path().apply {
+    return androidx.compose.ui.graphics.Path().apply {
         addRoundRect(
             androidx.compose.ui.geometry.RoundRect(
                 side, FrameTop.toPx() * rest, size.width - side, size.height + radius.y, radius
             )
         )
     }
-    clipPath(card, androidx.compose.ui.graphics.ClipOp.Difference) { drawRect(CinemaTokens.Page) }
+}
+
+/** The page's own colour everywhere but the card, so a trailer underneath shows only inside it. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAroundCinemaCard(wide: Float) {
+    clipPath(cinemaCardPath(wide), androidx.compose.ui.graphics.ClipOp.Difference) { drawRect(CinemaTokens.Page) }
+}
+
+/**
+ * Fills the space round the card with a heavily blurred, darkened copy of its artwork instead of
+ * the flat page colour. While [cutCard] is true the card itself is left clear, so a trailer
+ * playing underneath still shows through it.
+ */
+@Composable
+internal fun CinemaBlurredSurround(artworkUrl: String?, motion: CinemaPageMotion, cutCard: () -> Boolean) {
+    if (artworkUrl.isNullOrBlank()) return
+    val gone by remember(motion) { androidx.compose.runtime.derivedStateOf { motion.wide.value >= 1f } }
+    if (gone) return
+    val context = LocalContext.current
+    val request = remember(artworkUrl) { softBackdropRequest(context, artworkUrl) }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().drawWithContent {
+            val wide = motion.wide.value
+            if (wide >= 1f) return@drawWithContent
+            if (cutCard()) {
+                clipPath(cinemaCardPath(wide), androidx.compose.ui.graphics.ClipOp.Difference) {
+                    this@drawWithContent.drawContent()
+                }
+            } else {
+                drawContent()
+            }
+        }
+    )
 }
 
 /** The hairline round the top and sides of the page while it is a card; [wide] is 1 when it is not. */
@@ -490,6 +524,7 @@ internal fun CinemaLoadingPage(
     Box(
         Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }.background(CinemaTokens.Page)
     ) {
+        CinemaBlurredSurround(artworkUrl, motion) { false }
         CinemaNeighbourCards(neighbours, motion, widthPx, heightPx)
         Box(Modifier.fillMaxSize().cinemaFrame(motion).background(CinemaTokens.Background)) {
             AsyncImage(
