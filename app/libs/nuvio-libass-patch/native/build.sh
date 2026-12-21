@@ -4,7 +4,7 @@
 # app/libs/nuvio-libass-release.aar. x86 and x86_64 (emulators) keep the AAR's own.
 #
 # Sources are the AAR's: nuvio-libass main at 3b1aab1 merged with feature/cpu-blend-overlay
-# (8abf5d3), libass at Laskco/mpvNova-libass 6dc26f5, NDK r29 (29.0.14206865), API 21.
+# (8abf5d3), libass at Laskco/mpvNova-libass 1a25d26, NDK r29 (29.0.14206865), API 21.
 #
 # Needs: git, ANDROID_NDK_HOME (NDK r29), meson (1.x), ninja, cmake, gperf, unzip, zip, python3.
 # WORK names a scratch directory (default: a temp dir, removed afterwards).
@@ -17,7 +17,7 @@ command -v gperf >/dev/null || { echo "gperf required (else Fontconfig builds a 
 work="${WORK:-$(mktemp -d)}"
 [ -n "${WORK:-}" ] || trap 'rm -rf "$work"' EXIT
 toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
-version=0.17.5-laskco-6dc26f5
+version=0.17.5-laskco-1a25d26
 abis="arm64-v8a armeabi-v7a"
 
 # Compiler flags for libass and its dependencies and for the JNI code. -mtune changes scheduling
@@ -31,8 +31,8 @@ fi
 git -C "$src" checkout -q -B nuvio-aar 3b1aab1
 git -C "$src" -c user.name=build -c user.email=build@localhost merge -q --no-edit 8abf5d3
 git -C "$src" submodule update --init -q
-git -C "$src/libass" fetch -q origin 6dc26f5d55be50c23ad2fac714b3cff865a1e922
-git -C "$src/libass" checkout -q 6dc26f5d55be50c23ad2fac714b3cff865a1e922
+git -C "$src/libass" fetch -q origin 1a25d26ea5d658aa73a7e3d4cda58b72fa87a5bc
+git -C "$src/libass" checkout -q 1a25d26ea5d658aa73a7e3d4cda58b72fa87a5bc
 
 # The fork's build script, with the flags above and ThinLTO. LTO archives hold LLVM bitcode, which
 # has no debug info to strip and which llvm-strip can't read.

@@ -23,6 +23,29 @@ which is why this AAR has `AssCpuBlendSurfaceView`, `replaceTrack` and `AssHandl
 - the `sans-serif` fontconfig fallback (Roboto, then Noto Sans, then Droid Sans; 34b11d6).
 - the `nativeCpuBlend*` natives that `AssCpuBlendSurfaceView` needs, which upstream's v0.0.14 AAR lacks.
 
+### libass 1a25d26 (from 6dc26f5): `native/build.sh` bumped, AAR not yet rebuilt
+
+`native/build.sh` now builds the fork's head on 2026-12-21, 1a25d26
+(1a25d26ea5d658aa73a7e3d4cda58b72fa87a5bc, `0.17.5-laskco-1a25d26`). The checked-in AAR still
+carries 6dc26f5 until the script is run (NDK r29 from dl.google.com, meson wraps from
+wrapdb.mesonbuild.com); then copy the AAR to NuvioMobile's `composeApp/libs/` too, as both apps
+ship the same file. No public header or exported symbol changes, so the JNI code, `asskt.map` and
+the app's `dlsym` lookups are unaffected. What the 20 commits bring:
+
+- **b3f4c59** (#5) drains worker message buffers after every pool job. A worker that logged during
+  an events job and was then given a vertical-blur or slice job hit the assertion in
+  `ass_msg_buffer_begin` and aborted the process: a crash on heavy typesetting with warnings.
+- **95ece5b** marks the ARMv7 VFP `lrint` inline asm volatile with an explicit memory output, so
+  the compiler can't reorder or drop it (wrong rounding on armeabi-v7a boxes).
+- **45ef4b4, 1f3c007, 9dc27ef**: oversized BorderStyle=3 opaque boxes are clipped to the frame and
+  coalesced, and BorderStyle=1 bitmaps are clipped to rect clips and the visible area, so off-screen
+  and clipped boxes and outlines are no longer rasterised whole.
+- **upstream cd8fce7 and its series** (merged in 1a25d26): reusable per-render-context scratch
+  memory for Gaussian and box blur and reused composite bitmap references, so heavy blurred frames
+  allocate less; `ass_ilog2` shared and widened to `size_t`.
+- **e8d515a** (upstream) rejects invalid video rectangles when rendering; **2e16911** is CoreText
+  (Apple) only; **580dbad** only changes CI.
+
 ### libass 6dc26f5 (from 6a7c6c9)
 
 The fork's commits from b41b1cd up to 6dc26f5 (its head on 2026-12-08); those between 6a7c6c9 and
