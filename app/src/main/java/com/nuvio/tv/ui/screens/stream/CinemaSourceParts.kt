@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,7 +87,12 @@ internal object SourceText {
 }
 
 private val Muted = Color.White.copy(alpha = 0.58f)
-private val RowFill = Color.White.copy(alpha = 0.1f)
+private val RowFill = Color.White.copy(alpha = 0.075f)
+private val RowOutline = Color.White.copy(alpha = 0.09f)
+private val InstantInk = Color(0xFF7BE0A3)
+private val InstantOnLight = Color(0xFF16803F)
+/** The shortest a result card is; the formatter's lines make it taller. */
+internal val SourceCardMinHeight = 64.dp
 // Each result is a card; its badges sit along the bottom.
 private val RowShape = RoundedCornerShape(14.dp)
 private val BadgeShape = RoundedCornerShape(50)
@@ -93,7 +101,7 @@ private val Ghost = Color.White.copy(alpha = 0.13f)
 
 /** The title's name, then the episode or the year, length and genres, and where it will resume. */
 @Composable
-internal fun SourceTitleLines(state: StreamScreenUiState, resumeText: String?) {
+internal fun SourceTitleLines(state: StreamScreenUiState, resumeText: String?, showTitle: Boolean = true) {
     val context = LocalContext.current
     val season = state.season
     val episode = state.episode
@@ -116,7 +124,7 @@ internal fun SourceTitleLines(state: StreamScreenUiState, resumeText: String?) {
         genres.takeIf { !episodic && it.isNotEmpty() },
         resumeText
     ).joinToString(" · ")
-    Text(state.title, style = SourceText.FactTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (showTitle) Text(state.title, style = SourceText.FactTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (first.isNotEmpty()) {
         Text(
             first, style = SourceText.Line, color = Color.White, maxLines = 1,
@@ -163,6 +171,11 @@ internal fun SourceFacts(source: CinemaSource?, waiting: Boolean, tabs: List<Sou
 /** What the rows do not already say about the result under focus. */
 @Composable
 private fun Facts(source: CinemaSource) {
+    val info = remember(source.stream) { SmartStreamQuality.cached(source.stream) }
+    val headline = remember(info) { bestMatchQualityLine(info) }
+    if (headline.isNotEmpty()) {
+        Text(headline, style = SourceText.FactTitle, color = Color.White, maxLines = 2, modifier = Modifier.padding(bottom = 7.dp))
+    }
     val languages = source.languages.map { languageName(it) }
     Fact(R.string.cinema_sources_video, (listOfNotNull(source.codec) + source.picture).joinToString(" · "))
     Fact(R.string.cinema_player_language, languages.joinToString(", "))
@@ -173,7 +186,7 @@ private fun Facts(source: CinemaSource) {
         file,
         style = SourceText.File,
         color = Muted,
-        maxLines = 2,
+        maxLines = 3,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(top = 3.dp)
     )
@@ -197,7 +210,13 @@ private fun Fact(label: Int, value: String?) {
 private fun addonName(source: CinemaSource) =
     source.stream.pluginSourceName?.takeIf { it.isNotBlank() } ?: source.stream.addonName
 
-/** One result. Left and Right go to the previous or next add-on, Up from the first one to the tabs. */
+/**
+ * One result, as a card. A tile on the left holds the picture height (and Instant, when it plays at
+ * once), with a thin edge in the quality tier's colour. Beside it is the add-on's own formatter,
+ * shown in full: its name, then every line of its description, as the add-on wrote them. Under that
+ * are the badges; on the right, the size and the add-on. Left and Right go to the previous or next
+ * add-on, Up from the first one to the tabs.
+ */
 @Composable
 internal fun SourceRow(
     source: CinemaSource,
@@ -213,14 +232,16 @@ internal fun SourceRow(
     var held by remember { mutableStateOf(false) }
     val fill = animateColorAsState(if (focused) CinemaTokens.RowFocused else RowFill, tween(140), label = "sourceFill")
     val ink = if (focused) CinemaTokens.TextOnLight else Color.White
+    val info = remember(source.stream) { SmartStreamQuality.cached(source.stream) }
+    val edge = remember(info) { streamQualityTier(info)?.edgeColor() }
     LightweightBoxCard(
         onClick = onClick,
         shape = RowShape,
         containerColor = Color.Transparent,
-        cinemaScale = 1.018f,
+        cinemaScale = 1.015f,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = SourceCardMinHeight)
             .onFocusChanged {
                 focused = it.hasFocus
                 if (it.hasFocus) onFocus(source)
@@ -268,96 +289,144 @@ internal fun SourceRow(
         val formattedText = remember(source.stream) {
             (source.stream.description ?: source.stream.title)?.trim()?.takeIf { it.isNotEmpty() && it != formattedName }
         }
-        Column(
+        val formatted = formattedName != null || formattedText != null
+        Row(
             Modifier
                 .fillMaxWidth()
-                .drawBehind { drawRect(fill.value) }
-        ) {
-            if (formattedName != null || formattedText != null) {
-                // The addon's own formatter, shown in full: its name on the left, its description beside it.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .padding(horizontal = 22.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (formattedName != null) {
-                        Text(
-                            formattedName,
-                            style = SourceText.Title,
-                            color = ink,
-                            modifier = Modifier.width(150.dp)
+                .heightIn(min = SourceCardMinHeight)
+                .drawBehind {
+                    drawRect(fill.value)
+                    if (!focused) {
+                        drawRoundRect(
+                            color = RowOutline,
+                            cornerRadius = CornerRadius(14.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx())
                         )
-                        Spacer(Modifier.width(14.dp))
                     }
-                    Column(Modifier.weight(1f)) {
-                        if (!note.isNullOrEmpty()) {
-                            Text(note, style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
-                        }
-                        if (formattedText != null) {
-                            Text(formattedText, style = SourceText.Line, color = ink)
-                        }
-                        if (formattedName == null || formattedText == null) {
-                            Text(addonName(source), style = SourceText.Detail, color = ink.copy(alpha = 0.6f), maxLines = 1)
-                        }
-                    }
+                    // The quality tier, down the leading edge.
+                    if (edge != null) drawRect(edge, size = Size(3.dp.toPx(), size.height))
                 }
-            } else Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .padding(horizontal = 22.dp),
-                verticalAlignment = Alignment.CenterVertically
+                .padding(start = 15.dp, end = 16.dp, top = 11.dp, bottom = 11.dp)
+        ) {
+            // Picture height, large, and whether it plays at once.
+            Column(
+                Modifier.width(60.dp).padding(top = 1.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    source.heightLabel ?: "–",
+                    source.heightLabel ?: info.resolution?.label ?: "–",
                     style = SourceText.Height,
                     color = ink,
-                    maxLines = 1,
-                    modifier = Modifier.width(64.dp)
+                    maxLines = 1
                 )
-                Column(Modifier.weight(1f)) {
+                info.hdr?.let { hdr ->
+                    Text(
+                        if (hdr == SmartHdr.DOLBY_VISION) "DV" else hdr.label,
+                        style = SourceText.Badge,
+                        color = ink.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                if (info.instant == SmartInstant.YES) {
+                    Text(
+                        stringResource(R.string.cinema_sources_instant),
+                        style = SourceText.Badge,
+                        color = if (focused) InstantOnLight else InstantInk,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                if (!note.isNullOrEmpty()) {
+                    Text(
+                        note.uppercase(),
+                        style = SourceText.Badge,
+                        color = ink.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
+                }
+                if (formatted) {
+                    // The add-on's own formatter, every line of it, as it wrote them.
+                    if (formattedName != null) Text(formattedName, style = SourceText.Title, color = ink)
+                    if (formattedText != null) {
+                        Text(
+                            formattedText,
+                            style = SourceText.Line,
+                            color = ink.copy(alpha = 0.86f),
+                            modifier = Modifier.padding(top = if (formattedName != null) 3.dp else 0.dp)
+                        )
+                    }
+                } else {
                     Text(
                         text = releaseName(source.release)
                             ?.let { release -> listOfNotNull(release, source.codec).joinToString(" · ") }
                             ?: source.name.ifEmpty { stringResource(R.string.stream_unknown) },
                         style = SourceText.Title,
-                        color = ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = ink
                     )
                     val languages = source.languages.take(3).map { languageName(it) }
-                    Text(
-                        text = listOf(
-                            note.orEmpty(),
-                            addonName(source),
-                            source.sound.filter { it != "Atmos" }.joinToString(" "),
-                            languages.joinToString(", ")
-                        ).filter { it.isNotEmpty() }.joinToString(" · "),
-                        style = SourceText.Detail,
-                        color = ink.copy(alpha = 0.6f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val detail = listOf(
+                        source.sound.filter { it != "Atmos" }.joinToString(" "),
+                        languages.joinToString(", ")
+                    ).filter { it.isNotEmpty() }.joinToString(" · ")
+                    if (detail.isNotEmpty()) {
+                        Text(detail, style = SourceText.Detail, color = ink.copy(alpha = 0.65f), modifier = Modifier.padding(top = 2.dp))
+                    }
                 }
+                SourceBadgeStrip(
+                    source = source,
+                    ink = ink,
+                    focused = focused,
+                    // The tile shows the height and the right column the size.
+                    withHeightAndSize = false,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            // Size, then where it comes from.
+            Column(Modifier.width(92.dp), horizontalAlignment = Alignment.End) {
                 Text(
-                    text = source.sizeBytes?.let { sizeText(it) }.orEmpty(),
+                    text = source.sizeBytes?.let { sizeText(it) } ?: "",
                     style = SourceText.Size,
                     color = ink,
                     textAlign = TextAlign.End,
-                    maxLines = 1,
-                    modifier = Modifier.width(64.dp)
+                    maxLines = 1
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    source.stream.addonLogo?.takeIf { it.isNotBlank() }?.let { logo ->
+                        AsyncImage(
+                            model = logo,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.padding(end = 5.dp).size(13.dp)
+                        )
+                    }
+                    Text(
+                        addonName(source),
+                        style = SourceText.Detail,
+                        color = ink.copy(alpha = 0.6f),
+                        textAlign = TextAlign.End,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                source.seeders?.let { seeders ->
+                    Text(
+                        "👤 $seeders",
+                        style = SourceText.Detail,
+                        color = ink.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
             }
-            SourceBadgeStrip(
-                source = source,
-                ink = ink,
-                focused = focused,
-                // The plain row already shows the height and size in large type.
-                withHeightAndSize = formattedName != null || formattedText != null,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp)
-            )
         }
     }
 }
@@ -377,15 +446,25 @@ internal fun SourceBadgeStrip(
     withStreamBadges: Boolean = true
 ) {
     val size = source.sizeBytes?.takeIf { withHeightAndSize }?.let { sizeText(it) }
-    val languages = source.languages.take(2).map { languageName(it) }
+    val languageCodes = source.languages.take(2)
+    val languages = languageCodes.map { languageName(it) }
     val facts = remember(source, withHeightAndSize, size, languages) {
+        // A fact the stream's own badges already show (shown here or above the title) is left out,
+        // so the same quality, codec or language is not shown twice.
+        val covered = source.stream.badges.mapTo(HashSet()) { badgeKey(it.name) }
         buildList {
-            if (withHeightAndSize) source.heightLabel?.let(::add)
-            releaseName(source.release)?.let(::add)
-            source.codec?.let(::add)
-            addAll(source.picture)
-            addAll(source.sound)
-            addAll(languages)
+            fun put(text: String, key: String = badgeKey(text)) {
+                if (key !in covered) add(text)
+            }
+            if (withHeightAndSize) source.heightLabel?.let { put(it) }
+            releaseName(source.release)?.let { put(it) }
+            source.codec?.let { put(it) }
+            source.picture.forEach { put(it) }
+            source.sound.forEach { put(it) }
+            languageCodes.forEachIndexed { index, code ->
+                val name = languages[index]
+                if (languageKeys(code, name).none { it in covered }) add(name)
+            }
             size?.let(::add)
         }
     }
@@ -407,6 +486,51 @@ internal fun SourceBadgeStrip(
                     .padding(start = if (shown.isEmpty()) 0.dp else 6.dp)
             )
         }
+    }
+}
+
+/** Spellings of one fact that badge rules commonly use, folded to one key. */
+private val BadgeAliases: Map<String, String> = buildMap {
+    fun alias(key: String, vararg names: String) = names.forEach { put(it, key) }
+    alias("4k", "4k", "2160p", "uhd", "4kuhd", "uhd4k")
+    alias("1440p", "1440p", "2k", "qhd")
+    alias("1080p", "1080p", "fhd", "fullhd")
+    alias("720p", "720p")
+    alias("480p", "480p", "sd")
+    alias("remux", "remux", "bdremux", "blurayremux")
+    alias("bluray", "bluray", "bdrip", "brrip", "bd")
+    alias("webdl", "webdl", "web")
+    alias("webrip", "webrip")
+    alias("hdtv", "hdtv")
+    alias("dvd", "dvd", "dvdrip")
+    alias("cam", "cam", "camrip", "ts", "telesync")
+    alias("hevc", "hevc", "h265", "x265")
+    alias("avc", "avc", "h264", "x264")
+    alias("av1", "av1")
+    alias("dv", "dolbyvision", "dv", "dovi")
+    alias("hdr10+", "hdr10+", "hdr10plus")
+    alias("hdr", "hdr", "hdr10")
+    alias("truehd", "truehd", "dolbytruehd")
+    alias("dtshd", "dtshd", "dtshdma", "dtsma", "dtsx")
+    alias("ddp", "dolbydigitalplus", "ddp", "dd+", "eac3", "ddplus")
+    alias("atmos", "atmos", "dolbyatmos")
+    alias("aac", "aac")
+    alias("multi", "multi", "multiaudio", "multilang", "multilanguage")
+    alias("dual", "dual", "dualaudio")
+}
+
+private fun badgeKey(name: String): String {
+    val folded = name.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() || it == '+' }
+    return BadgeAliases[folded] ?: folded
+}
+
+private fun languageKeys(code: String, shownName: String): Set<String> = buildSet {
+    add(badgeKey(code))
+    add(badgeKey(shownName))
+    if (code != "multi" && code != "dual") {
+        val locale = Locale.forLanguageTag(code)
+        add(badgeKey(locale.getDisplayLanguage(Locale.ENGLISH)))
+        runCatching { locale.isO3Language }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { add(badgeKey(it)) }
     }
 }
 
