@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -520,6 +522,12 @@ private fun Scrubber(
         dimmed = dimmed,
         scrubbing = scrubbing,
         seekPreview = seekPreview,
+        onChapterClick = act.chapters,
+        chapterKeys = Modifier.playerKeys(
+            onUp = { focus.tryFocus() },
+            onDown = onDown,
+            onFocused = act.resetHideTimer
+        ),
         modifier = Modifier
             .focusRequester(focus)
             .focusRequester(playPauseFocus)
@@ -621,7 +629,9 @@ private fun Timeline(
     dimmed: Boolean,
     scrubbing: Boolean,
     seekPreview: SeekPreviewController?,
-    modifier: Modifier
+    modifier: Modifier,
+    onChapterClick: (() -> Unit)? = null,
+    chapterKeys: Modifier = Modifier
 ) {
     val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     // The played fill follows the head while seeking, so the line moves with every step.
@@ -694,7 +704,17 @@ private fun Timeline(
             }
             if (showChapterTitle) {
                 val index = PlayerChapters.indexAt(chapters, positionMs)
-                if (index >= 0) {
+                if (index >= 0 && onChapterClick != null) {
+                    // Level with the tray pills, so right from the last pill lands on it.
+                    ChapterButton(
+                        title = chapters[index].title ?: stringResource(R.string.player_chapter_number, index + 1),
+                        onClick = onChapterClick,
+                        modifier = chapterKeys
+                            .align(Alignment.Center)
+                            .offset(y = 30.dp)
+                            .widthIn(max = 360.dp)
+                    )
+                } else if (index >= 0) {
                     Text(
                         text = chapters[index].title ?: stringResource(R.string.player_chapter_number, index + 1),
                         style = TimeText.copy(fontWeight = FontWeight.Medium),
@@ -716,6 +736,37 @@ private fun Timeline(
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp)
             )
         }
+    }
+}
+
+/** The chapter under the time line: plain text until focused, then lit like the tray pills; OK opens the chapters. */
+@Composable
+private fun ChapterButton(title: String, onClick: () -> Unit, modifier: Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val light = animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "chapterFocus")
+    Box(
+        modifier = modifier
+            .height(33.dp)
+            .graphicsLayer {
+                val grow = 1f + 4.dp.toPx() / size.width.coerceAtLeast(1f) * light.value
+                scaleX = grow
+                scaleY = grow
+            }
+            .cinemaFocusShape(RoundedCornerShape(16.5.dp))
+            .clip(RoundedCornerShape(16.5.dp))
+            .background(CinemaTokens.GlassFocused.copy(alpha = CinemaTokens.GlassFocused.alpha * light.value))
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 13.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = title,
+            style = TimeText.copy(fontWeight = FontWeight.Medium),
+            color = androidx.compose.ui.graphics.lerp(Color.White, CinemaTokens.TextOnLight, light.value),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
