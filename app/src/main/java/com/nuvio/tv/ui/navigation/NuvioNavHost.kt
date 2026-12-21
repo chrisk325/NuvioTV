@@ -215,6 +215,11 @@ private fun PlaybackNavHost(
         return cinema && root(from) && root(to) && (from in libraryPages || to in libraryPages)
     }
     val cardExpand = rememberCardExpand(navController, cinema)
+    // A title opened from a browsing page with nothing to grow out of blends over the page and
+    // back off it, instead of both fading through the page colour.
+    fun titleBlend(page: String, title: String): Boolean =
+        cinema && title == Screen.Detail.route && !com.nuvio.tv.ui.screens.detail.CinemaShelf.paging &&
+            (page in libraryPages || page == Screen.Home.route || page == Screen.Search.route)
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -228,6 +233,8 @@ private fun PlaybackNavHost(
                 EnterTransition.None
             } else if (cardExpand.path?.connects(initialState, targetState) == true) {
                 EnterTransition.None
+            } else if (titleBlend(from, to)) {
+                titleBlendIn()
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
@@ -247,6 +254,9 @@ private fun PlaybackNavHost(
             } else if (cardExpand.path?.connects(initialState, targetState) == true) {
                 // The shelf stays until the page colour behind the card is solid, then is not painted.
                 fadeOut(tween(durationMillis = 1, delayMillis = 360))
+            } else if (titleBlend(from, to)) {
+                // Held as it is until the title has come up over it.
+                fadeOut(tween(TITLE_BLEND_IN_MS + TITLE_BLEND_DELAY_MS), targetAlpha = 1f)
             } else if (sidebarSwap(from, to)) {
                 fadeOut(CinemaTokens.libraryFade)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
@@ -265,6 +275,8 @@ private fun PlaybackNavHost(
                 EnterTransition.None
             } else if (cardExpand.path?.connects(initialState, targetState) == true) {
                 EnterTransition.None
+            } else if (titleBlend(to, from)) {
+                titleBlendReturn()
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
@@ -284,6 +296,7 @@ private fun PlaybackNavHost(
             } else {
                 when {
                     cardExpand.path?.connects(initialState, targetState) == true -> fadeOut(tween(450), targetAlpha = 1f)
+                    titleBlend(to, from) -> titleBlendOut()
                     cinema && (from.startsWith("player/") || to.startsWith("player/")) -> fadeOut(CinemaTokens.playerFade)
                     sidebarSwap(from, to) -> fadeOut(CinemaTokens.libraryFade)
                     cinema -> pageExit(true)
@@ -1802,6 +1815,26 @@ private fun PlaybackNavHost(
         }
     }
 }
+
+// Cinema: a title over the page it was opened from. The page underneath stays whole, so the
+// screen never dips to the page colour in between; the title rises in from a little smaller
+// and, going back, sinks away again while the page settles back from a little larger.
+private const val TITLE_BLEND_IN_MS = 340
+private const val TITLE_BLEND_DELAY_MS = 40
+private const val TITLE_BLEND_OUT_MS = 300
+private const val TITLE_RETURN_MS = 420
+
+private fun titleBlendIn(): EnterTransition =
+    fadeIn(tween(TITLE_BLEND_IN_MS, TITLE_BLEND_DELAY_MS, CinemaTokens.easeOut)) +
+        scaleIn(tween(TITLE_BLEND_IN_MS + 80, TITLE_BLEND_DELAY_MS, com.nuvio.tv.ui.screens.detail.CinemaPageEasing), initialScale = 0.96f)
+
+private fun titleBlendOut(): ExitTransition =
+    fadeOut(tween(TITLE_BLEND_OUT_MS, easing = CinemaTokens.easeOut)) +
+        androidx.compose.animation.scaleOut(tween(TITLE_BLEND_OUT_MS, easing = CinemaTokens.easeOut), targetScale = 0.96f)
+
+/** The page is built under the title, already in place, and only settles back while it is uncovered. */
+private fun titleBlendReturn(): EnterTransition =
+    scaleIn(tween(TITLE_RETURN_MS, easing = com.nuvio.tv.ui.screens.detail.CinemaPageEasing), initialScale = 1.03f)
 
 /** Cinema pages fade through: the old one leaves quickly, the new one settles in from 98%. */
 private fun pageEnter(cinema: Boolean): EnterTransition = if (cinema && com.nuvio.tv.ui.screens.detail.CinemaShelf.paging) {

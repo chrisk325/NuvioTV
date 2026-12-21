@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -579,6 +581,15 @@ internal fun CinemaHeroBackdrop(
         if (CinemaDevice.isLowEnd(context)) 960 to 540 else BACKDROP_REQUEST_WIDTH to BACKDROP_REQUEST_HEIGHT
     }
     var pictures by remember { mutableStateOf(HeroPictures(null, null)) }
+    // The picture at rest and where it lies, for a title opened from here to blend out of.
+    var shownPicture by remember { mutableStateOf<Pair<String?, ImageBitmap?>>(null to null) }
+    var heroBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    androidx.compose.runtime.SideEffect {
+        com.nuvio.tv.ui.navigation.HeroExpand.show(shownPicture.first, shownPicture.second, heroBounds)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { com.nuvio.tv.ui.navigation.HeroExpand.clear() }
+    }
     val slide = remember { Animatable(1f) }
     // The lists behind these change when add-ons refresh, while the collector below lives on.
     val latestActive by rememberUpdatedState(activeItem)
@@ -611,6 +622,7 @@ internal fun CinemaHeroBackdrop(
                 expectedNext = next
                 if (slide.value < 1f) slide.animateTo(1f, CinemaTokens.stage)
                 pictures = HeroPictures(pictures.current, null)
+                shownPicture = shownUrl to pictures.current
                 // Ready the next one once the change is over, so decoding does not compete with it.
                 if (!next.isNullOrBlank() && next != current) {
                     delay(if (CinemaDevice.isLowEnd(context)) 1800L else 600L)
@@ -623,7 +635,9 @@ internal fun CinemaHeroBackdrop(
     val trimPx = with(density) { 60.dp.toPx() }
     // Reuse the artwork display list while the shelf moves. Only the clip and
     // layer position change on vertical scroll, independently of banner slides.
-    Canvas(modifier.fillMaxSize().drawWithContent {
+    Canvas(modifier.fillMaxSize().onGloballyPositioned {
+        heroBounds = it.boundsInWindow()
+    }.drawWithContent {
         val fraction = scrollFraction.value
         val bottom = size.height - (travelPx * fraction).roundToInt() - trimPx * fraction.coerceAtMost(1f)
         if (bottom > 0f) clipRect(bottom = bottom) { this@drawWithContent.drawContent() }

@@ -81,8 +81,13 @@ import com.nuvio.tv.ui.theme.CinemaTokens
 
 private const val SOURCE = "cinema.source"
 private const val BOUNDS = "cinema.bounds"
+private const val HERO = "cinema.hero"
 
-internal data class CardPath(val source: String, val detail: String, val bounds: Rect) {
+/**
+ * [hero] is a title opened from the home hero: its "card" is the hero's own full-screen picture,
+ * so the page settles out of it into its frame instead of growing out of a poster.
+ */
+internal data class CardPath(val source: String, val detail: String, val bounds: Rect, val hero: Boolean = false) {
     fun connects(from: NavBackStackEntry, to: NavBackStackEntry) =
         (source == from.id && detail == to.id) || (detail == from.id && source == to.id)
 }
@@ -101,6 +106,41 @@ internal class CardExpand {
 
     /** The title's full-size artwork, when it was already loaded while the card had focus. */
     var art by mutableStateOf<ImageBitmap?>(null)
+}
+
+/**
+ * The home hero's picture as it is on screen, shading included, so a title opened from the hero
+ * can start as exactly what was there and blend into its page.
+ */
+internal object HeroExpand {
+    class Shown(val url: String, val picture: ImageBitmap, val bounds: Rect)
+
+    private var shown: Shown? = null
+
+    /** The title the hero is opening, its backdrop and when. */
+    private var launch: Triple<String, String, Long>? = null
+
+    fun show(url: String?, picture: ImageBitmap?, bounds: Rect?) {
+        shown = if (url != null && picture != null && bounds != null && !bounds.isEmpty) Shown(url, picture, bounds) else null
+    }
+
+    fun clear() {
+        shown = null
+    }
+
+    /** Called by the hero just before it opens [id], whose backdrop is [url]. */
+    fun launch(id: String, url: String?) {
+        launch = url?.let { Triple(id, it, SystemClock.uptimeMillis()) }
+    }
+
+    /** The picture the title [id] opens out of, when the hero opened it a moment ago. */
+    fun take(id: String?): Shown? {
+        val (launched, url, at) = launch ?: return null
+        launch = null
+        val picture = shown ?: return null
+        if (launched != id || SystemClock.uptimeMillis() - at > 1_500 || picture.url != url) return null
+        return picture
+    }
 }
 
 /** Called by the title page once its artwork can be seen. */
@@ -162,19 +202,28 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
             if (pushing && !CinemaShelf.paging && args?.getString("playOnLoad") != "true" &&
                 !ServerCatalog.isCollection(args?.getString("itemId"), args?.getString("itemType"))
             ) {
-                CinemaMenuAnchor.current()?.takeIf { it.hasFocus }?.windowBounds()
-                    ?.takeUnless { it.isEmpty }?.let { rect ->
+                val card = CinemaMenuAnchor.current()?.takeIf { it.hasFocus }?.windowBounds()
+                    ?.takeUnless { it.isEmpty }
+                // The hero holds focus itself, so no card does while it opens a title.
+                val hero = if (card == null) HeroExpand.take(args?.getString("itemId")) else null
+                (card ?: hero?.bounds)?.let { rect ->
                         saved[SOURCE] = from
                         saved[BOUNDS] = RectF(rect.left, rect.top, rect.right, rect.bottom)
+                        saved[HERO] = hero != null
                         expand.tint = null
                         expand.poster = null
+                        expand.artFor = entry.id
+                        if (hero != null) {
+                            // What is already on screen, minus the words: nothing to load or capture.
+                            expand.art = hero.picture
+                            return@let
+                        }
                         val on = from.orEmpty()
                         cardPicture(view, rect) { picture, tint ->
                             expand.poster = on to picture
                             expand.tint = tint
                         }
                         expand.art = null
-                        expand.artFor = entry.id
                         CinemaShelf.backdropOf(args?.getString("itemId"))?.let { url ->
                             val context = view.context
                             val screen = context.resources.displayMetrics
@@ -191,12 +240,15 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
             // Paging replaces the detail entry while the same shelf remains underneath.
             if (pagedFrom != null) {
                 saved[SOURCE] = pagedFrom.source
+                saved[HERO] = pagedFrom.hero
                 val bounds = pagedFrom.bounds
                 saved[BOUNDS] = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom)
             }
             val source = saved.get<String>(SOURCE) ?: return@OnDestinationChangedListener
             val rect = saved.get<RectF>(BOUNDS) ?: return@OnDestinationChangedListener
-            previous = CardPath(source, entry.id, Rect(rect.left, rect.top, rect.right, rect.bottom))
+            previous = CardPath(
+                source, entry.id, Rect(rect.left, rect.top, rect.right, rect.bottom), saved.get<Boolean>(HERO) == true
+            )
             if (pushing && source == from) expand.path = previous
         }
         if (enabled) navController.addOnDestinationChangedListener(listener)
@@ -261,8 +313,10 @@ internal fun AnimatedContentScope.CardTransition(
         ready = true
     }
     // The same picture is under the cover, so it can go at once; fading it paints the screen twice.
+    // From the hero the cover is its shaded picture, not the page's own, so the two blend.
+    val hero = path?.hero == true
     val cover = animateFloatAsState(
-        if (ready) 0f else 1f, if (art != null) snap() else tween(150), label = "titleCover"
+        if (ready) 0f else 1f, if (art != null && !hero) snap() else tween(if (hero) 320 else 150), label = "titleCover"
     )
     val markReady = remember { { ready = true } }
     // The placeholder's shimmer runs only while the cover can be seen, so a loaded page draws nothing extra.
@@ -353,10 +407,13 @@ internal fun AnimatedContentScope.CardTransition(
             scaleY = scale
             translationX = (card.center.x - origin.x - size.width / 2) * (1f - t)
             translationY = (card.center.y - origin.y - size.height / 2) * (1f - t) + inset * (t - scale) / 2
-            val radius = lerp(CinemaTokens.CardRadius.toPx(), FrameRadius.toPx() * rest, t) * mask / scale
+            // The hero's picture has square corners: it rounds off only as it settles into the frame.
+            val from = if (path.hero) 0f else CinemaTokens.CardRadius.toPx()
+            val radius = lerp(from, FrameRadius.toPx() * rest, t) * mask / scale
             shape = CardCrop(lerp(size.width, width / scale, mask), inset * mask, radius, radius * t)
             clip = true
-            alpha = (t * 2f).coerceAtMost(1f)
+            // Over the hero it is the same picture, so it can be there almost at once without a dip.
+            alpha = (t * if (path.hero) 5f else 2f).coerceAtMost(1f)
             // Fade each draw on its own instead of through a screen-sized buffer.
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }

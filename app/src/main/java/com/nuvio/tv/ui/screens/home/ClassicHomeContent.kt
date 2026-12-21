@@ -968,7 +968,13 @@ fun ClassicHomeContent(
                         scrollFraction = cinemaHeroFraction,
                         onPlay = onHeroPlay,
                         onToggleLibrary = onHeroToggleLibrary,
-                        onOpenDetails = { item -> onNavigateToDetail(item.id, item.apiType, "") },
+                        onOpenDetails = { item ->
+                            // Left and Right on the page go through the hero's titles, and the page
+                            // blends out of the hero's picture instead of fading in after it.
+                            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(uiState.heroItems, null)
+                            com.nuvio.tv.ui.navigation.HeroExpand.launch(item.id, item.backdropUrl)
+                            onNavigateToDetail(item.id, item.apiType, "")
+                        },
                         onItemFocus = handleHeroFocus,
                         onActiveItemChanged = { item ->
                             activeHeroItem = item
