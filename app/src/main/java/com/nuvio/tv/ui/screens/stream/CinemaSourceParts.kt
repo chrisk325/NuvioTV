@@ -377,15 +377,25 @@ internal fun SourceBadgeStrip(
     withStreamBadges: Boolean = true
 ) {
     val size = source.sizeBytes?.takeIf { withHeightAndSize }?.let { sizeText(it) }
-    val languages = source.languages.take(2).map { languageName(it) }
+    val languageCodes = source.languages.take(2)
+    val languages = languageCodes.map { languageName(it) }
     val facts = remember(source, withHeightAndSize, size, languages) {
+        // A fact the stream's own badges already show (shown here or above the title) is left out,
+        // so the same quality, codec or language is not shown twice.
+        val covered = source.stream.badges.mapTo(HashSet()) { badgeKey(it.name) }
         buildList {
-            if (withHeightAndSize) source.heightLabel?.let(::add)
-            releaseName(source.release)?.let(::add)
-            source.codec?.let(::add)
-            addAll(source.picture)
-            addAll(source.sound)
-            addAll(languages)
+            fun put(text: String, key: String = badgeKey(text)) {
+                if (key !in covered) add(text)
+            }
+            if (withHeightAndSize) source.heightLabel?.let { put(it) }
+            releaseName(source.release)?.let { put(it) }
+            source.codec?.let { put(it) }
+            source.picture.forEach { put(it) }
+            source.sound.forEach { put(it) }
+            languageCodes.forEachIndexed { index, code ->
+                val name = languages[index]
+                if (languageKeys(code, name).none { it in covered }) add(name)
+            }
             size?.let(::add)
         }
     }
@@ -407,6 +417,51 @@ internal fun SourceBadgeStrip(
                     .padding(start = if (shown.isEmpty()) 0.dp else 6.dp)
             )
         }
+    }
+}
+
+/** Spellings of one fact that badge rules commonly use, folded to one key. */
+private val BadgeAliases: Map<String, String> = buildMap {
+    fun alias(key: String, vararg names: String) = names.forEach { put(it, key) }
+    alias("4k", "4k", "2160p", "uhd", "4kuhd", "uhd4k")
+    alias("1440p", "1440p", "2k", "qhd")
+    alias("1080p", "1080p", "fhd", "fullhd")
+    alias("720p", "720p")
+    alias("480p", "480p", "sd")
+    alias("remux", "remux", "bdremux", "blurayremux")
+    alias("bluray", "bluray", "bdrip", "brrip", "bd")
+    alias("webdl", "webdl", "web")
+    alias("webrip", "webrip")
+    alias("hdtv", "hdtv")
+    alias("dvd", "dvd", "dvdrip")
+    alias("cam", "cam", "camrip", "ts", "telesync")
+    alias("hevc", "hevc", "h265", "x265")
+    alias("avc", "avc", "h264", "x264")
+    alias("av1", "av1")
+    alias("dv", "dolbyvision", "dv", "dovi")
+    alias("hdr10+", "hdr10+", "hdr10plus")
+    alias("hdr", "hdr", "hdr10")
+    alias("truehd", "truehd", "dolbytruehd")
+    alias("dtshd", "dtshd", "dtshdma", "dtsma", "dtsx")
+    alias("ddp", "dolbydigitalplus", "ddp", "dd+", "eac3", "ddplus")
+    alias("atmos", "atmos", "dolbyatmos")
+    alias("aac", "aac")
+    alias("multi", "multi", "multiaudio", "multilang", "multilanguage")
+    alias("dual", "dual", "dualaudio")
+}
+
+private fun badgeKey(name: String): String {
+    val folded = name.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() || it == '+' }
+    return BadgeAliases[folded] ?: folded
+}
+
+private fun languageKeys(code: String, shownName: String): Set<String> = buildSet {
+    add(badgeKey(code))
+    add(badgeKey(shownName))
+    if (code != "multi" && code != "dual") {
+        val locale = Locale.forLanguageTag(code)
+        add(badgeKey(locale.getDisplayLanguage(Locale.ENGLISH)))
+        runCatching { locale.isO3Language }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { add(badgeKey(it)) }
     }
 }
 
