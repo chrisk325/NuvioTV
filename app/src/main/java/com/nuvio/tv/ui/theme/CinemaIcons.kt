@@ -143,6 +143,7 @@ object CinemaIcons {
         lines = listOf("M8.5 5.5 H19 Q21 5.5 21 7.5 V16.5 Q21 18.5 19 18.5 H8.5 L2.8 12 Z M11.5 9.5 L16.5 14.5 M16.5 9.5 L11.5 14.5")
     )
     val Filter = build("Filter", lines = listOf("M3.5 6.5 H20.5 M7 12 H17 M10 17.5 H14"))
+    val Sort = build("Sort", lines = listOf("M8 19.5 V4.5 M4.5 8 L8 4.5 L11.5 8 M16 4.5 V19.5 M12.5 16 L16 19.5 L19.5 16"))
     val Next = build("Next", lines = listOf("M9 5 L16 12 L9 19"), stroke = 2.8f)
     val Plus = build("Plus", lines = listOf("M12 4.500 V19.5 M4.5 12 H19.5"), stroke = 2.4f)
     val Tick = build("Tick", lines = listOf("M5 12.5 L10 17.5 L19.5 7"), stroke = 2.4f)

@@ -34,8 +34,11 @@ internal class CinemaSource(
     }
 }
 
-/** [ADDON_ORDER] keeps the streams as the add-ons returned them, grouped by add-on. */
-internal enum class CinemaSourceSort { RECOMMENDED, ADDON_ORDER, QUALITY, LARGEST, SMALLEST }
+/**
+ * [ADDON_ORDER] keeps the streams as the add-ons returned them, grouped by add-on. [BEST_MATCH] puts
+ * first what suits this TV best, by the score [pick] is given.
+ */
+internal enum class CinemaSourceSort { BEST_MATCH, RECOMMENDED, ADDON_ORDER, QUALITY, LARGEST, SMALLEST }
 
 /** [known] holds rows made before, so a new batch of results only costs the new ones. */
 internal fun cinemaSources(streams: List<Stream>, known: MutableMap<Stream, CinemaSource>): List<CinemaSource> {
@@ -57,12 +60,18 @@ private fun tier(h: Int): Int = when {
     else -> h
 }
 
-internal fun List<CinemaSource>.pick(height: Int?, language: String?, sort: CinemaSourceSort): List<CinemaSource> {
+internal fun List<CinemaSource>.pick(
+    height: Int?,
+    language: String?,
+    sort: CinemaSourceSort,
+    score: (CinemaSource) -> Double = { 0.0 }
+): List<CinemaSource> {
     val kept = if (height == null && language == null) this else filter {
         (height == null || it.height == height) &&
             (language == null || language in it.languages)
     }
     val sorted = when (sort) {
+        CinemaSourceSort.BEST_MATCH -> kept.map { it to score(it) }.sortedByDescending { it.second }.map { it.first }
         CinemaSourceSort.RECOMMENDED -> kept.sortedByDescending { tier(it.height) }
         CinemaSourceSort.ADDON_ORDER -> kept
         CinemaSourceSort.QUALITY -> kept.sortedByDescending { it.height }

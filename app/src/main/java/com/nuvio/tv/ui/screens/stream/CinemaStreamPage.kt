@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -78,6 +79,8 @@ import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.detail.softBackdropRequest
 import com.nuvio.tv.ui.screens.home.cinema.TitleArt
+import com.nuvio.tv.ui.screens.home.cinema.cinemaText
+import androidx.compose.ui.text.font.FontWeight
 import com.nuvio.tv.ui.screens.player.CinemaMenuRow
 import com.nuvio.tv.ui.screens.player.CinemaPlayerMenu
 import com.nuvio.tv.ui.theme.CinemaIcons
@@ -99,7 +102,8 @@ private val ContentStart = 288.dp
 private val HomeSourceFocusCentre = 260.dp
 private val SourceRowHeight = 52.dp
 
-private enum class SourceMenu { ROOT, QUALITY, LANGUAGE, SORT }
+/** [ROOT] is the Filters page; [SORT] opens on its own from the Sort pill. */
+private enum class SourceMenu { ROOT, RESOLUTION, HDR, VIDEO, AUDIO, SOURCE, LANGUAGE, SIZE, SORT }
 
 /**
  * Where a title can be played from. It shows what [StreamScreen] has found and reports choices back;
@@ -125,15 +129,23 @@ internal fun CinemaStreamPage(
     onDownload: ((Stream) -> Unit)? = null,
     onAddonOrder: () -> Unit = {}
 ) {
-    var height by rememberSaveable { mutableStateOf<Int?>(null) }
+    val pageContext = LocalContext.current
     var language by rememberSaveable { mutableStateOf<String?>(null) }
+    // The smart filters, kept between titles as on mobile.
+    var filters by remember { mutableStateOf(SmartStreamFilters.load(pageContext)) }
+    val setFilters: (SmartStreamFilters) -> Unit = {
+        filters = it
+        SmartStreamFilters.save(pageContext, it)
+    }
+    val device = remember { SmartDeviceProfile.of(pageContext) }
     var sort by rememberSaveable { mutableStateOf(CinemaSourceSort.ADDON_ORDER) }
     // The list underneath may be in a sort remembered from the other layout; the default here is the add-ons' order.
     LaunchedEffect(Unit) { if (sort == CinemaSourceSort.ADDON_ORDER) onAddonOrder() }
     var menu by remember { mutableStateOf<SourceMenu?>(null) }
     var menuRight by remember { mutableFloatStateOf(0f) }
-    var menuFrom by remember { mutableStateOf(SourceMenu.QUALITY) }
-    val filterRight = remember { floatArrayOf(0f) }
+    var menuFrom by remember { mutableStateOf(SourceMenu.RESOLUTION) }
+    // Right edges of the Sort and Filters pills, which their menus line up with.
+    val filterRight = remember { floatArrayOf(0f, 0f) }
     var current by remember { mutableStateOf<CinemaSource?>(null) }
     // Until a key is pressed the page keeps the best result under focus as better ones arrive.
     var steered by rememberSaveable { mutableStateOf(false) }
@@ -143,18 +155,36 @@ internal fun CinemaStreamPage(
     var sourcesOf by remember { mutableStateOf<List<Stream>?>(null) }
     LaunchedEffect(state.filteredStreams) {
         val streams = state.filteredStreams
-        sources = withContext(Dispatchers.Default) { synchronized(known) { cinemaSources(streams, known) } }
+        sources = withContext(Dispatchers.Default) {
+            synchronized(known) { cinemaSources(streams, known) }
+                // Read each result's facts here, so filtering and Best match sorting need not do it on the main thread.
+                .also { list -> list.forEach { SmartStreamQuality.cached(it.stream) } }
+        }
         sourcesOf = streams
     }
     // The add-on order is the order results arrive in, so it needs no more of them than the default.
-    val narrowed = height != null || language != null ||
+    val narrowed = language != null || filters.narrows ||
         (sort != CinemaSourceSort.RECOMMENDED && sort != CinemaSourceSort.ADDON_ORDER)
-    val shown = remember(sources, height, language, sort) { sources.pick(height, language, sort) }
+    val shown = remember(sources, language, sort, filters, device) {
+        sources.filter { filters.matches(SmartStreamQuality.cached(it.stream)) }
+            .pick(null, language, sort) { SmartStreamRanking.score(SmartStreamQuality.cached(it.stream), device, state.isEpisode) }
+    }
     // Results come a page at a time; a filter or a sort has to see all of them.
     LaunchedEffect(narrowed, state.filteredStreams.size) { if (narrowed) onMoreNeeded() }
 
     val shared = remember(sharedStream) {
         sharedStream?.let { cinemaSources(listOf(it.stream), HashMap()).first() }
+    }
+    // Best match: of every add-on's results, the one that suits this TV best, shown large above the list.
+    var best by remember { mutableStateOf<CinemaSource?>(null) }
+    LaunchedEffect(state.allStreams, device, state.isEpisode) {
+        val all = state.allStreams
+        val episode = state.isEpisode
+        best = withContext(Dispatchers.Default) {
+            SmartStreamRanking.best(all, device, episode)?.let { stream ->
+                synchronized(known) { cinemaSources(listOf(stream), known).first() }
+            }
+        }
     }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
@@ -168,13 +198,19 @@ internal fun CinemaStreamPage(
     val restoredRow = remember { FocusRequester() }
     val allTab = remember { FocusRequester() }
     val filterPill = remember { FocusRequester() }
+    val sortPill = remember { FocusRequester() }
     var restoreKey by remember { mutableStateOf<String?>(null) }
-    val sharedRows = if (shared != null) 1 else 0
-    val sourceCount = shown.size + sharedRows
+    // Rows above the results: what the party host shares, then Best match.
+    val leadKeys = listOfNotNull(
+        if (shared != null && sharedStream != null) "\u0000shared" else null,
+        if (best != null) "\u0000best" else null
+    )
+    val leadRows = leadKeys.size
+    val sourceCount = shown.size + leadRows
 
     val focusSource: (Int) -> Unit = { target ->
         if (target in 0 until sourceCount) {
-                val key = if (sharedRows == 1 && target == 0) "\u0000shared" else shown[target - sharedRows].key
+                val key = leadKeys.getOrNull(target) ?: shown[target - leadRows].key
                 val requester = sourceFocusRequesters.getOrPut(key) { FocusRequester() }
                 val targetIsVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
                 if (targetIsVisible) {
@@ -197,11 +233,8 @@ internal fun CinemaStreamPage(
                         sourceMoveJob = sourceMoveScope.launch {
                             while (true) {
                                 val destination = pendingSourceIndex ?: break
-                                val destinationKey = if (sharedRows == 1 && destination == 0) {
-                                    "\u0000shared"
-                                } else {
-                                    shown.getOrNull(destination - sharedRows)?.key ?: break
-                                }
+                                val destinationKey = leadKeys.getOrNull(destination)
+                                    ?: shown.getOrNull(destination - leadRows)?.key ?: break
                                 val destinationRequester = sourceFocusRequesters.getOrPut(destinationKey) { FocusRequester() }
                                 val focusCentreInListPx = with(density) {
                                     (HomeSourceFocusCentre - SourceListTop).toPx()
@@ -262,19 +295,19 @@ internal fun CinemaStreamPage(
             runCatching { allTab.requestFocusAfterFrames() }
         }
     }
-    LaunchedEffect(shown, shared, shouldRestore) {
+    LaunchedEffect(shown, shared, best != null, shouldRestore) {
         if (shouldRestore) {
             if (sourcesOf == null || shown.isEmpty()) return@LaunchedEffect
             val wanted = state.filteredStreams.getOrNull(restoreIndex)
             val index = shown.indexOfFirst { it.stream === wanted }.coerceAtLeast(0)
             val key = shown[index].key
             restoreKey = key
-            listState.scrollToItem((index + sharedRows - 2).coerceAtLeast(0))
+            listState.scrollToItem((index + leadRows - 2).coerceAtLeast(0))
             snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
             runCatching { restoredRow.requestFocusAfterFrames() }
             steered = true
             onRestored()
-        } else if (!steered && (shown.isNotEmpty() || shared != null)) {
+        } else if (!steered && (shown.isNotEmpty() || shared != null || best != null)) {
             listState.scrollToItem(0)
             runCatching { firstRow.requestFocusAfterFrames() }
         }
@@ -318,11 +351,14 @@ internal fun CinemaStreamPage(
 
     // The menu has to stop holding focus before the pill can take it back.
     val closeMenu = {
+        val owner = if (menu == SourceMenu.SORT) sortPill else filterPill
         menu = null
-        sourceMoveScope.launch { filterPill.requestFocusAfterFrames(frames = 1) }
+        sourceMoveScope.launch { owner.requestFocusAfterFrames(frames = 1) }
         Unit
     }
-    BackHandler(enabled = menu != null) { if (menu == SourceMenu.ROOT) closeMenu() else menu = SourceMenu.ROOT }
+    BackHandler(enabled = menu != null) {
+        if (menu == SourceMenu.ROOT || menu == SourceMenu.SORT) closeMenu() else menu = SourceMenu.ROOT
+    }
 
     Box(
         Modifier
@@ -469,19 +505,54 @@ internal fun CinemaStreamPage(
                     }
                 }
             }
+            // Sort and Filters side by side at the end of the row, wide enough to read and reach easily.
             SourcePill(
                 onClick = {
                     menuRight = filterRight[0]
-                    menuFrom = SourceMenu.QUALITY
-                    menu = SourceMenu.ROOT
+                    menuFrom = SourceMenu.SORT
+                    menu = SourceMenu.SORT
                 },
-                selected = narrowed,
+                selected = sort != CinemaSourceSort.ADDON_ORDER,
+                inset = 16.dp,
                 modifier = Modifier
-                    .focusRequester(filterPill)
+                    .padding(start = 4.dp)
+                    .widthIn(min = 132.dp)
+                    .focusRequester(sortPill)
                     .onGloballyPositioned { filterRight[0] = it.boundsInRoot().right }
             ) { ink ->
-                Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 6.dp).size(13.dp))
-                Text(stringResource(R.string.cinema_sources_filter), style = SourceText.Pill, color = ink, maxLines = 1)
+                Icon(CinemaIcons.Sort, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
+                Text(
+                    stringResource(R.string.cinema_sources_sort),
+                    style = ControlPillText,
+                    color = ink.copy(alpha = 0.7f),
+                    maxLines = 1
+                )
+                Text(
+                    sortName(sort),
+                    style = ControlPillText,
+                    color = ink,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            SourcePill(
+                onClick = {
+                    menuRight = filterRight[1]
+                    menuFrom = SourceMenu.RESOLUTION
+                    menu = SourceMenu.ROOT
+                },
+                selected = filters.narrows || language != null,
+                inset = 16.dp,
+                modifier = Modifier
+                    .widthIn(min = 120.dp)
+                    .focusRequester(filterPill)
+                    .onGloballyPositioned { filterRight[1] = it.boundsInRoot().right }
+            ) { ink ->
+                Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
+                Text(stringResource(R.string.cinema_sources_filters), style = ControlPillText, color = ink, maxLines = 1)
+                val active = filters.activeCount + (if (language != null) 1 else 0)
+                if (active > 0) SourceCount(active.toString(), ink)
             }
         }
 
@@ -522,11 +593,33 @@ internal fun CinemaStreamPage(
                         )
                     }
                 }
+                best?.let { pick ->
+                    item(key = "\u0000best", contentType = "best") {
+                        BestMatchSourceCard(
+                            source = pick,
+                            artwork = state.backdrop ?: state.poster,
+                            onFocus = { current = it },
+                            onClick = { onSelected(pick.stream) },
+                            onLongPress = onDownload?.let { d -> { d(pick.stream) } },
+                            onSide = step,
+                            onVertical = moveSourceFocus,
+                            modifier = Modifier
+                                .padding(bottom = 6.dp)
+                                .focusRequester(sourceFocusRequesters.getOrPut("\u0000best") { FocusRequester() })
+                                .onFocusChanged { if (it.hasFocus) focusedSourceIndex = leadKeys.indexOf("\u0000best") }
+                                .then(if (leadKeys.firstOrNull() == "\u0000best") Modifier.focusRequester(firstRow) else Modifier)
+                        )
+                    }
+                }
                 itemsIndexed(shown, key = { _, source -> source.key }, contentType = { _, _ -> "source" }) { index, source ->
                     if (index >= shown.size - 20) LaunchedEffect(shown.size) { onMoreNeeded() }
                     SourceRow(
                         source = source,
-                        note = if (partySource?.matches(source.stream) == true) stringResource(R.string.party_source) else null,
+                        note = when {
+                            partySource?.matches(source.stream) == true -> stringResource(R.string.party_source)
+                            best?.stream === source.stream -> stringResource(R.string.cinema_sources_best_match)
+                            else -> null
+                        },
                         onFocus = { current = it },
                         onClick = { onSelected(source.stream) },
                         onLongPress = onDownload?.let { d -> { d(source.stream) } },
@@ -534,8 +627,8 @@ internal fun CinemaStreamPage(
                         onVertical = moveSourceFocus,
                         modifier = Modifier
                             .focusRequester(sourceFocusRequesters.getOrPut(source.key) { FocusRequester() })
-                            .onFocusChanged { if (it.hasFocus) focusedSourceIndex = index + sharedRows }
-                            .then(if (index == 0 && shared == null) Modifier.focusRequester(firstRow) else Modifier)
+                            .onFocusChanged { if (it.hasFocus) focusedSourceIndex = index + leadRows }
+                            .then(if (index == 0 && leadRows == 0) Modifier.focusRequester(firstRow) else Modifier)
                             .then(if (source.key == restoreKey) Modifier.focusRequester(restoredRow) else Modifier)
                     )
                 }
@@ -545,7 +638,8 @@ internal fun CinemaStreamPage(
                     }
                 } else if (shown.isEmpty() && shared == null && sourcesOf === state.filteredStreams) {
                     item(key = "\u0000empty") {
-                        val filtered = height != null || language != null
+                        // Results came, but none is left once filtered.
+                        val filtered = sources.isNotEmpty()
                         LaunchedEffect(Unit) { current = null }
                         NoSources(
                             text = when {
@@ -558,8 +652,10 @@ internal fun CinemaStreamPage(
                             ),
                             onClick = {
                                 if (filtered) {
-                                    height = null
                                     language = null
+                                    // Keep cams out, unless they are all there is.
+                                    val allLow = sources.all { SmartStreamQuality.cached(it.stream).isLowQuality }
+                                    setFilters(SmartStreamFilters(hideLowQuality = !allLow))
                                     toTop = true
                                 } else {
                                     onRetry()
@@ -573,42 +669,99 @@ internal fun CinemaStreamPage(
 
         SourceMenuPanel(menu, menuRight, menuFrom) { which ->
             val all = stringResource(R.string.stream_filter_all)
+            val any = stringResource(R.string.cinema_filter_any)
+            val backToFilters = { menu = SourceMenu.ROOT }
             when (which) {
-                SourceMenu.ROOT -> listOf(SourceMenu.QUALITY, SourceMenu.LANGUAGE, SourceMenu.SORT).map { page ->
-                    val value = when (page) {
-                        SourceMenu.QUALITY -> height?.let { heightName(it) } ?: all
-                        SourceMenu.LANGUAGE -> language?.let { languageName(it) } ?: all
-                        else -> sortName(sort)
-                    }
-                    CinemaMenuRow.Open(page.name, menuName(page), value) {
-                        menuFrom = page
-                        menu = page
-                    }
-                }
-                SourceMenu.QUALITY -> {
-                    val options = remember(sources) { sources.map { it.height }.distinct().sortedDescending() }
-                    listOf(CinemaMenuRow.Choice("all", all, height == null) { height = null; startOver(); closeMenu() }) +
-                        options.map { option ->
-                            CinemaMenuRow.Choice("$option", heightName(option), height == option) {
-                                height = option
+                SourceMenu.ROOT -> {
+                    val names = SourceMenu.entries.associateWith { menuName(it) }
+                    val sizeValue = filters.maxSizeGb?.let { stringResource(R.string.cinema_filter_under_gb, it) } ?: any
+                    val instantLabel = stringResource(R.string.cinema_filter_instant_only)
+                    val lowLabel = stringResource(R.string.cinema_filter_hide_low_quality)
+                    val clearLabel = stringResource(R.string.cinema_filter_clear_all)
+                    val languageValue = language?.let { languageName(it) } ?: all
+                    buildList<CinemaMenuRow> {
+                        listOf(
+                            SourceMenu.RESOLUTION to summary(filters.resolutions.sortedByDescending { it.lines }.map { it.label }, any),
+                            SourceMenu.HDR to summary(filters.hdr.map { it.label }, any),
+                            SourceMenu.VIDEO to summary(filters.codecs.map { it.label }, any),
+                            SourceMenu.AUDIO to summary(filters.audio.map { it.label }, any),
+                            SourceMenu.SOURCE to summary(filters.sources.sortedByDescending { it.rank }.map { it.label }, any),
+                            SourceMenu.LANGUAGE to languageValue,
+                            SourceMenu.SIZE to sizeValue,
+                        ).forEach { (page, value) ->
+                            add(CinemaMenuRow.Open(page.name, names.getValue(page), value) {
+                                menuFrom = page
+                                menu = page
+                            })
+                        }
+                        add(CinemaMenuRow.Divider("toggles"))
+                        add(CinemaMenuRow.Choice("instant", instantLabel, filters.instantOnly) {
+                            setFilters(filters.copy(instantOnly = !filters.instantOnly))
+                            startOver()
+                        })
+                        add(CinemaMenuRow.Choice("lowq", lowLabel, filters.hideLowQuality) {
+                            setFilters(filters.copy(hideLowQuality = !filters.hideLowQuality))
+                            startOver()
+                        })
+                        if (filters.activeCount > 0 || language != null) {
+                            add(CinemaMenuRow.Choice("clear", clearLabel) {
+                                setFilters(SmartStreamFilters())
+                                language = null
                                 startOver()
                                 closeMenu()
-                            }
+                            })
                         }
+                    }
                 }
+                SourceMenu.RESOLUTION -> multiChoice(
+                    SmartResolution.entries.reversed(), filters.resolutions, any, { it.label },
+                    onClear = { setFilters(filters.copy(resolutions = emptySet())); startOver() },
+                    onToggle = { setFilters(filters.copy(resolutions = filters.resolutions.toggle(it))); startOver() }
+                )
+                SourceMenu.HDR -> multiChoice(
+                    SmartHdrFilter.entries, filters.hdr, any, { it.label },
+                    onClear = { setFilters(filters.copy(hdr = emptySet())); startOver() },
+                    onToggle = { setFilters(filters.copy(hdr = filters.hdr.toggle(it))); startOver() }
+                )
+                SourceMenu.VIDEO -> multiChoice(
+                    listOf(SmartCodec.HEVC, SmartCodec.H264, SmartCodec.AV1), filters.codecs, any, { it.label },
+                    onClear = { setFilters(filters.copy(codecs = emptySet())); startOver() },
+                    onToggle = { setFilters(filters.copy(codecs = filters.codecs.toggle(it))); startOver() }
+                )
+                SourceMenu.AUDIO -> multiChoice(
+                    SmartAudio.entries, filters.audio, any, { it.label },
+                    onClear = { setFilters(filters.copy(audio = emptySet())); startOver() },
+                    onToggle = { setFilters(filters.copy(audio = filters.audio.toggle(it))); startOver() }
+                )
+                SourceMenu.SOURCE -> multiChoice(
+                    listOf(SmartSource.REMUX, SmartSource.BLURAY, SmartSource.WEBDL, SmartSource.WEBRIP),
+                    filters.sources, any, { it.label },
+                    onClear = { setFilters(filters.copy(sources = emptySet())); startOver() },
+                    onToggle = { setFilters(filters.copy(sources = filters.sources.toggle(it))); startOver() }
+                )
                 SourceMenu.LANGUAGE -> {
                     val options = remember(sources) {
                         sources.flatMap { it.languages }.groupingBy { it }.eachCount().entries
                             .sortedByDescending { it.value }.map { it.key }
                     }
-                    listOf(CinemaMenuRow.Choice("all", all, language == null) { language = null; startOver(); closeMenu() }) +
+                    listOf(CinemaMenuRow.Choice("all", all, language == null) { language = null; startOver(); backToFilters() }) +
                         options.map { option ->
                             CinemaMenuRow.Choice(option, languageName(option), language == option) {
                                 language = option
                                 startOver()
-                                closeMenu()
+                                backToFilters()
                             }
                         }
+                }
+                SourceMenu.SIZE -> {
+                    val labels = listOf(5, 10, 20, 30).associateWith { stringResource(R.string.cinema_filter_under_gb, it) }
+                    listOf<Int?>(null, 5, 10, 20, 30).map { gb ->
+                        CinemaMenuRow.Choice("size:$gb", gb?.let { labels.getValue(it) } ?: any, filters.maxSizeGb == gb) {
+                            setFilters(filters.copy(maxSizeGb = gb))
+                            startOver()
+                            backToFilters()
+                        }
+                    }
                 }
                 SourceMenu.SORT -> CinemaSourceSort.entries.map { option ->
                     CinemaMenuRow.Choice(option.name, sortName(option), sort == option) {
@@ -623,6 +776,25 @@ internal fun CinemaStreamPage(
         }
     }
 }
+
+private val ControlPillText = cinemaText(13f, 17f, FontWeight.SemiBold)
+
+private fun summary(labels: List<String>, none: String): String =
+    if (labels.isEmpty()) none else labels.joinToString(", ")
+
+/** A page of a filter where any number can be ticked, with Any on top to clear them. */
+private fun <T> multiChoice(
+    options: List<T>,
+    selected: Set<T>,
+    any: String,
+    label: (T) -> String,
+    onClear: () -> Unit,
+    onToggle: (T) -> Unit
+): List<CinemaMenuRow> =
+    listOf<CinemaMenuRow>(CinemaMenuRow.Choice("any", any, selected.isEmpty(), onClick = onClear)) +
+        options.map { option ->
+            CinemaMenuRow.Choice(option.toString(), label(option), option in selected) { onToggle(option) }
+        }
 
 @Composable
 private fun SourceMenuPanel(
@@ -664,9 +836,14 @@ private fun SourceMenuPanel(
 @Composable
 private fun menuName(menu: SourceMenu): String = stringResource(
     when (menu) {
-        SourceMenu.ROOT -> R.string.cinema_sources_filter
-        SourceMenu.QUALITY -> R.string.cinema_sources_quality
+        SourceMenu.ROOT -> R.string.cinema_sources_filters
+        SourceMenu.RESOLUTION -> R.string.cinema_filter_resolution
+        SourceMenu.HDR -> R.string.cinema_filter_hdr
+        SourceMenu.VIDEO -> R.string.cinema_filter_video
+        SourceMenu.AUDIO -> R.string.cinema_filter_audio
+        SourceMenu.SOURCE -> R.string.cinema_filter_source
         SourceMenu.LANGUAGE -> R.string.cinema_player_language
+        SourceMenu.SIZE -> R.string.cinema_filter_file_size
         SourceMenu.SORT -> R.string.cinema_sources_sort
     }
 )
@@ -674,6 +851,7 @@ private fun menuName(menu: SourceMenu): String = stringResource(
 @Composable
 private fun sortName(sort: CinemaSourceSort): String = stringResource(
     when (sort) {
+        CinemaSourceSort.BEST_MATCH -> R.string.cinema_sources_best_match
         CinemaSourceSort.RECOMMENDED -> R.string.cinema_sources_recommended
         CinemaSourceSort.ADDON_ORDER -> R.string.cinema_sources_addon_order
         CinemaSourceSort.QUALITY -> R.string.cinema_sources_quality
