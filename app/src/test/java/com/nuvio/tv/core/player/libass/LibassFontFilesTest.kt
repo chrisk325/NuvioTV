@@ -33,6 +33,30 @@ class LibassFontFilesTest {
         assertFalse(LibassFontFiles.isFont(null, "application/octet-stream"))
         assertFalse(LibassFontFiles.isFont("noextension", null))
     }
+
+    @Test
+    fun genericAttachments_mayBeFonts_butPicturesAndTextAreNot() {
+        assertTrue(LibassFontFiles.mayBeFont("FOT-RodinPro-DB", "application/octet-stream"))
+        assertTrue(LibassFontFiles.mayBeFont("font", null))
+        assertTrue(LibassFontFiles.mayBeFont("x", "application/x-unknown"))
+        assertFalse(LibassFontFiles.mayBeFont("cover", "image/jpeg"))
+        assertFalse(LibassFontFiles.mayBeFont("notes", "text/plain"))
+        assertFalse(LibassFontFiles.mayBeFont("cover.png", "application/octet-stream"))
+    }
+
+    @Test
+    fun fonts_areToldByTheirSignature() {
+        fun bytes(vararg values: Int) = ByteArray(16) { values.getOrElse(it) { 0 }.toByte() }
+        assertTrue(LibassFontFiles.looksLikeFont(bytes(0x00, 0x01, 0x00, 0x00)))
+        assertTrue(LibassFontFiles.looksLikeFont("OTTO".toByteArray() + ByteArray(12)))
+        assertTrue(LibassFontFiles.looksLikeFont("ttcf".toByteArray() + ByteArray(12)))
+        assertTrue(LibassFontFiles.looksLikeFont("wOF2".toByteArray() + ByteArray(12)))
+        assertTrue(LibassFontFiles.looksLikeFont(bytes(0x80, 0x01, 0x10, 0x20)))
+        assertTrue(LibassFontFiles.looksLikeFont("%!PS-AdobeFont-1.0".toByteArray()))
+        assertFalse(LibassFontFiles.looksLikeFont(bytes(0xFF, 0xD8, 0xFF, 0xE0))) // JPEG
+        assertFalse(LibassFontFiles.looksLikeFont(bytes(0x89, 0x50, 0x4E, 0x47))) // PNG
+        assertFalse(LibassFontFiles.looksLikeFont(ByteArray(2)))
+    }
 }
 
 class VideoFrameTimesTest {

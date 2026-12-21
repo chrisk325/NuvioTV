@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -41,6 +42,9 @@ internal class NuvioAssMatroskaExtractor(
 
     private var currentAttachmentName: String? = null
     private var currentAttachmentMime: String? = null
+    private var fontBytes = 0L
+    private var fontCount = 0
+    private var skippedFonts = 0
 
     /** Where the SeekHead says the Attachments element is, or -1. */
     private var attachmentsPosition = -1L
@@ -93,6 +97,7 @@ internal class NuvioAssMatroskaExtractor(
             ID_VIDEO -> onVideoEnd()
             ID_ATTACHED_FILE -> clearAttachment()
             ID_ATTACHMENTS -> {
+                Log.i(TAG, "attachments read: $fontCount fonts ($fontBytes bytes) to libass, $skippedFonts skipped")
                 if (lateFontsAdded) {
                     lateFontsAdded = false
                     LibassFontReload.reload(assHandler)
@@ -161,13 +166,38 @@ internal class NuvioAssMatroskaExtractor(
         val attachmentName = currentAttachmentName
         val attachmentMime = currentAttachmentMime
 
-        if (!attachmentsFetched && LibassFontFiles.isFont(attachmentName, attachmentMime)) {
+        val known = !attachmentsFetched && LibassFontFiles.isFont(attachmentName, attachmentMime)
+        // A font past these would take memory the player needs; typeset releases stay well within.
+        val fits = contentSize in 1..LibassFontFiles.MAX_FONT_BYTES &&
+            fontBytes + contentSize <= LibassFontFiles.MAX_TOTAL_FONT_BYTES
+        // A font stored under a generic type and a name with no font extension is told by its bytes.
+        val maybe = !attachmentsFetched && !known && fits &&
+            LibassFontFiles.mayBeFont(attachmentName, attachmentMime) && peekLooksLikeFont(input, contentSize)
+        if ((known || maybe) && fits) {
             val data = ByteArray(contentSize)
             input.readFully(data, 0, contentSize)
+            fontBytes += contentSize
+            fontCount++
             assHandler.addFont(attachmentName ?: "attachment", data)
+            Log.i(TAG, "embedded font added to libass: $attachmentName [$attachmentMime] ($contentSize bytes)")
             if (firstClusterPosition >= 0) lateFontsAdded = true
         } else {
+            if (known) {
+                skippedFonts++
+                Log.w(TAG, "font $attachmentName skipped: $contentSize bytes (fonts so far: $fontBytes bytes)")
+            }
             input.skipFully(contentSize)
+        }
+    }
+
+    /** Whether the attachment at the read position starts as a font file; reads nothing. */
+    private fun peekLooksLikeFont(input: ExtractorInput, contentSize: Int): Boolean {
+        val head = ByteArray(minOf(contentSize, FONT_SNIFF_BYTES))
+        return try {
+            input.peekFully(head, 0, head.size)
+            LibassFontFiles.looksLikeFont(head)
+        } finally {
+            input.resetPeekPosition()
         }
     }
 
@@ -177,6 +207,11 @@ internal class NuvioAssMatroskaExtractor(
     }
 
     private companion object {
+        const val TAG = "NuvioAssMatroska"
+
+        /** Enough of an attachment to tell a font by its signature. */
+        const val FONT_SNIFF_BYTES = 16
+
         const val ID_EBML = 0x1A45DFA3
         const val ID_VIDEO = 0xE0
         const val ID_CLUSTER = 0x1F43B675

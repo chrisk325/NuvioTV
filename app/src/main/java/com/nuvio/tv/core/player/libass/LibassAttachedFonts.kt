@@ -19,6 +19,65 @@ internal object LibassFontFiles {
     private val extensions = setOf("ttf", "otf", "ttc", "otc", "woff", "woff2", "pfb", "pfa")
 
     /**
+     * The most one attached font may hold. CJK faces that fansub releases attach run past 16 MB,
+     * which nuvio-libass's own limit dropped, so libass drew those lines in the system fallback.
+     */
+    const val MAX_FONT_BYTES = 64 shl 20
+
+    /**
+     * The most a file's attached fonts may hold together. Typeset releases attach 30-100+ MB of
+     * fonts; nuvio-libass stopped at 32 MB, so every font after that was skipped and its lines
+     * fell back to Roboto while the earlier ones rendered right. libass copies each font once.
+     */
+    const val MAX_TOTAL_FONT_BYTES = 256L shl 20
+
+    /**
+     * Whether an attachment that [isFont] doesn't recognise could still be one: muxers also store
+     * fonts with no type, a generic binary type, or an odd one (`application/x-font`), under a
+     * name with no font extension. Pictures and text are never fonts. Such an attachment is read
+     * and kept only if [looksLikeFont].
+     */
+    fun mayBeFont(name: String?, mime: String?): Boolean {
+        val type = mime?.lowercase()?.trim().orEmpty()
+        if (type.startsWith("image/") || type.startsWith("text/") || type.startsWith("video/") ||
+            type.startsWith("audio/")
+        ) return false
+        val extension = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        if (extension in nonFontExtensions) return false
+        return type.isEmpty() || type == "application/octet-stream" || type == "binary/octet-stream" ||
+            type == "application/binary" || type.startsWith("application/x-")
+    }
+
+    private val nonFontExtensions = setOf(
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "txt", "nfo", "xml", "json", "ass", "ssa", "srt",
+        "md5", "sfv", "pdf", "zip", "7z", "rar",
+    )
+
+    /** Whether [data] starts as a font file FreeType reads: TrueType, OpenType, a collection, WOFF/WOFF2 or Type 1. */
+    fun looksLikeFont(data: ByteArray): Boolean {
+        if (data.size < 4) return false
+        val tag = ((data[0].toInt() and 0xFF) shl 24) or ((data[1].toInt() and 0xFF) shl 16) or
+            ((data[2].toInt() and 0xFF) shl 8) or (data[3].toInt() and 0xFF)
+        return when (tag) {
+            0x00010000, // TrueType outlines
+            0x4F54544F, // "OTTO": OpenType with CFF outlines
+            0x74727565, // "true": Apple TrueType
+            0x74797031, // "typ1"
+            0x74746366, // "ttcf": TrueType/OpenType collection
+            0x774F4646, // "wOFF"
+            0x774F4632, // "wOF2"
+            -> true
+            else -> {
+                // Type 1: PFB starts 0x80 0x01, PFA with "%!PS-AdobeFont" or "%!FontType1".
+                (data[0].toInt() and 0xFF) == 0x80 && data[1].toInt() == 0x01 ||
+                    data.size >= 11 && String(data, 0, 11, Charsets.US_ASCII).let {
+                        it.startsWith("%!PS-AdobeF") || it.startsWith("%!FontType1")
+                    }
+            }
+        }
+    }
+
+    /**
      * Any type that names a font (`font/ttf`, `font/collection`, `application/x-truetype-font`,
      * `application/vnd.ms-opentype`, `application/x-font-otf`, ...), or a font's file extension, as
      * muxers also store fonts as `application/octet-stream`.
@@ -156,10 +215,16 @@ internal class LibassFontSession(
                 ID_FILE_NAME -> name = input.text(size)
                 ID_FILE_MIME_TYPE -> mime = input.text(size)
                 // Read only once it's known to be a font; the name and type come first.
-                ID_FILE_DATA -> if (data == null && LibassFontFiles.isFont(name, mime)) {
-                    data = input.bytes(size)
-                } else {
-                    input.skip(size)
+                // Read only once it's known to be a font, or may be one; the name and type come first.
+                ID_FILE_DATA -> {
+                    val wanted = data == null && size <= MAX_FONT_BYTES
+                    if (wanted && LibassFontFiles.isFont(name, mime)) {
+                        data = input.bytes(size)
+                    } else if (wanted && LibassFontFiles.mayBeFont(name, mime)) {
+                        data = input.bytes(size).takeIf(LibassFontFiles::looksLikeFont)
+                    } else {
+                        input.skip(size)
+                    }
                 }
                 else -> input.skip(size)
             }
@@ -266,7 +331,7 @@ internal class LibassFontSession(
 
         /** Fonts read at once; a larger set waits for the first frame. */
         private const val SMALL_FONTS_BYTES = 8L shl 20
-        private const val MAX_FONT_BYTES = 64L shl 20
+        private const val MAX_FONT_BYTES = LibassFontFiles.MAX_FONT_BYTES.toLong()
         private const val WAIT_MS = 250L
     }
 }
