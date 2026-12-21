@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import androidx.navigation.NavBackStackEntry
@@ -264,6 +265,16 @@ internal fun AnimatedContentScope.CardTransition(
         if (ready) 0f else 1f, if (art != null) snap() else tween(150), label = "titleCover"
     )
     val markReady = remember { { ready = true } }
+    // The placeholder's shimmer runs only while the cover can be seen, so a loaded page draws nothing extra.
+    val shimmer = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(ready) {
+        if (ready) return@LaunchedEffect
+        while (true) {
+            shimmer.snapTo(0f)
+            shimmer.animateTo(1f, tween(1400, easing = LinearEasing))
+        }
+    }
+    val coverBrushes = remember(tint) { placeholderColours(tint ?: CinemaTokens.Page) }
     // Keep the content at the same composition position when another route covers the title.
     val progress = transition.animateFloat(
         transitionSpec = { if (targetState == EnterExitState.Visible) CinemaTokens.cardOpen else closeSpring },
@@ -385,7 +396,7 @@ internal fun AnimatedContentScope.CardTransition(
         val extent = Size(size.width - 2f * side, size.height + round.y - at.y)
         val brush = artBrush
         // The colour is only painted while something of it can still be seen through the artwork.
-        if (brush == null || arrived.value < 1f) drawRoundRect(tint ?: CinemaTokens.Page, at, extent, round, alpha = shown)
+        if (brush == null || arrived.value < 1f) drawPlaceholderCard(coverBrushes, at, extent, round, shown, shimmer.value)
         if (brush == null) return@drawWithContent
         drawRoundRect(brush, at, extent, round, alpha = over * arrived.value)
     }
@@ -396,4 +407,73 @@ internal fun AnimatedContentScope.CardTransition(
             Box(Modifier.fillMaxSize().then(artwork).then(cardCover)) { if (composed) content() }
         }
     }
+}
+
+/** The two ends of the placeholder's gradient, made from the card's colour. */
+private fun placeholderColours(base: Color): Pair<Color, Color> =
+    androidx.compose.ui.graphics.lerp(base, Color.White, 0.14f) to
+        androidx.compose.ui.graphics.lerp(base, Color.Black, 0.6f)
+
+/**
+ * The card while the page has nothing to show yet: a gradient from its colour, with the shapes of
+ * the title, details and buttons under a shimmer that sweeps across them; [phase] runs 0 to 1.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlaceholderCard(
+    colours: Pair<Color, Color>,
+    at: Offset,
+    extent: Size,
+    round: CornerRadius,
+    alpha: Float,
+    phase: Float
+) {
+    if (alpha <= 0f) return
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val (light, dark) = colours
+    // Light from the top corner on the artwork side, dark under the words.
+    val far = if (rtl) at.x else at.x + extent.width
+    val near = if (rtl) at.x + extent.width else at.x
+    drawRoundRect(
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(light, dark),
+            start = Offset(far, at.y),
+            end = Offset(near, at.y + extent.height)
+        ),
+        at, extent, round, alpha = alpha
+    )
+    val w = extent.width
+    val h = size.height - at.y
+    // A wide band of light crossing the shapes on a slant.
+    val band = w * 0.35f
+    val sweep = lerp(-band, w + band, phase)
+    val x0 = if (rtl) at.x + w - sweep else at.x + sweep
+    val shine = androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.07f)),
+        start = Offset(x0 - band / 2f, at.y),
+        end = Offset(x0 + band / 2f, at.y + h * 0.25f)
+    )
+    fun block(left: Float, top: Float, width: Float, height: Float, pill: Boolean = true) {
+        val x = if (rtl) at.x + w - (left + width) * w else at.x + left * w
+        val bh = height * h
+        drawRoundRect(
+            shine,
+            Offset(x, at.y + top * h),
+            Size(width * w, bh),
+            CornerRadius(if (pill) bh / 2f else 4.dp.toPx()),
+            alpha = alpha
+        )
+    }
+    val left = 0.055f
+    block(left, 0.40f, 0.24f, 0.075f, pill = false) // title
+    block(left, 0.52f, 0.22f, 0.028f) // kind and genres
+    block(left, 0.57f, 0.32f, 0.03f) // ratings
+    block(left, 0.635f, 0.09f, 0.03f) // tagline
+    block(left, 0.685f, 0.46f, 0.026f) // overview
+    block(left, 0.725f, 0.40f, 0.026f)
+    block(left, 0.775f, 0.17f, 0.026f) // date and runtime
+    block(left, 0.84f, 0.115f, 0.06f) // play
+    block(left + 0.13f, 0.84f, 0.085f, 0.06f) // trailer
+    val dot = 0.06f * h / w
+    for (i in 0 until 3) block(left + 0.23f + i * (dot + 0.012f), 0.84f, dot, 0.06f) // round buttons
+    block(0.74f, 0.83f, 0.2f, 0.026f) // cast
+    block(0.74f, 0.87f, 0.15f, 0.026f)
 }
