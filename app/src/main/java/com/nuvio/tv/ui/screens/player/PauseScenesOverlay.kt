@@ -9,20 +9,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -45,7 +40,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -71,7 +65,8 @@ private const val RESUME_HINT_MS = 4_000L
 /**
  * The Cinema pause screen: once playback has been paused for a while the controls give way to
  * stills from the title, drifting slowly and crossfading into one another as if a scene from the
- * same film were playing in slow motion. The title's logo and a "Paused" label sit top start.
+ * same film were playing in slow motion. A "Paused" label sits top start and the title's [details]
+ * bottom start.
  *
  * Keys are handled by the player screen, as for [PauseOverlay]: play resumes, any other key
  * brings the controls back.
@@ -81,9 +76,8 @@ fun PauseScenesOverlay(
     visible: Boolean,
     scenes: List<String>,
     fallbackBackdrop: String?,
-    title: String,
-    logo: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    details: @Composable () -> Unit
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -96,7 +90,7 @@ fun PauseScenesOverlay(
         }
         Box(modifier = Modifier.fillMaxSize()) {
             if (stills.isEmpty()) {
-                // Nothing to show: dim the paused frame so the logo still reads.
+                // Nothing to show: dim the paused frame so the details still read.
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -112,17 +106,24 @@ fun PauseScenesOverlay(
                 }
             }
             PauseScenesScrims()
-            PauseScenesHeader(
-                title = title,
-                logo = logo,
+            // The end side is left to the resume hint.
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.66f)
+                    .padding(start = 56.dp, top = 80.dp, bottom = 48.dp)
+            ) {
+                details()
+            }
+            PausedLabel(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 56.dp, top = 40.dp)
             )
             ResumeHint(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 56.dp)
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 56.dp, bottom = 48.dp)
             )
         }
     }
@@ -226,7 +227,7 @@ private fun DriftingScene(
     )
 }
 
-/** Shade the top start corner for the logo and the bottom edge for the hint. */
+/** Shade the top for the label, and the start side and bottom for the details. */
 @Composable
 private fun PauseScenesScrims() {
     Box(
@@ -236,18 +237,17 @@ private fun PauseScenesScrims() {
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0.55f),
                     0.3f to Color.Transparent,
-                    0.75f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.45f)
+                    1f to Color.Black.copy(alpha = 0.7f)
                 )
             )
     )
     Box(
         modifier = Modifier
             .fillMaxHeight()
-            .fillMaxWidth(0.5f)
+            .fillMaxWidth(0.75f)
             .background(
                 Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = 0.3f),
+                    0f to Color.Black.copy(alpha = 0.6f),
                     1f to Color.Transparent
                 )
             )
@@ -255,52 +255,20 @@ private fun PauseScenesScrims() {
 }
 
 @Composable
-private fun PauseScenesHeader(
-    title: String,
-    logo: String?,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.Top) {
-        var logoFailed by remember(logo) { mutableStateOf(false) }
-        if (!logo.isNullOrBlank() && !logoFailed) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(logo)
-                    .memoryCacheKey(logo)
-                    .build(),
-                contentDescription = title,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.TopStart,
-                modifier = Modifier
-                    .heightIn(max = 64.dp)
-                    .widthIn(max = 280.dp),
-                onError = { logoFailed = true }
-            )
-        } else {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 480.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Filled.Pause,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.size(14.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.pause_scenes_paused),
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
-                color = Color.White.copy(alpha = 0.8f)
-            )
-        }
+private fun PausedLabel(modifier: Modifier = Modifier) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Icon(
+            imageVector = Icons.Filled.Pause,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.8f),
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.pause_scenes_paused),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+            color = Color.White.copy(alpha = 0.8f)
+        )
     }
 }
 
