@@ -642,7 +642,10 @@ private fun Timeline(
     )
     val timesAlpha = animateFloatAsState(if (dimmed) 0.5f else 1f, tween(150), label = "playerTimes")
     Column(Modifier.fillMaxWidth()) {
-        if (durationMs > 0L && (scrubbing || !dimmed)) CinemaScrubPreview(viewModel, positionMs, durationMs, progress, visible = scrubbing, seekPreview = seekPreview)
+        // Only while seeking: the preview can open a second decoder on the stream, which competes with playback.
+        if (durationMs > 0L && scrubbing) {
+            CinemaScrubPreview(viewModel, positionMs, durationMs, progress, seekPreview = seekPreview)
+        }
         Box(
             modifier
                 .fillMaxWidth()
