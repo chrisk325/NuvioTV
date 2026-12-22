@@ -1,5 +1,11 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.platform.LocalView
+import android.view.View
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -88,6 +94,7 @@ private data class CinemaFocusBorderElement(val shape: Shape, val within: Boolea
 
 private class CinemaFocusBorderNode(private var shape: Shape, private var within: Boolean) :
     Modifier.Node(),
+    CinemaMenuAnchor.Card,
     FocusEventModifierNode,
     DrawModifierNode,
     CompositionLocalConsumerModifierNode {
@@ -114,6 +121,7 @@ private class CinemaFocusBorderNode(private var shape: Shape, private var within
         val now = state != null && (if (within) state.hasFocus else state.isFocused)
         if (now != shown || force) {
             shown = now
+            if (now && !within) CinemaMenuAnchor.addSurface(this) else CinemaMenuAnchor.removeSurface(this)
             if (isAttached) invalidateDraw()
         }
     }
@@ -123,7 +131,22 @@ private class CinemaFocusBorderNode(private var shape: Shape, private var within
         if (shown && currentValueOf(LocalCinemaStyle)) drawCinemaFocusBorder(shape)
     }
 
+    override val hasFocus: Boolean get() = shown
+
+    override fun windowBounds(): Rect? =
+        if (isAttached) requireLayoutCoordinates().takeIf { it.isAttached }?.boundsInWindow() else null
+
+    override fun cornerRadius(): Float {
+        val bounds = windowBounds() ?: return 0f
+        return requireDensity().cornerRadiusOf(shape, bounds.size)
+    }
+
+    override val root: View? get() = if (isAttached) currentValueOf(LocalView).rootView else null
+
+    override fun pulse() = Unit
+
     override fun onDetach() {
+        CinemaMenuAnchor.removeSurface(this)
         focusState = null
         shown = false
     }

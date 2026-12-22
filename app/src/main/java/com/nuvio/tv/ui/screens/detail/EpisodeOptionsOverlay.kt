@@ -345,23 +345,25 @@ internal fun EpisodeOptionsOverlay(
         val menuItems = menuActions.filterNot { it.isRating }
             // Play first, as on a poster's menu.
             .sortedByDescending { it.label == playLabel }
-            .map { action ->
-                com.nuvio.tv.ui.components.CinemaMenuItem(
-                    label = action.label,
-                    icon = when (action.label) {
-                        playLabel -> com.nuvio.tv.ui.theme.CinemaGlyphs.Play
-                        restartLabel -> com.nuvio.tv.ui.theme.CinemaGlyphs.Replay
-                        in unwatchLabels -> com.nuvio.tv.ui.theme.CinemaGlyphs.Close
-                        in watchLabels -> com.nuvio.tv.ui.theme.CinemaGlyphs.Tick
-                        else -> com.nuvio.tv.ui.theme.CinemaGlyphs.Info
-                    },
-                    enabled = action.enabled,
-                    onClick = action.onClick
-                )
-            }
+        val firstWatchItem = menuItems.indexOfFirst { it.label in watchLabels || it.label in unwatchLabels }
+        val groupedItems = menuItems.mapIndexed { index, action ->
+            com.nuvio.tv.ui.components.CinemaMenuItem(
+                label = action.label,
+                icon = when (action.label) {
+                    playLabel -> com.nuvio.tv.ui.theme.CinemaGlyphs.Play
+                    restartLabel -> com.nuvio.tv.ui.theme.CinemaGlyphs.Replay
+                    in unwatchLabels -> com.nuvio.tv.ui.theme.CinemaGlyphs.Close
+                    in watchLabels -> com.nuvio.tv.ui.theme.CinemaGlyphs.Tick
+                    else -> com.nuvio.tv.ui.theme.CinemaGlyphs.Info
+                },
+                enabled = action.enabled,
+                startsGroup = index == firstWatchItem,
+                onClick = action.onClick
+            )
+        }
         com.nuvio.tv.ui.components.CinemaContextMenu(
             title = menuTitle,
-            items = menuItems,
+            items = groupedItems,
             onDismiss = onDismiss
         )
         return

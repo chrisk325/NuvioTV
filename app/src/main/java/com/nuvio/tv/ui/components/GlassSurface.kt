@@ -1,5 +1,9 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import android.app.Activity
 import dev.chrisbanes.haze.HazeInputScale
@@ -195,6 +199,36 @@ private suspend fun captureGlass(activity: Activity): GlassSnapshot? {
         GlassSnapshot(small.asImageBitmap(), width, height)
     }
 }
+
+/** Copies [bounds] of the activity's window as it is on screen, or null where that is not possible. */
+internal suspend fun captureRegion(activity: Activity, bounds: Rect): ImageBitmap? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+    val view = activity.window?.peekDecorView()?.takeIf { it.isAttachedToWindow } ?: return null
+    val source = android.graphics.Rect(
+        bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt()
+    )
+    if (!source.intersect(0, 0, view.width, view.height) || source.isEmpty) return null
+    val bitmap = Bitmap.createBitmap(source.width(), source.height(), Bitmap.Config.ARGB_8888)
+    val copied = suspendCancellableCoroutine { continuation ->
+        runCatching {
+            PixelCopy.request(
+                activity.window,
+                source,
+                bitmap,
+                { result -> if (continuation.isActive) continuation.resume(result == PixelCopy.SUCCESS) },
+                Handler(Looper.getMainLooper())
+            )
+        }.onFailure { if (continuation.isActive) continuation.resume(false) }
+    }
+    return if (copied) bitmap.asImageBitmap() else null
+}
+
+/** The radius of [shape]'s corners when drawn at [size]. */
+internal fun Density.cornerRadiusOf(shape: Shape, size: Size): Float =
+    when (val outline = shape.createOutline(size, LayoutDirection.Ltr, this)) {
+        is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
+        else -> 0f
+    }
 
 /** Three box passes in each direction, which is visually the same as a Gaussian blur. */
 private fun blurInPlace(bitmap: Bitmap, radius: Int) {

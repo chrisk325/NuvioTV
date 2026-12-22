@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components.posteroptions
 
+import com.nuvio.tv.ui.components.menuArtwork
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -69,7 +70,9 @@ fun PosterOptionsDialog(
     extraOptions: @Composable () -> Unit = {},
     /** Opens the list picker: the Nuvio library's statuses and any connected tracker's lists. */
     onManageLists: () -> Unit = {},
-    onPlay: (() -> Unit)? = null
+    onPlay: (() -> Unit)? = null,
+    /** The poster a held card shows enlarged. */
+    artwork: String? = null
 ) {
     if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
         com.nuvio.tv.ui.components.CinemaPosterMenu(
@@ -84,7 +87,8 @@ fun PosterOptionsDialog(
             onDetails = onDetails,
             onToggleLibrary = onToggleLibrary,
             onToggleWatched = onToggleWatched,
-            onManageLists = onManageLists
+            onManageLists = onManageLists,
+            artwork = artwork
         )
         return
     }
@@ -311,6 +315,7 @@ fun PosterOptionsHost(
         val playPoster = com.nuvio.tv.ui.components.LocalPlayPoster.current
         PosterOptionsDialog(
             title = target.name,
+            artwork = target.menuArtwork(),
             onPlay = playPoster?.let { play ->
                 {
                     controller.dismiss()

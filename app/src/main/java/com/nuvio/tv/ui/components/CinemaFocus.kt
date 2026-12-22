@@ -1,5 +1,8 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.platform.LocalView
+import android.view.View
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.currentValueOf
@@ -103,6 +106,13 @@ internal class CinemaCardVisualNode(
 
     override fun windowBounds(): Rect? =
         if (isAttached) requireLayoutCoordinates().takeIf { it.isAttached }?.boundsInWindow() else null
+
+    override fun cornerRadius(): Float {
+        val bounds = windowBounds() ?: return 0f
+        return requireDensity().cornerRadiusOf(shape, bounds.size)
+    }
+
+    override val root: View? get() = if (isAttached) currentValueOf(LocalView).rootView else null
 
     /** A quick squeeze that answers a long press, and lets go of a press the menu cut short. */
     override fun pulse() {

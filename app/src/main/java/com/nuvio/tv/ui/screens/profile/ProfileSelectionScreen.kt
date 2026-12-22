@@ -122,6 +122,9 @@ import com.nuvio.tv.domain.model.UserProfile
 import com.nuvio.tv.ui.components.AvatarPickerGrid
 import com.nuvio.tv.ui.components.CustomProfileBackgroundImage
 import com.nuvio.tv.ui.components.MemberBrandWordmark
+import com.nuvio.tv.ui.components.CinemaContextMenu
+import com.nuvio.tv.ui.components.CinemaMenuItem
+import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.ProfileBackgroundImage
 import com.nuvio.tv.ui.components.ProfileBackgroundPicker
@@ -647,6 +650,60 @@ fun ProfileSelectionScreen(
 
         // Long-press options dialog (Edit / Delete)
         longPressedProfile?.let { profile ->
+            // Cinema mode: the menu a held poster opens.
+            if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+                val hasPin = profilePinEnabled[profile.id] == true
+                val edit = stringResource(R.string.profile_edit_label)
+                val copy = stringResource(R.string.profile_copy_settings_label)
+                val setPin = stringResource(if (hasPin) R.string.profile_pin_change else R.string.profile_pin_set)
+                val removePin = stringResource(R.string.profile_pin_remove)
+                val delete = stringResource(R.string.profile_delete)
+                CinemaContextMenu(
+                    title = profile.name,
+                    onDismiss = { longPressedProfile = null },
+                    items = buildList {
+                        add(CinemaMenuItem(edit, CinemaGlyphs.Pencil) {
+                            longPressedProfile = null
+                            profileToEdit = profile
+                        })
+                        if (profiles.size > 1) {
+                            add(CinemaMenuItem(copy, CinemaGlyphs.Sync) {
+                                longPressedProfile = null
+                                settingsCopyError = null
+                                settingsCopyTarget = profile
+                            })
+                        }
+                        add(CinemaMenuItem(setPin, CinemaGlyphs.Lock, startsGroup = true) {
+                            longPressedProfile = null
+                            pinOverlayError = null
+                            pinOverlayState = if (hasPin) {
+                                ProfilePinOverlayState.VerifyCurrentForChange(profile)
+                            } else {
+                                ProfilePinOverlayState.Set(profile)
+                            }
+                        })
+                        if (hasPin) {
+                            add(CinemaMenuItem(removePin, CinemaGlyphs.Close) {
+                                longPressedProfile = null
+                                pinOverlayError = null
+                                pinOverlayState = ProfilePinOverlayState.VerifyCurrentForRemove(profile)
+                            })
+                        }
+                        if (!profile.isPrimary) {
+                            add(CinemaMenuItem(delete, CinemaGlyphs.Trash, startsGroup = true) {
+                                longPressedProfile = null
+                                if (hasPin) {
+                                    pinOverlayError = null
+                                    pinOverlayState = ProfilePinOverlayState.VerifyCurrentForDelete(profile)
+                                } else {
+                                    profileToDelete = profile
+                                }
+                            })
+                        }
+                    }
+                )
+                return@let
+            }
             val primaryDialogFocusRequester = remember(profile.id) { FocusRequester() }
             LaunchedEffect(profile.id) {
                 repeat(2) { withFrameNanos { } }

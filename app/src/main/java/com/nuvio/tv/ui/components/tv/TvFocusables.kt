@@ -1,5 +1,14 @@
 package com.nuvio.tv.ui.components.tv
 
+import com.nuvio.tv.ui.components.cornerRadiusOf
+import com.nuvio.tv.ui.components.CinemaMenuAnchor
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.DisposableEffect
+import android.view.View
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -305,7 +314,11 @@ fun FilterChip(
  * the surface's box moves, scales and clips with the surface in the same frame.
  */
 @Stable
-internal class SurfaceOutline(val interactionSource: MutableInteractionSource) {
+internal class SurfaceOutline(
+    val interactionSource: MutableInteractionSource,
+    private val view: View,
+    private val density: Density
+) : CinemaMenuAnchor.Card {
     var pressed = false
     var focused by mutableStateOf(false)
     private var shape by mutableStateOf<Shape>(RectangleShape)
@@ -316,6 +329,16 @@ internal class SurfaceOutline(val interactionSource: MutableInteractionSource) {
     val anchorModifier: Modifier = Modifier
         .onPlaced { anchor = it }
         .drawBehind { drawBorder() }
+
+    override val hasFocus: Boolean get() = focused
+    override val root: View? get() = view.rootView
+
+    override fun windowBounds(): Rect? = surface?.takeIf { it.isAttached }?.boundsInWindow()
+
+    override fun cornerRadius(): Float =
+        windowBounds()?.let { density.cornerRadiusOf(shape, it.size) } ?: 0f
+
+    override fun pulse() = Unit
 
     fun update(shape: Shape?) {
         val next = shape ?: RectangleShape
@@ -348,11 +371,17 @@ private fun rememberSurfaceOutline(interactionSource: MutableInteractionSource?)
     if (!LocalCinemaStyle.current) return null
     val own = remember { MutableInteractionSource() }
     val source = interactionSource ?: own
-    val outline = remember(source) { SurfaceOutline(source) }
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val outline = remember(source, view, density) { SurfaceOutline(source, view, density) }
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
     outline.pressed = pressed
     outline.focused = focused
+    DisposableEffect(outline, focused) {
+        if (focused) CinemaMenuAnchor.addSurface(outline)
+        onDispose { CinemaMenuAnchor.removeSurface(outline) }
+    }
     return outline
 }
 

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.components.menuArtwork
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.ReportDrawnWhen
@@ -510,6 +511,7 @@ fun HomeScreen(
         val playPoster = com.nuvio.tv.ui.components.LocalPlayPoster.current
         HomePosterOptionsDialog(
             title = item.name,
+            artwork = item.menuArtwork(),
             onPlay = playPoster?.let { play ->
                 {
                     posterOptionsTarget = null
@@ -810,7 +812,9 @@ private fun HomePosterOptionsDialog(
     extraOptions: @Composable () -> Unit = {},
     /** Opens the list picker: the Nuvio library's statuses and any connected tracker's lists. */
     onManageLists: () -> Unit = {},
-    onPlay: (() -> Unit)? = null
+    onPlay: (() -> Unit)? = null,
+    /** The poster a held card shows enlarged. */
+    artwork: String? = null
 ) {
     if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
         com.nuvio.tv.ui.components.CinemaPosterMenu(
@@ -825,7 +829,8 @@ private fun HomePosterOptionsDialog(
             onDetails = onDetails,
             onToggleLibrary = onToggleLibrary,
             onToggleWatched = onToggleWatched,
-            onManageLists = onManageLists
+            onManageLists = onManageLists,
+            artwork = artwork
         )
         return
     }
