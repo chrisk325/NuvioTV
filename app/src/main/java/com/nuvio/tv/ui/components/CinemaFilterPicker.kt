@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,7 +47,12 @@ import com.nuvio.tv.ui.util.contentTextDirection
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-internal data class CinemaFilterOption(val label: String, val value: String)
+internal data class CinemaFilterOption(
+    val label: String,
+    val value: String,
+    /** A smaller second line under the label. */
+    val detail: String? = null
+)
 
 @Composable
 internal fun CinemaLibraryTab(
@@ -81,6 +87,10 @@ internal fun CinemaLibraryTab(
     }
 }
 
+/**
+ * A pill that opens its choices in a glass menu over it. With [wrapValue] the pill is as wide as
+ * its value needs, up to the room it has; otherwise it fills the width it is given.
+ */
 @Composable
 internal fun CinemaFilterPicker(
     title: String,
@@ -92,7 +102,9 @@ internal fun CinemaFilterPicker(
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (CinemaFilterOption) -> Unit,
     blockFocus: Boolean,
-    modifier: Modifier
+    modifier: Modifier,
+    wrapValue: Boolean = false,
+    minMenuWidth: Dp = 160.dp
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var focused by remember { mutableStateOf(false) }
@@ -108,7 +120,7 @@ internal fun CinemaFilterPicker(
     val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
     Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
         Row(
-            Modifier.fillMaxWidth()
+            (if (wrapValue) Modifier else Modifier.fillMaxWidth())
                 .graphicsLayer { scaleX = scale.value; scaleY = scaleX }
                 .glass(RoundedCornerShape(50), CinemaTokens.GlassFill) { light }
                 .onFocusChanged { focused = it.isFocused }
@@ -122,7 +134,7 @@ internal fun CinemaFilterPicker(
             horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             Icon(symbol, null, Modifier.size(20.dp), tint = ink)
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f, fill = !wrapValue)) {
                 Text(title, color = ink.copy(alpha = 0.68f), fontSize = 11.sp, lineHeight = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(value, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
@@ -131,19 +143,21 @@ internal fun CinemaFilterPicker(
             Icon(CinemaGlyphs.ChevronDown, null, Modifier.size(15.dp), tint = ink)
         }
         if (expanded && options.isNotEmpty()) {
-            FilterChoices(title, options, selectedValue, bounds, { onExpandedChange(false) }, onSelect)
+            FilterChoices(title, options, selectedValue, bounds, { onExpandedChange(false) }, onSelect, minMenuWidth)
         }
     }
 }
 
+/** The glass menu of a filter pill at [anchor] (its bounds in the window), unfolding from it. */
 @Composable
-private fun FilterChoices(
+internal fun FilterChoices(
     title: String,
     options: List<CinemaFilterOption>,
     selectedValue: String?,
     anchor: Rect,
     onDismiss: () -> Unit,
-    onSelect: (CinemaFilterOption) -> Unit
+    onSelect: (CinemaFilterOption) -> Unit,
+    minWidth: Dp = 160.dp
 ) {
     val glass = rememberGlassSnapshot(true)
     val initial = options.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
@@ -176,9 +190,12 @@ private fun FilterChoices(
             Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.36f * progress.value) }
                 .onPreviewKeyEvent { closing }
         ) {
-            val width = with(density) { anchor.width.toDp() }.coerceIn(160.dp, maxWidth)
+            val width = with(density) { anchor.width.toDp() }.coerceIn(minWidth.coerceAtMost(maxWidth), maxWidth)
             val cap = minOf(300.dp, maxHeight - 32.dp)
-            val x = anchor.center.x.roundToInt() - constraints.maxWidth / 2
+            // Centred on the pill, but a menu wider than its pill stays on the screen.
+            val slack = ((constraints.maxWidth - with(density) { (width + 32.dp).roundToPx() }) / 2).coerceAtLeast(0)
+            val centred = anchor.center.x.roundToInt() - constraints.maxWidth / 2
+            val x = if (width.value > with(density) { anchor.width.toDp() }.value) centred.coerceIn(-slack, slack) else centred
             val y = anchor.top.roundToInt().coerceIn(0, constraints.maxHeight - with(density) { cap.roundToPx() })
             LazyColumn(
                 state = state,
@@ -252,9 +269,15 @@ private fun FilterChoiceRow(
             if (checked) Icon(CinemaGlyphs.Tick, null,
                 Modifier.size(15.dp).graphicsLayer { alpha = checkAlpha() }, tint = ink)
         }
-        Text(option.label, color = ink, fontSize = 14.sp, lineHeight = 18.sp,
-            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-            style = androidx.compose.ui.text.TextStyle(textDirection = option.label.contentTextDirection()),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(option.label, color = ink, fontSize = 14.sp, lineHeight = 18.sp,
+                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                style = androidx.compose.ui.text.TextStyle(textDirection = option.label.contentTextDirection()),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (option.detail != null) {
+                Text(option.detail, color = ink.copy(alpha = 0.68f), fontSize = 11.sp, lineHeight = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
