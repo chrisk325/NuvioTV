@@ -84,6 +84,13 @@ class SkipIntroRepository @Inject constructor(
         return fetchFromIntroDb(imdbId, isMovie = true).also { cache[key] = it }
     }
 
+    /** The IMDb id of a series known only by a `tmdb:` id, or null. */
+    suspend fun resolveSeriesImdbId(vararg ids: String): String? = ids.distinct().firstNotNullOfOrNull { id ->
+        id.takeIf { it.startsWith("tmdb:") }
+            ?.split(':')?.getOrNull(1)?.toIntOrNull()
+            ?.let { tmdbService.tmdbToImdb(it, "series") }
+    }
+
     /**
      * Standard path for IMDB-identified content.
      */

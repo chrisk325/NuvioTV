@@ -726,18 +726,22 @@ internal fun PlayerRuntimeController.fetchSkipIntervals(id: String?, season: Int
         return
     }
 
-    val imdbId = effectiveId.split(":").firstOrNull()?.takeIf { it.startsWith("tt") } ?: return
     if (season == null || episode == null) return
 
-    val key = "$imdbId:$season:$episode"
+    val knownImdbId = effectiveId.substringBefore(':').takeIf { it.startsWith("tt") }
+        ?: id.substringBefore(':').takeIf { it.startsWith("tt") }
+        ?: metaImdbId
+    val key = "${knownImdbId ?: effectiveId}:$season:$episode"
     if (skipIntroFetchedKey == key) return
     skipIntroFetchedKey = key
 
     scope.launch {
         val api = withTimeoutOrNull(15_000L) {
+            // Titles opened from TMDB catalogs carry no IMDb id, so it is looked up.
+            val imdbId = knownImdbId ?: skipIntroRepository.resolveSeriesImdbId(id, effectiveId)
             skipIntroRepository.getSkipIntervals(imdbId, season, episode)
         } ?: emptyList()
-        setApiSkipIntervals(api)
+        if (skipIntroFetchedKey == key) setApiSkipIntervals(api)
     }
 }
 
