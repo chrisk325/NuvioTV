@@ -58,6 +58,14 @@ internal fun LayoutDetailPageSection(
     )
 
     SettingsSectionLabel(text = stringResource(R.string.layout_detail_group_trailers))
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_theme_music),
+        subtitle = stringResource(R.string.layout_theme_music_sub),
+        checked = uiState.detailPageThemeMusicEnabled,
+        onToggle = {
+            onEvent(LayoutSettingsEvent.SetDetailPageThemeMusicEnabled(!uiState.detailPageThemeMusicEnabled))
+        }
+    )
     if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
         SettingsToggleRow(
             title = stringResource(R.string.audio_autoplay_trailers),

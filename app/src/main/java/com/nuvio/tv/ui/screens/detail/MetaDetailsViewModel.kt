@@ -87,6 +87,7 @@ import javax.inject.Inject
 private const val TAG = "MetaDetailsViewModel"
 private const val MORE_LIKE_THIS_ARTWORK_TIMEOUT_MS = 4_000L
 private const val AIO_DETAIL_GAPS_TIMEOUT_MS = 5_000L
+private const val THEME_MUSIC_LOOKUP_TIMEOUT_MS = 8_000L
 private const val AIO_DETAIL_ARTWORK_TIMEOUT_MS = 4_000L
 
 /**
@@ -116,6 +117,7 @@ class MetaDetailsViewModel @Inject constructor(
     private val trailerSettingsDataStore: TrailerSettingsDataStore,
     private val trailerPlayerPool: com.nuvio.tv.core.player.TrailerPlayerPool,
     private val backgroundTrailerController: com.nuvio.tv.core.player.BackgroundTrailerController,
+    private val themeMusicService: com.nuvio.tv.data.thememusic.ThemeMusicService,
     private val traktAuthDataStore: TraktAuthDataStore,
     private val traktCommentsService: TraktCommentsService,
     private val traktRelatedService: TraktRelatedService,
@@ -186,6 +188,13 @@ class MetaDetailsViewModel @Inject constructor(
 
     private var idleTimerJob: Job? = null
     private var trailerFetchJob: Job? = null
+    private var themeMusicJob: Job? = null
+    private var themeMusicRequested = false
+
+    /** True from the start of the theme lookup until the theme has ended; the trailer waits for it. */
+    private val themeMusicBusy = MutableStateFlow(false)
+    private val _themeMusicUrl = MutableStateFlow<String?>(null)
+    val themeMusicUrl: StateFlow<String?> = _themeMusicUrl.asStateFlow()
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
@@ -336,6 +345,7 @@ class MetaDetailsViewModel @Inject constructor(
         hideLogo: Boolean,
         isBackgroundPlaying: Boolean = false
     ) {
+        if (isPlaying || isBackgroundPlaying) stopThemeMusic()
         _uiState.update { state ->
             if (state.isTrailerPlaying == isPlaying &&
                 state.isBackgroundTrailerPlaying == isBackgroundPlaying &&
@@ -1108,6 +1118,8 @@ class MetaDetailsViewModel @Inject constructor(
 
         // Calculate next to watch after meta is loaded
         reevaluateSeriesWatchedBadge()
+
+        fetchThemeMusic(meta)
 
         // Start fetching trailer after meta is loaded
         fetchTrailerUrl()
@@ -3272,6 +3284,42 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /** Looks the theme up once per visit; a title opened with its trailer already running has none. */
+    private fun fetchThemeMusic(meta: Meta) {
+        if (themeMusicRequested || trailerHandoffActive) return
+        themeMusicRequested = true
+        themeMusicBusy.value = true
+        themeMusicJob = viewModelScope.launch {
+            val url = if (trailerSettingsDataStore.settings.first().themeMusic) {
+                withTimeoutOrNull(THEME_MUSIC_LOOKUP_TIMEOUT_MS) { findThemeMusic(meta) }
+            } else {
+                null
+            }
+            _themeMusicUrl.value = url
+            themeMusicBusy.value = url != null
+        }
+    }
+
+    private suspend fun findThemeMusic(meta: Meta): String? {
+        val tmdbId = try {
+            tmdbService.ensureTmdbId(meta.id, meta.apiType, fallbackImdbId = meta.imdbId)?.toIntOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val year = meta.releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toInt() }
+        return themeMusicService.findThemeUrl(tmdbId, meta.apiType, meta.name, year)
+    }
+
+    /** Ends the theme for this visit, whether it finished or something else took over. */
+    fun stopThemeMusic() {
+        themeMusicRequested = true
+        themeMusicJob?.cancel()
+        _themeMusicUrl.value = null
+        themeMusicBusy.value = false
+    }
+
     private fun startIdleTimer() {
         idleTimerJob?.cancel()
         if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || trailerUrlIsExternal) return
@@ -3285,6 +3333,7 @@ class MetaDetailsViewModel @Inject constructor(
         idleTimerJob = viewModelScope.launch {
             val behind = trailerPlayInBackground || cardTrailer
             delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
+            themeMusicBusy.first { !it }
             setTrailerPlaybackState(
                 isPlaying = !behind,
                 showControls = false,
@@ -3322,6 +3371,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun handleLifecyclePause() {
+        stopThemeMusic()
         idleTimerJob?.cancel()
         isPlayButtonFocused = false
         dismissSharedTrailerOverlay()
@@ -3388,6 +3438,7 @@ class MetaDetailsViewModel @Inject constructor(
     private fun handleSharedTrailerSelected(trailer: MetaTrailer) {
         val ytId = trailer.ytId?.trim().orEmpty()
         val directUrl = trailer.url?.trim()?.takeIf { ytId.isBlank() && it.isNotBlank() }
+        stopThemeMusic()
         if (ytId.isBlank() && directUrl == null) {
             _uiState.update { state ->
                 state.copy(
