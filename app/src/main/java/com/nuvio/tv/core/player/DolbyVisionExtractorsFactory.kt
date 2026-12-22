@@ -197,8 +197,12 @@ private class DolbyVisionExtractor(
     private val stripHdr10PlusSei: Boolean = false
 ) : Extractor {
 
+    private var output: DolbyVisionExtractorOutput? = null
+
     override fun init(output: ExtractorOutput) {
-        delegate.init(DolbyVisionExtractorOutput(output, config, stripDvRpu, stripHdr10PlusSei))
+        val wrapped = DolbyVisionExtractorOutput(output, config, stripDvRpu, stripHdr10PlusSei)
+        this.output = wrapped
+        delegate.init(wrapped)
     }
 
     @Throws(IOException::class)
@@ -208,7 +212,11 @@ private class DolbyVisionExtractor(
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int =
         delegate.read(input, seekPosition)
 
-    override fun seek(position: Long, timeUs: Long) = delegate.seek(position, timeUs)
+    override fun seek(position: Long, timeUs: Long) {
+        // A half-read sample is dropped by the seek: so are its bytes held here.
+        output?.onSeek()
+        delegate.seek(position, timeUs)
+    }
 
     override fun release() = delegate.release()
 
@@ -224,6 +232,10 @@ private class DolbyVisionExtractorOutput(
     private val stripHdr10PlusSei: Boolean = false
 ) : ExtractorOutput {
 
+    private val videoTracks = ArrayList<NativeOptimizedVideoTrackOutput>()
+
+    fun onSeek() = videoTracks.forEach(NativeOptimizedVideoTrackOutput::onSeek)
+
     override fun track(id: Int, type: Int): TrackOutput {
         val track = delegate.track(id, type)
         return if (type == C.TRACK_TYPE_VIDEO) {
@@ -232,7 +244,7 @@ private class DolbyVisionExtractorOutput(
                 config = config,
                 stripDvRpu = stripDvRpu,
                 stripHdr10PlusSei = stripHdr10PlusSei
-            )
+            ).also { videoTracks += it }
         } else {
             track
         }
@@ -277,6 +289,10 @@ private class NativeOptimizedVideoTrackOutput(
             while (newSize < size) newSize = newSize shl 1
             inputScratch = ByteArray(newSize)
         }
+    }
+
+    fun onSeek() {
+        pendingLen = 0
     }
 
     override fun durationUs(durationUs: Long) = delegate.durationUs(durationUs)
