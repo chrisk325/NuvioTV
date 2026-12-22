@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.player
 
 import android.util.Log
 import com.nuvio.tv.core.player.OpenSubtitlesHasher
+import com.nuvio.tv.core.player.StreamAutoPlayPolicy
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -444,18 +445,18 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             streamAutoPlayFallbackActive = settings.streamAutoPlayFallbackActive
             streamAutoPlayFallbackMaxSources = settings.streamAutoPlayFallbackMaxSources
             streamAutoPlayFallbackStartupTimeoutSeconds = settings.streamAutoPlayFallbackStartupTimeoutSeconds
-            streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled
+            streamAutoPlayNextEpisodeEnabledSetting = StreamAutoPlayPolicy.autoPlaysNextEpisode(
+                playerSettings = settings,
+                isCloudLibrary = contentType.equals("cloud", ignoreCase = true)
+            )
             streamAutoPlayTimeoutSecondsSetting = settings.streamAutoPlayTimeoutSeconds
             preloadNextEpisodeSourcesSetting = settings.preloadNextEpisodeSources
             _uiState.update {
                 it.copy(
                     streamAutoPlayMode = settings.streamAutoPlayMode,
-                    streamAutoPlayNextEpisodeEnabled = settings.streamAutoPlayNextEpisodeEnabled,
-                    streamAutoPlayPreferBingeGroupForNextEpisode = settings.streamAutoPlayPreferBingeGroupForNextEpisode
+                    streamAutoPlayNextEpisodeEnabled = streamAutoPlayNextEpisodeEnabledSetting
                 )
             }
-            streamAutoPlayPreferBingeGroupForNextEpisodeSetting =
-                settings.streamAutoPlayPreferBingeGroupForNextEpisode
             nextEpisodeThresholdModeSetting = settings.nextEpisodeThresholdMode
             nextEpisodeThresholdPercentSetting = settings.nextEpisodeThresholdPercent
             nextEpisodeThresholdMinutesBeforeEndSetting = settings.nextEpisodeThresholdMinutesBeforeEnd

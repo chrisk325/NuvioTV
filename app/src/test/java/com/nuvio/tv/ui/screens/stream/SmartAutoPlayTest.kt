@@ -92,6 +92,18 @@ class SmartAutoPlayTest {
     }
 
     @Test
+    fun `the next episode does not start by itself while auto-play is off`() {
+        val off = PlayerSettings(
+            streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+            streamAutoPlayNextEpisodeEnabled = true
+        )
+        val on = off.copy(streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM)
+        assertEquals(false, StreamAutoPlayPolicy.autoPlaysNextEpisode(off, isCloudLibrary = false))
+        assertTrue(StreamAutoPlayPolicy.autoPlaysNextEpisode(off, isCloudLibrary = true))
+        assertTrue(StreamAutoPlayPolicy.autoPlaysNextEpisode(on, isCloudLibrary = false))
+    }
+
+    @Test
     fun `filters survive being saved`() {
         val filters = SmartStreamFilters(
             resolutions = setOf(SmartResolution.UHD4K),

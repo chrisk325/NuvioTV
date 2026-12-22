@@ -224,8 +224,8 @@ private fun PlayerUiState.returnFocusSeasonEpisode(completed: Boolean): Pair<Int
 
 internal fun playerBackTreatsSkipAsAutoPlay(
     streamAutoPlayMode: StreamAutoPlayMode,
-    preferBingeGroupForNextEpisode: Boolean
-): Boolean = streamAutoPlayMode != StreamAutoPlayMode.MANUAL || preferBingeGroupForNextEpisode
+    isCloudLibrary: Boolean
+): Boolean = streamAutoPlayMode != StreamAutoPlayMode.MANUAL || isCloudLibrary
 
 internal fun playerBackOpensCurrentEpisodeStreams(
     episodeChangedInPlace: Boolean,
@@ -307,7 +307,7 @@ fun PlayerScreen(
     var externalHandoffInProgress by remember { mutableStateOf(false) }
     val autoPlayEnabledForBack = playerBackTreatsSkipAsAutoPlay(
         streamAutoPlayMode = uiState.streamAutoPlayMode,
-        preferBingeGroupForNextEpisode = uiState.streamAutoPlayPreferBingeGroupForNextEpisode
+        isCloudLibrary = uiState.contentType.equals("cloud", ignoreCase = true)
     )
 
     val exitPlayer: () -> Unit = exitPlayer@{
@@ -351,8 +351,7 @@ fun PlayerScreen(
     val shouldConfirmNextEpisodeOnEnd =
         uiState.playbackEnded &&
             uiState.error == null &&
-            (uiState.streamAutoPlayMode != StreamAutoPlayMode.MANUAL ||
-                uiState.streamAutoPlayPreferBingeGroupForNextEpisode) &&
+            autoPlayEnabledForBack &&
             !uiState.streamAutoPlayNextEpisodeEnabled &&
             nextEpisodeForEndPrompt != null
     val returnToDetailsFromEndPrompt = {

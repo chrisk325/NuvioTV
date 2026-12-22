@@ -24,6 +24,14 @@ object StreamAutoPlayPolicy {
             playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
             playerSettings.streamAutoPlayReuseBingeGroup
 
+    /**
+     * Whether the player starts the next episode by itself. Only while auto-play picks streams: with
+     * it off, the next episode opens its stream list. A cloud library file has no list to open.
+     */
+    fun autoPlaysNextEpisode(playerSettings: PlayerSettings, isCloudLibrary: Boolean): Boolean =
+        playerSettings.streamAutoPlayNextEpisodeEnabled &&
+            (isCloudLibrary || playerSettings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL)
+
     fun isRegexSelectionConfigured(regexPattern: String): Boolean {
         val pattern = regexPattern.trim()
         if (pattern.isEmpty() || !pattern.any { it.isLetterOrDigit() }) return false

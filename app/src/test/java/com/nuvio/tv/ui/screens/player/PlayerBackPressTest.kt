@@ -8,10 +8,10 @@ import org.junit.Test
 class PlayerBackPressTest {
 
     @Test
-    fun `binge group reuse skip next then back does not open next episode streams`() {
+    fun `cloud library skip next then back does not open next episode streams`() {
         val autoPlay = playerBackTreatsSkipAsAutoPlay(
             streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
-            preferBingeGroupForNextEpisode = true
+            isCloudLibrary = true
         )
 
         assertTrue(autoPlay)
@@ -24,10 +24,10 @@ class PlayerBackPressTest {
     }
 
     @Test
-    fun `strict manual skip next still opens current episode streams`() {
+    fun `manual skip next still opens current episode streams`() {
         val autoPlay = playerBackTreatsSkipAsAutoPlay(
             streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
-            preferBingeGroupForNextEpisode = false
+            isCloudLibrary = false
         )
 
         assertFalse(autoPlay)
@@ -43,7 +43,7 @@ class PlayerBackPressTest {
     fun `first stream skip next does not open the stream screen`() {
         val autoPlay = playerBackTreatsSkipAsAutoPlay(
             streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM,
-            preferBingeGroupForNextEpisode = false
+            isCloudLibrary = false
         )
 
         assertTrue(autoPlay)
@@ -59,7 +59,7 @@ class PlayerBackPressTest {
     fun `same episode back does not open a different episode stream screen`() {
         val autoPlay = playerBackTreatsSkipAsAutoPlay(
             streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
-            preferBingeGroupForNextEpisode = false
+            isCloudLibrary = false
         )
 
         assertFalse(
