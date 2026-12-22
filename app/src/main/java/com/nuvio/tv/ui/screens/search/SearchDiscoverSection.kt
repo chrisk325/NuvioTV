@@ -18,6 +18,8 @@ import com.nuvio.tv.ui.screens.home.HeroBackdropState
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,12 +37,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +92,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.ui.res.stringResource
+import kotlin.math.floor
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.EmptyScreenState
@@ -321,7 +326,7 @@ private fun DiscoverDropdownPicker(
         CinemaFilterPicker(
             title, symbol, value, selectedValue, expanded, options,
             onExpandedChange, onSelect, blockFocus, modifier,
-            wrapValue = true, minMenuWidth = minMenuWidth
+            wrapValue = true, overArtwork = true, minMenuWidth = minMenuWidth
         )
         return
     }
@@ -410,7 +415,7 @@ private fun DiscoverDropdownPicker(
     }
 }
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun DiscoverGrid(
     items: List<MetaPreview>,
@@ -539,6 +544,9 @@ internal fun DiscoverGrid(
     val lowEnd = remember(context) { CinemaDevice.isLowEnd(context) }
 
     com.nuvio.tv.ui.components.CinemaMenuScroll {
+    val baseScroll = LocalBringIntoViewSpec.current
+    val rowScroll = remember(gridState, baseScroll) { RowsToTopSpec(gridState, baseScroll) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
     LazyVerticalGrid(
         state = gridState,
         columns = if (cinema) GridCells.FixedSize(
@@ -596,7 +604,7 @@ internal fun DiscoverGrid(
                     }
                 }
             )),
-        contentPadding = PaddingValues(top = if (cinema) 14.dp else 0.dp, bottom = NuvioTheme.spacing.xxl),
+        contentPadding = PaddingValues(top = if (cinema) CinemaGridTop else 0.dp, bottom = NuvioTheme.spacing.xxl),
         horizontalArrangement = Arrangement.spacedBy(if (cinema) CinemaTokens.CardGap else 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (cinema) 24.5.dp else NuvioTheme.spacing.lg)
     ) {
@@ -686,6 +694,7 @@ internal fun DiscoverGrid(
         }
     }
     }
+    }
 }
 
 /** Lets this element reach past its parent's sides, without moving anything around it. */
@@ -696,30 +705,73 @@ internal fun Modifier.bleed(start: Dp = 0.dp, end: Dp = 0.dp): Modifier = layout
     layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-before, 0) }
 }
 
-/** Posters scrolled up dissolve into the header instead of being cut off in a line below it. */
+/**
+ * Brings the focused row to where the first row rests, below the header, so the row before it is
+ * all the way out of sight instead of leaving its lower part above the focused one.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class RowsToTopSpec(
+    private val state: LazyGridState,
+    private val base: BringIntoViewSpec
+) : BringIntoViewSpec {
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: AnimationSpec<Float> = base.scrollAnimationSpec
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val layout = state.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull()
+            ?: return base.calculateScrollDistance(offset, size, containerSize)
+        // Worked out from the row the card's middle is in: the card itself grows while it takes
+        // focus, and a row that is still out of sight is not among the visible items.
+        val pitch = row.size.height + layout.mainAxisItemSpacing
+        if (pitch <= 0) return 0f
+        val middle = offset + size / 2f + layout.viewportStartOffset
+        return row.offset.y + floor((middle - row.offset.y) / pitch) * pitch
+    }
+}
+
+/** While rows move, the one leaving dissolves below the header. A row at rest is left untouched. */
 private fun Modifier.fadingTopEdge(state: LazyGridState): Modifier = this
     // The layer clips to its bounds, so it is widened to leave room for a focused card's edge.
     .bleed(start = GridEdgeRoom, end = GridEdgeRoom)
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
-        val height = GridTopFade.toPx()
-        val scrolled = if (state.firstVisibleItemIndex > 0) 1f
-            else (state.firstVisibleItemScrollOffset / height).coerceIn(0f, 1f)
-        if (scrolled > 0f) drawRect(
-            brush = Brush.verticalGradient(
-                listOf(Color.Black.copy(alpha = 1f - scrolled), Color.Black),
-                startY = 0f,
-                endY = height
-            ),
-            size = Size(size.width, height),
-            blendMode = BlendMode.DstIn
-        )
+        val layout = state.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull() ?: return@drawWithContent
+        val pitch = row.size.height + layout.mainAxisItemSpacing
+        val past = state.firstVisibleItemScrollOffset
+        // Where the row that is leaving ends. Only that row is faded, never the one after it.
+        val end = pitch - past - layout.mainAxisItemSpacing - layout.viewportStartOffset + 2.dp.toPx()
+        val strength = (past / GridFadeTravel.toPx()).coerceIn(0f, 1f)
+        if (strength > 0f && end > 0f) {
+            val height = minOf(GridTopFade.toPx(), end)
+            // The less of the row is left, the fainter all of it gets, so it is gone before it stops.
+            val left = height / GridTopFade.toPx()
+            fun kept(shown: Float) = Color.Black.copy(alpha = 1f - strength * (1f - shown * left))
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to kept(0f),
+                    0.25f to kept(0.16f),
+                    0.5f to kept(0.5f),
+                    0.75f to kept(0.84f),
+                    1f to kept(1f),
+                    startY = 0f,
+                    endY = height
+                ),
+                size = Size(size.width, height),
+                blendMode = BlendMode.DstIn
+            )
+        }
     }
     .padding(horizontal = GridEdgeRoom)
 
 private val GridEdgeRoom = 28.dp
-private val GridTopFade = 40.dp
+private val GridTopFade = 96.dp
+private val GridFadeTravel = 32.dp
+
+/** Room above the first row in Cinema: a focused poster grows about 16 dp past its top. */
+private val CinemaGridTop = 20.dp
 
 private sealed class DiscoverGridAction {
     object None : DiscoverGridAction()
