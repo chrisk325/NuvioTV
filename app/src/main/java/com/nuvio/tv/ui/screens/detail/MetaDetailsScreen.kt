@@ -546,6 +546,12 @@ internal fun MetaDetailsScreen(
     )
 
     val childOverlayVisible = LocalDetailChildOverlayVisible.current
+    val themeMusicUrl by viewModel.themeMusicUrl.collectAsStateWithLifecycle()
+    ThemeMusicEffect(
+        url = themeMusicUrl.takeUnless { suppressInitialPlayOnLoadContent },
+        paused = childOverlayVisible,
+        onFinished = viewModel::stopThemeMusic
+    )
     BackHandler(enabled = !childOverlayVisible) {
         if (selectedComment != null) {
             commentOverlayDirection = 0
