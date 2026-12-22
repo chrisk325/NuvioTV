@@ -609,10 +609,6 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setStreamAutoPlayNextEpisodeEnabled(enabled)
     }
 
-    suspend fun setStreamAutoPlayNextEpisodeFallbackEnabled(enabled: Boolean) {
-        playerSettingsDataStore.setStreamAutoPlayNextEpisodeFallbackEnabled(enabled)
-    }
-
     suspend fun setStreamAutoPlayFallbackOnFailure(enabled: Boolean) {
         playerSettingsDataStore.setStreamAutoPlayFallbackOnFailure(enabled)
     }

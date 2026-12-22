@@ -246,17 +246,6 @@ internal fun PlaybackUpNextSection(
         onToggle = { onUpdate { setStreamAutoPlayNextEpisodeEnabled(!settings.streamAutoPlayNextEpisodeEnabled) } }
     )
 
-    if (settings.streamAutoPlayNextEpisodeEnabled && settings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
-        SettingsToggleRow(
-            title = stringResource(R.string.autoplay_next_episode_fallback),
-            subtitle = stringResource(R.string.autoplay_next_episode_fallback_sub),
-            checked = settings.streamAutoPlayNextEpisodeFallbackEnabled,
-            onToggle = {
-                onUpdate { setStreamAutoPlayNextEpisodeFallbackEnabled(!settings.streamAutoPlayNextEpisodeFallbackEnabled) }
-            }
-        )
-    }
-
     SettingsActionRow(
         title = stringResource(R.string.autoplay_threshold_mode),
         subtitle = null,
@@ -312,24 +301,27 @@ internal fun PlaybackUpNextSection(
         }
     }
 
-    SettingsToggleRow(
-        title = stringResource(R.string.autoplay_prefer_binge_group),
-        subtitle = stringResource(R.string.autoplay_prefer_binge_group_sub),
-        checked = settings.streamAutoPlayPreferBingeGroupForNextEpisode,
-        onToggle = {
-            onUpdate {
-                setStreamAutoPlayPreferBingeGroupForNextEpisode(!settings.streamAutoPlayPreferBingeGroupForNextEpisode)
-            }
-        }
-    )
-
-    if (settings.streamAutoPlayPreferBingeGroupForNextEpisode) {
+    // These do nothing while auto-play is off.
+    if (settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
         SettingsToggleRow(
-            title = stringResource(R.string.autoplay_reuse_binge_group),
-            subtitle = stringResource(R.string.autoplay_reuse_binge_group_sub),
-            checked = settings.streamAutoPlayReuseBingeGroup,
-            onToggle = { onUpdate { setStreamAutoPlayReuseBingeGroup(!settings.streamAutoPlayReuseBingeGroup) } }
+            title = stringResource(R.string.autoplay_prefer_binge_group),
+            subtitle = stringResource(R.string.autoplay_prefer_binge_group_sub),
+            checked = settings.streamAutoPlayPreferBingeGroupForNextEpisode,
+            onToggle = {
+                onUpdate {
+                    setStreamAutoPlayPreferBingeGroupForNextEpisode(!settings.streamAutoPlayPreferBingeGroupForNextEpisode)
+                }
+            }
         )
+
+        if (settings.streamAutoPlayPreferBingeGroupForNextEpisode) {
+            SettingsToggleRow(
+                title = stringResource(R.string.autoplay_reuse_binge_group),
+                subtitle = stringResource(R.string.autoplay_reuse_binge_group_sub),
+                checked = settings.streamAutoPlayReuseBingeGroup,
+                onToggle = { onUpdate { setStreamAutoPlayReuseBingeGroup(!settings.streamAutoPlayReuseBingeGroup) } }
+            )
+        }
     }
 
     SettingsToggleRow(

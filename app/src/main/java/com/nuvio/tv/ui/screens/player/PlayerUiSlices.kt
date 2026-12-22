@@ -23,6 +23,26 @@ import com.nuvio.tv.ui.components.SourceChipItem
  * When a composable starts reading a new field, add it to its slice and mapper here.
  */
 
+/**
+ * The state without the values that tick while nothing on the player screen changes: where a seek
+ * has got to (the screen only asks whether there is one; the time line reads the position itself)
+ * and torrent numbers that are not shown.
+ */
+internal fun PlayerUiState.forPlayerScreen(): PlayerUiState {
+    val hiddenTorrentTicks = isTorrentStream && hideTorrentStats && !showLoadingOverlay && !isBuffering
+    if (pendingPreviewSeekPosition == null && !hiddenTorrentTicks) return this
+    val steady = if (pendingPreviewSeekPosition == null) this else copy(pendingPreviewSeekPosition = 0L)
+    if (!hiddenTorrentTicks) return steady
+    return steady.copy(
+        torrentDownloadSpeed = 0L,
+        torrentUploadSpeed = 0L,
+        torrentPeers = 0,
+        torrentSeeds = 0,
+        torrentBufferProgress = 0f,
+        torrentTotalProgress = 0f
+    )
+}
+
 @Immutable
 internal data class PlayerControlsUiState(
     val title: String,

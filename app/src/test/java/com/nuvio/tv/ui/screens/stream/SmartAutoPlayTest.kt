@@ -79,6 +79,31 @@ class SmartAutoPlayTest {
     }
 
     @Test
+    fun `a saved binge group does not auto-play while auto-play is off`() {
+        val off = PlayerSettings(
+            streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+            streamReuseLastLinkEnabled = false,
+            streamAutoPlayPreferBingeGroupForNextEpisode = true,
+            streamAutoPlayReuseBingeGroup = true
+        )
+        assertEquals(false, StreamAutoPlayPolicy.isEffectivelyEnabled(off))
+        assertEquals(false, StreamAutoPlayPolicy.reusesBingeGroup(off))
+        assertTrue(StreamAutoPlayPolicy.reusesBingeGroup(off.copy(streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM)))
+    }
+
+    @Test
+    fun `the next episode does not start by itself while auto-play is off`() {
+        val off = PlayerSettings(
+            streamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+            streamAutoPlayNextEpisodeEnabled = true
+        )
+        val on = off.copy(streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM)
+        assertEquals(false, StreamAutoPlayPolicy.autoPlaysNextEpisode(off, isCloudLibrary = false))
+        assertTrue(StreamAutoPlayPolicy.autoPlaysNextEpisode(off, isCloudLibrary = true))
+        assertTrue(StreamAutoPlayPolicy.autoPlaysNextEpisode(on, isCloudLibrary = false))
+    }
+
+    @Test
     fun `filters survive being saved`() {
         val filters = SmartStreamFilters(
             resolutions = setOf(SmartResolution.UHD4K),
