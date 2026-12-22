@@ -62,6 +62,33 @@ object AioMetadataRepository {
         )
     }
 
+    fun setStreamingPlace(serviceId: String, place: AioCatalogPlace) = update { settings ->
+        settings.copy(
+            streamingServices = when {
+                place == AioCatalogPlace.OFF -> settings.streamingServices - serviceId
+                serviceId in settings.streamingServices -> settings.streamingServices
+                else -> settings.streamingServices + serviceId
+            },
+            discoverOnlyStreaming = if (place == AioCatalogPlace.DISCOVER) {
+                settings.discoverOnlyStreaming + serviceId
+            } else {
+                settings.discoverOnlyStreaming - serviceId
+            },
+        )
+    }
+
+    fun setListPlace(listId: String, place: AioCatalogPlace) = update { settings ->
+        settings.copy(
+            customLists = settings.customLists.map { list ->
+                if (list.id == listId) {
+                    list.copy(enabled = place != AioCatalogPlace.OFF, showInHome = place != AioCatalogPlace.DISCOVER)
+                } else {
+                    list
+                }
+            },
+        )
+    }
+
     private fun loadFromDisk() {
         if (!AioMetadataStorage.isReady) {
             publish(AioMetadataSettings())

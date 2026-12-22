@@ -132,6 +132,8 @@ data class AioMetadataSettings(
     val enabledCatalogs: Set<String> = AioCatalogs.defaultEnabledKeys,
     /** Streaming service ids (AIOMetadata's, e.g. "nfx") whose movie and series catalogs are on. */
     val streamingServices: List<String> = emptyList(),
+    /** Those of [streamingServices] whose catalogs are only shown in Discover, not on Home. */
+    val discoverOnlyStreaming: Set<String> = emptySet(),
     /** Lists the user added as catalogs. */
     val customLists: List<AioCustomList> = emptyList(),
     /**
@@ -263,7 +265,25 @@ data class AioCustomList(
     /** "movie", "series" or "all": an MDBList or Trakt list can hold both. */
     val type: String = "all",
     val enabled: Boolean = true,
-)
+    /** False for a list that is only shown in Discover. */
+    val showInHome: Boolean = true,
+) {
+    val place: AioCatalogPlace
+        get() = when {
+            !enabled -> AioCatalogPlace.OFF
+            showInHome -> AioCatalogPlace.HOME
+            else -> AioCatalogPlace.DISCOVER
+        }
+}
+
+/** Where a streaming service's or custom list's catalogs show. HOME ones are in Discover too. */
+enum class AioCatalogPlace { HOME, DISCOVER, OFF }
+
+fun AioMetadataSettings.streamingPlace(serviceId: String): AioCatalogPlace = when (serviceId) {
+    !in streamingServices -> AioCatalogPlace.OFF
+    in discoverOnlyStreaming -> AioCatalogPlace.DISCOVER
+    else -> AioCatalogPlace.HOME
+}
 
 /** One catalog the built-in addon can offer. */
 data class AioCatalogDefinition(

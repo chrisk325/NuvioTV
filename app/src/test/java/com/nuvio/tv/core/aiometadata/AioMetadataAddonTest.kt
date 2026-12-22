@@ -196,6 +196,16 @@ class AioMetadataAddonTest {
         assertEquals("AIOMetadata - Netflix (Movies)", netflixMovies.name)
         assertTrue(catalogs.any { it.id == "streaming.nfx" && it.type == "series" })
         assertEquals(listOf("movie"), catalogs.filter { it.id == "list.abc" }.map { it.type })
+        assertTrue(catalogs.filter { it.id == "streaming.nfx" || it.id == "list.abc" }.all { it.showInHome })
+
+        val discoverOnly = AioMetadataAddon.catalogs(
+            settings.copy(
+                discoverOnlyStreaming = setOf("nfx"),
+                customLists = settings.customLists.map { it.copy(showInHome = false) },
+            ),
+        ).filter { it.id == "streaming.nfx" || it.id == "list.abc" }
+        assertEquals(3, discoverOnly.size)
+        assertTrue(discoverOnly.none { it.showInHome })
     }
 
     @Test

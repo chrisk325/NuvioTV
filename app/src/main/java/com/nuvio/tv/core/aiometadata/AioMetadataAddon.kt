@@ -161,6 +161,7 @@ object AioMetadataAddon {
                             id = AioStreamingServices.CATALOG_PREFIX + service.id,
                             name = AioCatalogEngine.withPrefix(settings, name),
                             extra = listOf(AioManifestExtra(name = "genre", options = genreOptions(AioGenreKind.TMDB_GENRE, type, options)), skip),
+                            showInHome = service.id !in settings.discoverOnlyStreaming,
                         ),
                     )
                 }
@@ -178,6 +179,7 @@ object AioMetadataAddon {
                             id = AioCatalogEngine.CUSTOM_LIST_PREFIX + list.id,
                             name = AioCatalogEngine.withPrefix(settings, list.name),
                             extra = listOf(skip),
+                            showInHome = list.showInHome,
                         ),
                     )
                 }

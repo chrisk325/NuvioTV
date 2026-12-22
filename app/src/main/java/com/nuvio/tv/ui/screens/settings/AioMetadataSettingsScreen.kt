@@ -62,6 +62,7 @@ import com.nuvio.tv.core.aiometadata.AioAnimeProvider
 import com.nuvio.tv.core.aiometadata.AioAnimeSearchProvider
 import com.nuvio.tv.core.aiometadata.AioArtChoice
 import com.nuvio.tv.core.aiometadata.AioArtSource
+import com.nuvio.tv.core.aiometadata.AioCatalogPlace
 import com.nuvio.tv.core.aiometadata.AioCatalogs
 import com.nuvio.tv.core.aiometadata.AioContentKind
 import com.nuvio.tv.core.aiometadata.AioCustomList
@@ -76,6 +77,7 @@ import com.nuvio.tv.core.aiometadata.AioPeopleSearchProvider
 import com.nuvio.tv.core.aiometadata.AioKeyKind
 import com.nuvio.tv.core.aiometadata.AioCatalogRefresh
 import com.nuvio.tv.core.aiometadata.hasKeyFor
+import com.nuvio.tv.core.aiometadata.streamingPlace
 import com.nuvio.tv.core.aiometadata.AioSeasonNumbering
 import com.nuvio.tv.core.aiometadata.AioSeriesProvider
 import com.nuvio.tv.core.aiometadata.AioStreamingServices
@@ -164,7 +166,7 @@ fun AioMetadataSettingsContent(
                     apiKeyItems(settings, dialogs)
                     catalogItems(settings, dialogs)
                     catalogRefreshItems(settings, dialogs)
-                    streamingItems(settings)
+                    streamingItems(settings, dialogs)
                     customListItems(settings, dialogs, listDraft)
                     catalogNameItems(settings, dialogs)
                 }
@@ -951,30 +953,22 @@ private fun LazyListScope.catalogNameItems(settings: AioMetadataSettings, dialog
     }
 }
 
-private fun LazyListScope.streamingItems(settings: AioMetadataSettings) {
+private fun LazyListScope.streamingItems(settings: AioMetadataSettings, dialogs: AioDialogs) {
     sectionHeader("aio_section_streaming", R.string.settings_aiometadata_section_streaming)
     item(key = "aio_streaming_note") {
         AioNote(title = null, text = stringResource(R.string.settings_aiometadata_section_streaming_description))
     }
     AioStreamingServices.all.forEach { service ->
         item(key = "aio_streaming_${service.id}") {
-            val checked = service.id in settings.streamingServices
-            SettingsToggleRow(
+            AioChoiceRow(
+                dialogs = dialogs,
                 title = service.name,
                 subtitle = service.country.ifBlank { stringResource(R.string.settings_aiometadata_any_region) },
-                checked = checked,
+                options = AioCatalogPlace.entries,
+                selected = settings.streamingPlace(service.id),
                 enabled = settings.enabled,
-                onToggle = {
-                    aioUpdate {
-                        it.copy(
-                            streamingServices = if (!checked) {
-                                (it.streamingServices + service.id).distinct()
-                            } else {
-                                it.streamingServices - service.id
-                            }
-                        )
-                    }
-                }
+                label = { catalogPlaceLabel(it) },
+                onSelect = { place -> AioMetadataRepository.setStreamingPlace(service.id, place) }
             )
         }
     }
@@ -1069,27 +1063,29 @@ private fun LazyListScope.customListItems(settings: AioMetadataSettings, dialogs
 }
 
 @Composable
-private fun AioCustomListRow(list: AioCustomList, dialogs: AioDialogs) {
-    val toggleLabel = if (list.enabled) {
-        stringResource(R.string.settings_aiometadata_list_disable)
-    } else {
-        stringResource(R.string.settings_aiometadata_list_enable)
+private fun catalogPlaceLabel(place: AioCatalogPlace): String = stringResource(
+    when (place) {
+        AioCatalogPlace.HOME -> R.string.settings_aiometadata_catalog_show_on_home
+        AioCatalogPlace.DISCOVER -> R.string.settings_aiometadata_catalog_discover_only
+        AioCatalogPlace.OFF -> R.string.settings_aiometadata_off
     }
+)
+
+@Composable
+private fun AioCustomListRow(list: AioCustomList, dialogs: AioDialogs) {
+    val places = AioCatalogPlace.entries
+    val placeLabels = places.map { catalogPlaceLabel(it) }
     val removeLabel = stringResource(R.string.settings_aiometadata_list_remove)
+    val selectedIndex = places.indexOf(list.place)
     SettingsActionRow(
         title = list.name,
         subtitle = "${listSourceLabel(list.source)} · ${list.reference}",
-        value = if (list.enabled) {
-            stringResource(R.string.settings_aiometadata_list_enabled)
-        } else {
-            stringResource(R.string.settings_aiometadata_list_disabled)
-        },
+        value = placeLabels[selectedIndex],
         onClick = {
-            dialogs.choice = AioChoice(list.name, null, listOf(toggleLabel, removeLabel), -1) { index ->
-                if (index == 0) {
-                    aioUpdate { settings ->
-                        settings.copy(customLists = settings.customLists.map { if (it.id == list.id) it.copy(enabled = !it.enabled) else it })
-                    }
+            dialogs.choice = AioChoice(list.name, null, placeLabels + removeLabel, selectedIndex) { index ->
+                val place = places.getOrNull(index)
+                if (place != null) {
+                    AioMetadataRepository.setListPlace(list.id, place)
                 } else {
                     aioUpdate { settings -> settings.copy(customLists = settings.customLists.filterNot { it.id == list.id }) }
                 }

@@ -3946,14 +3946,10 @@
     <string name="settings_aiometadata_list_reference">List URL or id</string>
     <string name="settings_aiometadata_list_name">Catalog name</string>
     <string name="settings_aiometadata_list_add_button">Add list</string>
-    <string name="settings_aiometadata_list_enable">Enable</string>
-    <string name="settings_aiometadata_list_disable">Disable</string>
     <string name="settings_aiometadata_list_remove">Remove</string>
     <!-- AIOMetadata settings: TV-only -->
     <string name="settings_aiometadata_title">AIOMetadata</string>
     <string name="settings_aiometadata_not_set">Not set</string>
-    <string name="settings_aiometadata_list_enabled">On</string>
-    <string name="settings_aiometadata_list_disabled">Off</string>
     <string name="settings_aiometadata_tvdb_add_show_title">Add a show by TVDB id</string>
     <string name="settings_aiometadata_tvdb_show_settings">Episode order: %1$s</string>
     <string name="settings_aiometadata_tvdb_show_settings_numbering">Episode order: %1$s · Seasons: %2$s</string>
