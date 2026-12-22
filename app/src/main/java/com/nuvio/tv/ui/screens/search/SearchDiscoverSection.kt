@@ -326,7 +326,7 @@ private fun DiscoverDropdownPicker(
         CinemaFilterPicker(
             title, symbol, value, selectedValue, expanded, options,
             onExpandedChange, onSelect, blockFocus, modifier,
-            wrapValue = true, minMenuWidth = minMenuWidth
+            wrapValue = true, overArtwork = true, minMenuWidth = minMenuWidth
         )
         return
     }

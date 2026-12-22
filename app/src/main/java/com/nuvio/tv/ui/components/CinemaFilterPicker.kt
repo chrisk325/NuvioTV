@@ -90,6 +90,7 @@ internal fun CinemaLibraryTab(
 /**
  * A pill that opens its choices in a glass menu over it. With [wrapValue] the pill is as wide as
  * its value needs, up to the room it has; otherwise it fills the width it is given.
+ * [overArtwork] makes it dark glass, to stay readable with pictures behind it.
  */
 @Composable
 internal fun CinemaFilterPicker(
@@ -104,6 +105,7 @@ internal fun CinemaFilterPicker(
     blockFocus: Boolean,
     modifier: Modifier,
     wrapValue: Boolean = false,
+    overArtwork: Boolean = false,
     minMenuWidth: Dp = 160.dp
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -122,7 +124,10 @@ internal fun CinemaFilterPicker(
         Row(
             (if (wrapValue) Modifier else Modifier.fillMaxWidth())
                 .graphicsLayer { scaleX = scale.value; scaleY = scaleX }
-                .glass(RoundedCornerShape(50), CinemaTokens.GlassFill) { light }
+                .glass(
+                    RoundedCornerShape(50),
+                    if (overArtwork) CinemaTokens.GlassControl else CinemaTokens.GlassFill
+                ) { light }
                 .onFocusChanged { focused = it.isFocused }
                 .focusProperties { canFocus = !blockFocus }
                 .cinemaFocusShape(RoundedCornerShape(50))
@@ -135,7 +140,7 @@ internal fun CinemaFilterPicker(
         ) {
             Icon(symbol, null, Modifier.size(20.dp), tint = ink)
             Column(Modifier.weight(1f, fill = !wrapValue)) {
-                Text(title, color = ink.copy(alpha = 0.68f), fontSize = 11.sp, lineHeight = 14.sp,
+                Text(title, color = ink.copy(alpha = if (overArtwork) 0.85f else 0.68f), fontSize = 11.sp, lineHeight = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(value, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                     lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
