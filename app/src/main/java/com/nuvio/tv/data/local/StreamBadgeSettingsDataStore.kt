@@ -2,6 +2,7 @@ package com.nuvio.tv.data.local
 
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.nuvio.tv.core.profile.ProfileManager
 import com.nuvio.tv.core.streams.StreamBadgeFilter
@@ -57,6 +58,11 @@ class StreamBadgeSettingsDataStore @Inject constructor(
     private val streamBadgePlacementKey = stringPreferencesKey("stream_badge_placement")
     private val showInPlayerKey = booleanPreferencesKey("show_badges_in_player")
     private val playerBadgeSourceKey = stringPreferencesKey("player_badge_source")
+    // The same names as in the mobile app's synced settings.
+    private val showStreamSearchKey = booleanPreferencesKey("show_stream_search")
+    private val showBestMatchCardKey = booleanPreferencesKey("show_best_match_card")
+    private val showQualityEdgeKey = booleanPreferencesKey("show_quality_edge")
+    private val cardTextScaleKey = intPreferencesKey("stream_card_text_scale")
     private val legacyDebridStreamBadgeRulesKey = stringPreferencesKey("debrid_stream_badge_rules")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -72,7 +78,15 @@ class StreamBadgeSettingsDataStore @Inject constructor(
             showAddonLogo = prefs[showAddonLogoKey] ?: true,
             badgePlacement = prefs[streamBadgePlacementKey].toStreamBadgePlacement(),
             showInPlayer = prefs[showInPlayerKey] ?: false,
-            playerBadgeSource = prefs[playerBadgeSourceKey].orEmpty()
+            playerBadgeSource = prefs[playerBadgeSourceKey].orEmpty(),
+            showStreamSearch = prefs[showStreamSearchKey] ?: true,
+            showBestMatchCard = prefs[showBestMatchCardKey] ?: true,
+            showQualityEdge = prefs[showQualityEdgeKey] ?: true,
+            cardTextScalePercent = (prefs[cardTextScaleKey] ?: StreamBadgeSettings.DEFAULT_CARD_TEXT_SCALE_PERCENT)
+                .coerceIn(
+                    StreamBadgeSettings.MIN_CARD_TEXT_SCALE_PERCENT,
+                    StreamBadgeSettings.MAX_CARD_TEXT_SCALE_PERCENT
+                )
         )
     }.shareIn(scope, SharingStarted.Eagerly, replay = 1)
 
@@ -107,6 +121,22 @@ class StreamBadgeSettingsDataStore @Inject constructor(
         store().edit { it[playerBadgeSourceKey] = source }
     }
 
+    suspend fun setShowStreamSearch(enabled: Boolean) {
+        store().edit { it[showStreamSearchKey] = enabled }
+    }
+
+    suspend fun setShowBestMatchCard(enabled: Boolean) {
+        store().edit { it[showBestMatchCardKey] = enabled }
+    }
+
+    suspend fun setShowQualityEdge(enabled: Boolean) {
+        store().edit { it[showQualityEdgeKey] = enabled }
+    }
+
+    suspend fun setCardTextScalePercent(percent: Int) {
+        store().edit { it[cardTextScaleKey] = percent }
+    }
+
     suspend fun setSettings(settings: StreamBadgeSettings) {
         store().edit {
             val normalized = settings.rules.normalized()
@@ -120,6 +150,10 @@ class StreamBadgeSettingsDataStore @Inject constructor(
             it[streamBadgePlacementKey] = settings.badgePlacement.name
             it[showInPlayerKey] = settings.showInPlayer
             it[playerBadgeSourceKey] = settings.playerBadgeSource
+            it[showStreamSearchKey] = settings.showStreamSearch
+            it[showBestMatchCardKey] = settings.showBestMatchCard
+            it[showQualityEdgeKey] = settings.showQualityEdge
+            it[cardTextScaleKey] = settings.cardTextScalePercent
         }
     }
 

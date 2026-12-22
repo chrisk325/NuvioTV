@@ -32,6 +32,7 @@ class DirectDebridStreamPreparer @Inject constructor(
         episode: Int?,
         playerSettings: PlayerSettings,
         installedAddonNames: Set<String>,
+        smartPick: ((List<Stream>) -> Stream?)? = null,
         onPrepared: (original: Stream, prepared: Stream) -> Unit
     ) {
         val settings = dataStore.settings.first()
@@ -42,7 +43,8 @@ class DirectDebridStreamPreparer @Inject constructor(
             streams = streams,
             limit = limit,
             playerSettings = playerSettings,
-            installedAddonNames = installedAddonNames
+            installedAddonNames = installedAddonNames,
+            smartPick = smartPick
         )
         for (stream in candidates) {
             if (!resolver.shouldResolveToPlayableStream(stream)) continue
@@ -77,7 +79,8 @@ class DirectDebridStreamPreparer @Inject constructor(
         streams: List<Stream>,
         limit: Int,
         playerSettings: PlayerSettings,
-        installedAddonNames: Set<String>
+        installedAddonNames: Set<String>,
+        smartPick: ((List<Stream>) -> Stream?)? = null
     ): List<Stream> {
         if (limit <= 0) return emptyList()
         val candidates = streams
@@ -93,7 +96,8 @@ class DirectDebridStreamPreparer @Inject constructor(
             source = playerSettings.streamAutoPlaySource,
             installedAddonNames = installedAddonNames,
             selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
-            selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins
+            selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+            smartPick = smartPick
         )
         if (autoPlaySelection?.let { it.isDirectDebrid() || it.isCachedLocalDebridTorrent() } == true) {
             candidates.firstOrNull { it.preparationKey() == autoPlaySelection.preparationKey() }

@@ -516,7 +516,10 @@ data class PlayerSettings(
 }
 
 enum class StreamAutoPlayMode {
-    MANUAL, FIRST_STREAM, REGEX_MATCH
+    MANUAL, FIRST_STREAM, REGEX_MATCH,
+
+    /** The stream that suits this TV best, by the Smart Streams preferences. */
+    SMART
 }
 
 enum class StreamAutoPlaySource {

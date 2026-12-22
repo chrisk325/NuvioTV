@@ -194,6 +194,10 @@ private fun LayoutSectionContent(
             onConfigureBadges = viewModel::startStreamBadgeQrMode,
             onShowInPlayerChange = viewModel::setShowBadgesInPlayer,
             onPlayerBadgeSourceSelected = viewModel::setPlayerBadgeSource,
+            onShowStreamSearchChange = viewModel::setShowStreamSearch,
+            onShowBestMatchCardChange = viewModel::setShowBestMatchCard,
+            onShowQualityEdgeChange = viewModel::setShowQualityEdge,
+            onCardTextScaleChange = viewModel::setCardTextScalePercent,
             configureBadgesFocusRequester = streamBadgeQrFocusRequester
         )
     }

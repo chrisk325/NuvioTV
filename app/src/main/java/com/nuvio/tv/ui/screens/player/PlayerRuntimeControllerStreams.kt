@@ -372,7 +372,8 @@ private fun PlayerRuntimeController.launchSourceDebridPreparationIfNeeded(
             season = season,
             episode = episode,
             playerSettings = playerSettings,
-            installedAddonNames = installedAddonNames
+            installedAddonNames = installedAddonNames,
+            smartPick = smartAutoPlayPicker(playerSettings, isEpisode = season != null && episode != null)
         ) { original, prepared ->
             replacePreparedSourceStream(original, prepared)
         }
@@ -1503,7 +1504,8 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
         source = settings.streamAutoPlaySource,
         installedAddonNames = installedAddonNames,
         selectedAddons = settings.streamAutoPlaySelectedAddons,
-        selectedPlugins = settings.streamAutoPlaySelectedPlugins
+        selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+        smartPick = smartAutoPlayPicker(settings, isEpisode = true)
     )
 }
 
@@ -1527,7 +1529,8 @@ private fun PlayerRuntimeController.launchEpisodeDebridPreparationIfNeeded(
             season = season,
             episode = episode,
             playerSettings = playerSettings,
-            installedAddonNames = installedAddonNames
+            installedAddonNames = installedAddonNames,
+            smartPick = smartAutoPlayPicker(playerSettings, isEpisode = season != null && episode != null)
         ) { original, prepared ->
             replacePreparedEpisodeStream(original, prepared)
         }
@@ -2164,6 +2167,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             } else {
                 playerSettings.streamAutoPlayRegex
             }
+            val smartPick = smartAutoPlayPicker(playerSettings, isEpisode = true)
             var selectedStream: Stream? = null
             var lastSuccessData: List<AddonStreams>? = null
             var autoSelectTriggered = false
@@ -2194,7 +2198,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         null
                     },
                     preferBingeGroupInSelection = playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode,
-                    bingeGroupOnly = bingeGroupOnlyManualMode
+                    bingeGroupOnly = bingeGroupOnlyManualMode,
+                    smartPick = smartPick
                 )
             }
 
@@ -2463,7 +2468,8 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
                 installedAddonNames = installedAddonNames,
                 triedKeys = triedKeys,
                 failedAddonName = failed.addonName,
-                failedInfoHash = failed.getEffectiveInfoHash()
+                failedInfoHash = failed.getEffectiveInfoHash(),
+                smartPick = smartAutoPlayPicker(settings, isEpisode = true)
             )?.also { next ->
                 Log.i(
                     PlayerRuntimeController.TAG,

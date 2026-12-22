@@ -8,14 +8,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.streams.STREAM_BADGE_IMPORT_LIMIT
 import com.nuvio.tv.core.streams.StreamBadgePlacement
+import com.nuvio.tv.core.streams.StreamBadgeSettings
 import com.nuvio.tv.domain.model.DetailImdbRatingsVisibility
 import com.nuvio.tv.domain.model.EpisodeOptionsOverlayStyle
+import com.nuvio.tv.ui.screens.stream.SmartStreamSettingsStore
 
 @Composable
 internal fun LayoutDetailPageSection(
@@ -174,6 +178,10 @@ internal fun LayoutStreamsSection(
     onConfigureBadges: () -> Unit,
     onShowInPlayerChange: (Boolean) -> Unit,
     onPlayerBadgeSourceSelected: (String) -> Unit,
+    onShowStreamSearchChange: (Boolean) -> Unit,
+    onShowBestMatchCardChange: (Boolean) -> Unit,
+    onShowQualityEdgeChange: (Boolean) -> Unit,
+    onCardTextScaleChange: (Int) -> Unit,
     configureBadgesFocusRequester: FocusRequester
 ) {
     var showPositionDialog by rememberSaveable { mutableStateOf(false) }
@@ -219,6 +227,44 @@ internal fun LayoutStreamsSection(
         subtitle = stringResource(R.string.settings_stream_addon_logo_description),
         checked = streamBadgeUiState.showAddonLogo,
         onToggle = { onShowAddonLogoChange(!streamBadgeUiState.showAddonLogo) }
+    )
+    val display = streamBadgeUiState.settings
+    val smartStore = SmartStreamSettingsStore.get(LocalContext.current)
+    val smartSettings by smartStore.state.collectAsStateWithLifecycle()
+    SettingsToggleRow(
+        title = stringResource(R.string.settings_smart_sorting_title),
+        subtitle = stringResource(R.string.settings_smart_sorting_description),
+        checked = smartSettings.smartSorting,
+        onToggle = { smartStore.update { it.copy(smartSorting = !it.smartSorting) } }
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.settings_stream_search_title),
+        subtitle = stringResource(R.string.settings_stream_search_description),
+        checked = display.showStreamSearch,
+        onToggle = { onShowStreamSearchChange(!display.showStreamSearch) }
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.settings_streams_best_match_card),
+        subtitle = stringResource(R.string.settings_streams_best_match_card_description),
+        checked = display.showBestMatchCard,
+        enabled = smartSettings.smartSorting,
+        onToggle = { onShowBestMatchCardChange(!display.showBestMatchCard) }
+    )
+    SettingsToggleRow(
+        title = stringResource(R.string.settings_streams_quality_edge),
+        subtitle = stringResource(R.string.settings_streams_quality_edge_description),
+        checked = display.showQualityEdge,
+        onToggle = { onShowQualityEdgeChange(!display.showQualityEdge) }
+    )
+    SliderSettingsItem(
+        title = stringResource(R.string.settings_stream_card_text_size_title),
+        subtitle = stringResource(R.string.settings_stream_card_text_size_description),
+        value = display.cardTextScalePercent,
+        valueText = "${display.cardTextScalePercent}%",
+        minValue = StreamBadgeSettings.MIN_CARD_TEXT_SCALE_PERCENT,
+        maxValue = StreamBadgeSettings.MAX_CARD_TEXT_SCALE_PERCENT,
+        step = StreamBadgeSettings.CARD_TEXT_SCALE_STEP_PERCENT,
+        onValueChange = onCardTextScaleChange
     )
 
     if (showPlayerBadgesDialog) {
