@@ -69,6 +69,17 @@ internal class DecodeOrderPtsVideoRenderer(
         return evaluation
     }
 
+    /** Lets [OmxDvPrimingAdapter] see the first pictures after a seek, and drop the undecodable ones. */
+    override fun shouldDiscardDecoderInputBuffer(buffer: DecoderInputBuffer): Boolean {
+        if (super.shouldDiscardDecoderInputBuffer(buffer)) return true
+        val dv = codec as? OmxDvPrimingAdapter ?: return false
+        if (dv.shouldDiscard(buffer, codecInputFormat, lastResetPositionUs > streamOffsetUs, configuration.tunneling)) {
+            buffer.clear()
+            return true
+        }
+        return false
+    }
+
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         super.onQueueInputBuffer(buffer)
         timestamps?.onInputQueued(buffer.timeUs)
