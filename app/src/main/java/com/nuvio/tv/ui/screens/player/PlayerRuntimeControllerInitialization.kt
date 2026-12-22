@@ -1034,11 +1034,13 @@ internal fun PlayerRuntimeController.initializePlayer(
                 playerSettings.forceOpticalPassthrough &&
                 playerSettings.decoderPriority != 0
             // Prefer FFmpeg/extension audio decoder on BT so multi-channel TrueHD/DTS always
-            // decode to stereo PCM even when the platform MediaCodec path is flaky.
+            // decode to stereo PCM even when the platform MediaCodec path is flaky. The same goes for a
+            // set number of channels: platform Dolby decoders may hand over stereo only, or be missing.
             val effectiveDecoderPriority = if (
                 hasTriedAudioPcmFallback ||
                 isForcePassthroughActive ||
-                isBluetoothAudioOutput
+                isBluetoothAudioOutput ||
+                playerSettings.limitsAudioChannels
             ) {
                 DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
             } else {
@@ -1088,9 +1090,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                 downmixLfeLevel = playerSettings.downmixLfeLevel.level,
                 forceOpticalPassthrough = isForcePassthroughActive,
                 bluetoothForcePcm = isBluetoothAudioOutput,
+                maxAudioChannels = playerSettings.effectiveAudioChannels.maxChannels,
                 playbackSpeedProvider = { _uiState.value.playbackSpeed },
                 initialForcePcm = hasTriedAudioPcmFallback || isBluetoothAudioOutput,
-                preferSoftwareAudioOnly = isBluetoothAudioOutput,
+                preferSoftwareAudioOnly = isBluetoothAudioOutput ||
+                    (playerSettings.limitsAudioChannels && !playerSettings.isPreferAppDecoder),
                 mapDv7ToHevc = mapDv7ToHevcEnabled,
                 vc1SoftwareDecode = vc1SoftwareDecodeActive,
                 plainVideoRenderers = isLiveTvStream,
@@ -2498,11 +2502,13 @@ private class SubtitleOffsetRenderersFactory(
     private val downmixLfeLevel: Float,
     private val forceOpticalPassthrough: Boolean,
     private val bluetoothForcePcm: Boolean = false,
+    /** The most channels that leave the sink, 0 for as decoded or passed through. */
+    private val maxAudioChannels: Int = 0,
     private val playbackSpeedProvider: () -> Float,
     private val initialForcePcm: Boolean = false,
     /**
      * When true, [EXTENSION_RENDERER_MODE_PREFER] applies to audio only — video stays on the
-     * platform MediaCodec path so Bluetooth PCM policy does not force software video decode.
+     * platform MediaCodec path so an audio-only need does not force software video decode.
      */
     private val preferSoftwareAudioOnly: Boolean = false,
     private val mapDv7ToHevc: Boolean = false,
@@ -2622,14 +2628,17 @@ private class SubtitleOffsetRenderersFactory(
         }
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(gainAudioProcessor, nightModeAudioProcessor))
+            .setAudioProcessors(
+                arrayOf(ChannelDownmixAudioProcessor(maxAudioChannels), gainAudioProcessor, nightModeAudioProcessor)
+            )
         val baseAudioSink = builder.build()
         // Audio sync hook: tap the base sink so the returned sink stays a PlaybackSpeedAwareAudioSink
         // and buildAudioRenderers keeps installing PlaybackSpeedAwareAudioRenderer.
         val playbackSpeedAwareAudioSink = PlaybackSpeedAwareAudioSink(
             sink = AudioSyncTaps.wrapAudioSink(baseAudioSink),
             initialForcePcm = initialForcePcm,
-            forcePcmForBluetooth = bluetoothForcePcm
+            forcePcmForBluetooth = bluetoothForcePcm,
+            forcePcmForChannels = maxAudioChannels > 0
         )
         playbackSpeedAwareAudioSink.setInitialPlaybackSpeed(playbackSpeedProvider())
         onPlaybackSpeedAwareAudioSinkCreated(playbackSpeedAwareAudioSink)

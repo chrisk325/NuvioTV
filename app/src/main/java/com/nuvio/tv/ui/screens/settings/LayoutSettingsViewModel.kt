@@ -617,6 +617,22 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch { streamBadgeSettingsDataStore.setPlayerBadgeSource(source) }
     }
 
+    fun setShowStreamSearch(enabled: Boolean) {
+        viewModelScope.launch { streamBadgeSettingsDataStore.setShowStreamSearch(enabled) }
+    }
+
+    fun setShowBestMatchCard(enabled: Boolean) {
+        viewModelScope.launch { streamBadgeSettingsDataStore.setShowBestMatchCard(enabled) }
+    }
+
+    fun setShowQualityEdge(enabled: Boolean) {
+        viewModelScope.launch { streamBadgeSettingsDataStore.setShowQualityEdge(enabled) }
+    }
+
+    fun setCardTextScalePercent(percent: Int) {
+        viewModelScope.launch { streamBadgeSettingsDataStore.setCardTextScalePercent(percent) }
+    }
+
     fun setStreamBadgePlacement(placement: StreamBadgePlacement) {
         viewModelScope.launch { streamBadgeSettingsDataStore.setStreamBadgePlacement(placement) }
     }

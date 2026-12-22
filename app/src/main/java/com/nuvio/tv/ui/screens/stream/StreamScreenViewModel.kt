@@ -77,8 +77,10 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import javax.inject.Inject
 
@@ -233,6 +235,12 @@ class StreamScreenViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val streamBadgeSettings = streamBadgeSettingsDataStore.settings
+
+    /** What Best match ranks for: this TV and the audio languages chosen for the player. */
+    internal val smartDevice = playerSettingsDataStore.playerSettings
+        .map { SmartDeviceProfile.of(context).withAudioLanguages(it, contentLanguage) }
+        .distinctUntilChanged()
+        .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     val playerPreference = playerSettingsDataStore.playerSettings
         .map { it.playerPreference }
@@ -435,6 +443,10 @@ class StreamScreenViewModel @Inject constructor(
         updateUiStateIfChanged { it.copy(isLoading = false) }
     }
 
+    /** How Smart auto-play picks for this title; null while another mode is chosen. */
+    private fun smartAutoPlayPicker(settings: PlayerSettings): ((List<Stream>) -> Stream?)? =
+        SmartAutoPlay.picker(context, settings, isEpisode = season != null && episode != null, contentLanguage)
+
     private fun shouldUseDirectAutoPlayFlow(
         playerPreference: PlayerPreference,
         streamAutoPlayMode: StreamAutoPlayMode
@@ -492,6 +504,7 @@ class StreamScreenViewModel @Inject constructor(
             }
 
             val directFlowActive = directAutoPlayFlowEnabledForSession
+            val smartPick = smartAutoPlayPicker(playerSettings)
             var resolvedAutoPlayTarget = false
 
             if (directFlowActive) {
@@ -501,7 +514,13 @@ class StreamScreenViewModel @Inject constructor(
                         showDirectAutoPlayOverlay = true,
                         autoPlayDecided = true,
                         directAutoPlayMessage = if (playerSettings.showPlayerLoadingStatus) {
-                            context.getString(R.string.stream_finding_source)
+                            context.getString(
+                                if (playerSettings.streamAutoPlayMode == StreamAutoPlayMode.SMART) {
+                                    R.string.smart_streams_autoplay_searching
+                                } else {
+                                    R.string.stream_finding_source
+                                }
+                            )
                         } else {
                             null
                         }
@@ -736,7 +755,8 @@ class StreamScreenViewModel @Inject constructor(
                         selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
                         selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                         preferredBingeGroup = persistedBingeGroup,
-                        preferBingeGroupInSelection = persistedBingeGroup != null
+                        preferBingeGroupInSelection = persistedBingeGroup != null,
+                        smartPick = smartPick
                     )
                 }
                 if (selectedAutoPlayStream != null) {
@@ -844,7 +864,8 @@ class StreamScreenViewModel @Inject constructor(
                         season = season,
                         episode = episode,
                         playerSettings = playerSettings,
-                        installedAddonNames = installedAddonOrder.toSet()
+                        installedAddonNames = installedAddonOrder.toSet(),
+                        smartPick = smartPick
                     ) { original, prepared ->
                         updateUiStateIfChanged { state ->
                             val updatedGroups = directDebridStreamPreparer.replacePreparedStream(
@@ -1014,10 +1035,15 @@ class StreamScreenViewModel @Inject constructor(
             //   from whatever streams arrived; if no match -> dismiss overlay.
             // - unlimited: check each addon response as it arrives; if a match
             //   is found use it immediately; otherwise keep waiting until all
-            //   addons finish or the hard timeout (60s) forces a fallback.
+            //   addons finish or the hard timeout (60s) forces a fallback. Smart
+            //   auto-play compares results, so there it waits for all of them
+            //   first, for as long as the hard timeout would.
             val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
+            val waitForAllAddons = isUnlimitedTimeout && playerSettings.streamAutoPlayMode == StreamAutoPlayMode.SMART
             if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
                 delay(timeoutMs)
+            } else if (waitForAllAddons) {
+                withTimeoutOrNull(DIRECT_AUTOPLAY_HARD_TIMEOUT_MS) { streamLoadInner.join() }
             }
             timeoutElapsed = true
             val directDebridLoadedByTimeout = !directDebridAvailable ||
@@ -1061,7 +1087,8 @@ class StreamScreenViewModel @Inject constructor(
             // teardown so the user lands in the manual stream list with whatever
             // results have already arrived.
             if (directFlowActive) {
-                delay(DIRECT_AUTOPLAY_HARD_TIMEOUT_MS)
+                // Waiting for every add-on has already used up the hard timeout.
+                if (!waitForAllAddons || resolvedAutoPlayTarget) delay(DIRECT_AUTOPLAY_HARD_TIMEOUT_MS)
                 // A resolved target that never actually started playback (e.g. a dead
                 // Reuse Last Link) leaves the loader up, since every earlier teardown is
                 // gated on !resolvedAutoPlayTarget. Only stuck if still foregrounded: a
@@ -1712,7 +1739,8 @@ class StreamScreenViewModel @Inject constructor(
                     installedAddonNames = autoPlayInstalledAddonNames,
                     triedKeys = triedKeys,
                     failedAddonName = failed.addonName,
-                    failedInfoHash = failed.getEffectiveInfoHash()
+                    failedInfoHash = failed.getEffectiveInfoHash(),
+                    smartPick = smartAutoPlayPicker(settings)
                 )?.also { next ->
                     Log.i(
                         TAG,

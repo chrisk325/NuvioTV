@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -441,12 +442,15 @@ fun StreamScreen(
             }
         }
     }
+    val smartDevice by viewModel.smartDevice.collectAsStateWithLifecycle(initialValue = null)
     val onFocusRestored = {
         restoreFocusedStream = false
         if (restoreSourceSelection) onSourceSelectionRestoreHandled()
     }
 
-    Box(
+    CompositionLocalProvider(
+        LocalStreamCardTextScale provides streamBadgeSettings.cardTextScalePercent / 100f
+    ) { Box(
         modifier = Modifier.fillMaxSize()
     ) {
         // Full screen backdrop; the Cinema page brings its own
@@ -502,7 +506,9 @@ fun StreamScreen(
                     if (uiState.sortMode != StreamSortMode.ADDON_ORDER) {
                         viewModel.onEvent(StreamScreenEvent.OnSortModeSelected(StreamSortMode.ADDON_ORDER))
                     }
-                }
+                },
+                display = streamBadgeSettings,
+                smartDevice = smartDevice
             )
         } else {
             // Content overlay
@@ -604,7 +610,7 @@ fun StreamScreen(
             )
         }
 
-    }
+    } }
 }
 
 @Composable
@@ -1447,6 +1453,7 @@ private fun StreamCard(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val textScale = LocalStreamCardTextScale.current
     val unknownStreamLabel = stringResource(R.string.stream_unknown)
     val streamName = remember(stream, unknownStreamLabel) { stream.getDisplayNameOrNull() ?: unknownStreamLabel }
     val streamDescription = remember(stream) { stream.getDisplayDescription() }
@@ -1546,7 +1553,7 @@ private fun StreamCard(
                         modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleMedium.copy(
                             textDirection = streamName.contentTextDirection()
-                        ),
+                        ).scaledBy(textScale),
                         color = NuvioTheme.colors.TextPrimary
                     )
                     if (label != null) {
@@ -1566,7 +1573,7 @@ private fun StreamCard(
                             modifier = Modifier.align(description.contentTextDirection().toAbsoluteAlignment()),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 textDirection = description.contentTextDirection()
-                            ),
+                            ).scaledBy(textScale),
                             color = NuvioTheme.extendedColors.textSecondary
                         )
                     }

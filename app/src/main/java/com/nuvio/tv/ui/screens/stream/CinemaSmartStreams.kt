@@ -269,6 +269,8 @@ internal object SmartStreamQuality {
     }
 
     private fun readInstant(stream: Stream, raw: String): SmartInstant {
+        // The user's own media server.
+        if (stream.serverTarget != null) return SmartInstant.YES
         when (stream.debridCacheStatus?.state) {
             StreamDebridCacheState.CACHED -> return SmartInstant.YES
             StreamDebridCacheState.NOT_CACHED -> return SmartInstant.NO
@@ -355,9 +357,20 @@ internal data class SmartDeviceProfile(
 internal object SmartStreamRanking {
     private const val HEAVY_4K_MBPS = 40.0
 
-    fun score(info: SmartStreamInfo, device: SmartDeviceProfile, isEpisode: Boolean): Double {
+    fun score(
+        info: SmartStreamInfo,
+        device: SmartDeviceProfile,
+        isEpisode: Boolean,
+        limit: SmartResolutionLimit = SmartResolutionLimit.AUTO
+    ): Double {
         val runtimeSeconds = if (isEpisode) 45 * 60 else 120 * 60
-        val targetLines = min(device.lines, device.maxComfortableLines)
+        val targetLines = when (limit) {
+            SmartResolutionLimit.AUTO -> min(device.lines, device.maxComfortableLines)
+            SmartResolutionLimit.P1080 -> 1080
+            SmartResolutionLimit.P4K -> 2160
+        }
+        // Asking for 4K overrides what this TV says it can show.
+        val mostLines = if (limit == SmartResolutionLimit.P4K) 2160 else device.maxComfortableLines
         val (sweetLow, sweetHigh) = when {
             targetLines <= 800 -> 1.5 to 5.0
             targetLines <= 1300 -> 4.0 to 12.0
@@ -374,7 +387,8 @@ internal object SmartStreamRanking {
 
         val lines = info.resolution?.lines
         score += if (lines == null) 15.0 else 30.0 * min(lines, targetLines).toDouble() / targetLines
-        if (lines != null && lines > device.maxComfortableLines) score -= 60.0
+        if (limit == SmartResolutionLimit.P1080 && lines != null && lines > 1080) score -= 25.0
+        if (lines != null && lines > mostLines) score -= 60.0
 
         val mbps = info.sizeBytes?.let { it * 8.0 / runtimeSeconds / 1_000_000.0 }
         score += when {
@@ -442,13 +456,18 @@ internal object SmartStreamRanking {
     }
 
     /** The stream that suits this TV best, leaving out cams and the like while anything else is there. */
-    fun best(streams: List<Stream>, device: SmartDeviceProfile, isEpisode: Boolean): Stream? {
+    fun best(
+        streams: List<Stream>,
+        device: SmartDeviceProfile,
+        isEpisode: Boolean,
+        limit: SmartResolutionLimit = SmartResolutionLimit.AUTO
+    ): Stream? {
         val scored = streams.mapIndexed { index, stream ->
             Triple(stream, SmartStreamQuality.cached(stream), index)
         }
         val decent = scored.filterNot { it.second.isLowQuality }.ifEmpty { scored }
         return decent.maxWithOrNull(
-            compareBy<Triple<Stream, SmartStreamInfo, Int>> { score(it.second, device, isEpisode) }.thenByDescending { it.third }
+            compareBy<Triple<Stream, SmartStreamInfo, Int>> { score(it.second, device, isEpisode, limit) }.thenByDescending { it.third }
         )?.first
     }
 }
@@ -498,19 +517,18 @@ internal data class SmartStreamFilters(
     }
 
     companion object {
-        private const val PREFS = "cinema_smart_streams"
-        private const val KEY = "filters"
+        /** Everything the add-ons sent, for when smart sorting is off. */
+        val Off = SmartStreamFilters(hideLowQuality = false)
 
-        fun load(context: Context): SmartStreamFilters =
-            decode(runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) }.getOrNull())
+        /** The sizes, in GB, a list can be kept under. */
+        val SizeChoicesGb = listOf(5, 10, 20, 30)
 
-        fun save(context: Context, filters: SmartStreamFilters) {
-            runCatching {
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, encode(filters)).apply()
-            }
-        }
+        val Saver = androidx.compose.runtime.saveable.Saver<SmartStreamFilters, String>(
+            save = { encode(it) },
+            restore = { decode(it) }
+        )
 
-        private fun encode(f: SmartStreamFilters): String = listOf(
+        fun encode(f: SmartStreamFilters): String = listOf(
             "res=${f.resolutions.joinToString(",") { it.name }}",
             "hdr=${f.hdr.joinToString(",") { it.name }}",
             "codec=${f.codecs.joinToString(",") { it.name }}",
@@ -521,7 +539,7 @@ internal data class SmartStreamFilters(
             "lowq=${if (f.hideLowQuality) 1 else 0}",
         ).joinToString(";")
 
-        private fun decode(value: String?): SmartStreamFilters {
+        fun decode(value: String?): SmartStreamFilters {
             if (value.isNullOrBlank()) return SmartStreamFilters()
             val map = value.split(';').mapNotNull { part ->
                 val index = part.indexOf('=')

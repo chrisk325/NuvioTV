@@ -95,6 +95,7 @@ private val localOnlyPlayerProfileSettingsKeys = setOf(
     "audio_amplification_db",
     "center_mix_level_db",
     "night_mode",
+    "audio_channels",
     "persist_audio_amplification",
     "remember_audio_delay_per_device",
     "experimental_dv5_to_dv81_enabled",

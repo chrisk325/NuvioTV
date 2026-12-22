@@ -63,15 +63,17 @@ fun EssentialPlaybackSettingsContent(
                         value = when (settings?.streamAutoPlayMode) {
                             StreamAutoPlayMode.FIRST_STREAM -> stringResource(R.string.stream_auto_play_first_stream)
                             StreamAutoPlayMode.MANUAL -> stringResource(R.string.stream_auto_play_manual_short)
-                            StreamAutoPlayMode.REGEX_MATCH -> stringResource(R.string.stream_auto_play_smart_match)
+                            StreamAutoPlayMode.REGEX_MATCH -> stringResource(R.string.autoplay_mode_regex)
+                            StreamAutoPlayMode.SMART -> stringResource(R.string.smart_streams_autoplay_mode)
                             null -> ""
                         },
                         onClick = {
                             val current = settings?.streamAutoPlayMode ?: StreamAutoPlayMode.MANUAL
-                            val next = if (current == StreamAutoPlayMode.MANUAL) {
-                                StreamAutoPlayMode.FIRST_STREAM
-                            } else {
-                                StreamAutoPlayMode.MANUAL
+                            val next = when (current) {
+                                StreamAutoPlayMode.MANUAL -> StreamAutoPlayMode.FIRST_STREAM
+                                StreamAutoPlayMode.FIRST_STREAM -> StreamAutoPlayMode.SMART
+                                StreamAutoPlayMode.REGEX_MATCH,
+                                StreamAutoPlayMode.SMART -> StreamAutoPlayMode.MANUAL
                             }
                             coroutineScope.launch { viewModel.setStreamAutoPlayMode(next) }
                         },

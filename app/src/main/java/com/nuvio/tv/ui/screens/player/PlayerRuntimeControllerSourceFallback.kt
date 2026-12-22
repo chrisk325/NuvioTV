@@ -6,6 +6,7 @@ import com.nuvio.tv.core.debrid.DirectDebridPlayableResult
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.screens.stream.SmartAutoPlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -111,7 +112,8 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
                 installedAddonNames = installedAddonNames,
                 triedKeys = sourceFallbackTriedKeys,
                 failedAddonName = failedAddonName,
-                failedInfoHash = failedInfoHash
+                failedInfoHash = failedInfoHash,
+                smartPick = smartAutoPlayPicker(settings, isEpisode = season != null && episode != null)
             )
             if (next == null) {
                 val searchDone = !sources.isLoadingSourceStreams &&
@@ -165,7 +167,8 @@ internal fun nextSourceFallbackCandidate(
     installedAddonNames: Set<String>,
     triedKeys: Set<String>,
     failedAddonName: String?,
-    failedInfoHash: String?
+    failedInfoHash: String?,
+    smartPick: ((List<Stream>) -> Stream?)? = null
 ): Stream? {
     val untried = streams.filterNot { stream ->
         stream.sourceFallbackKey() in triedKeys ||
@@ -179,9 +182,16 @@ internal fun nextSourceFallbackCandidate(
         source = settings.streamAutoPlaySource,
         installedAddonNames = installedAddonNames,
         selectedAddons = settings.streamAutoPlaySelectedAddons,
-        selectedPlugins = settings.streamAutoPlaySelectedPlugins
+        selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+        smartPick = smartPick
     )
 }
+
+/** How Smart auto-play picks for what this player plays; null while another mode is chosen. */
+internal fun PlayerRuntimeController.smartAutoPlayPicker(
+    settings: PlayerSettings,
+    isEpisode: Boolean
+): ((List<Stream>) -> Stream?)? = SmartAutoPlay.picker(context, settings, isEpisode, contentLanguage)
 
 /** Identifies a source across fresh, prepared and resolved copies of the same stream. */
 internal fun Stream.sourceFallbackKey(): String =

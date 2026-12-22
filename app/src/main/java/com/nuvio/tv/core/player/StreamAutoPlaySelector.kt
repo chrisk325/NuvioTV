@@ -99,6 +99,7 @@ object StreamAutoPlaySelector {
         return selectBingeGroupMatch(visible, targetBingeGroup)
     }
 
+    /** [smartPick] chooses between the playable streams in [StreamAutoPlayMode.SMART]. */
     fun selectAutoPlayStream(
         streams: List<Stream>,
         mode: StreamAutoPlayMode,
@@ -109,7 +110,8 @@ object StreamAutoPlaySelector {
         selectedPlugins: Set<String>,
         preferredBingeGroup: String? = null,
         preferBingeGroupInSelection: Boolean = false,
-        bingeGroupOnly: Boolean = false
+        bingeGroupOnly: Boolean = false,
+        smartPick: ((List<Stream>) -> Stream?)? = null
     ): Stream? {
         if (streams.isEmpty()) return null
 
@@ -162,6 +164,10 @@ object StreamAutoPlaySelector {
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
             StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) }
+            StreamAutoPlayMode.SMART -> {
+                val playable = candidateStreams.filter { isPlayable(it) }
+                if (smartPick != null) smartPick(playable) else playable.firstOrNull()
+            }
             StreamAutoPlayMode.REGEX_MATCH -> {
                 val pattern = regexPattern.trim()
 

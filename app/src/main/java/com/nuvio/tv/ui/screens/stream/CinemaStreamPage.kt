@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +74,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.nuvio.tv.R
+import com.nuvio.tv.core.streams.StreamBadgeSettings
 import com.nuvio.tv.core.party.PartySource
 import com.nuvio.tv.core.party.matches
 import com.nuvio.tv.domain.model.Stream
@@ -103,6 +105,8 @@ private val PanelShade = Brush.horizontalGradient(
     1f to Color.Black.copy(alpha = 0.18f)
 )
 private val SourceListTop = 146.dp
+/** What the row of the search bar, Sort and Filters takes. */
+private val ControlsHeight = 38.dp
 private val PosterWidth = 150.dp
 private val PosterHeight = 225.dp
 /** The left panel: logo, poster, the title's lines and the focused result's details. */
@@ -137,19 +141,34 @@ internal fun CinemaStreamPage(
     onSharedSelected: (Stream) -> Unit,
     onSelected: (Stream) -> Unit,
     onDownload: ((Stream) -> Unit)? = null,
-    onAddonOrder: () -> Unit = {}
+    onAddonOrder: () -> Unit = {},
+    display: StreamBadgeSettings = StreamBadgeSettings(),
+    smartDevice: SmartDeviceProfile? = null
 ) {
     val pageContext = LocalContext.current
     var language by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    // The smart filters, kept between titles as on mobile.
-    var filters by remember { mutableStateOf(SmartStreamFilters.load(pageContext)) }
-    val setFilters: (SmartStreamFilters) -> Unit = {
-        filters = it
-        SmartStreamFilters.save(pageContext, it)
+    val smartStore = remember { SmartStreamSettingsStore.get(pageContext) }
+    val smart by smartStore.state.collectAsStateWithLifecycle()
+    // The sort and filters start from the Smart Streams settings, and are kept there for the next
+    // title when that is on. With smart sorting off, the list is just what the add-ons sent.
+    var pickedFilters by rememberSaveable(stateSaver = SmartStreamFilters.Saver) {
+        mutableStateOf(smartStore.state.value.filters)
     }
-    val device = remember { SmartDeviceProfile.of(pageContext) }
-    var sort by rememberSaveable { mutableStateOf(CinemaSourceSort.ADDON_ORDER) }
+    val filters = if (smart.smartSorting) pickedFilters else SmartStreamFilters.Off
+    val setFilters: (SmartStreamFilters) -> Unit = { picked ->
+        pickedFilters = picked
+        smartStore.update { if (it.rememberChoices) it.copy(filters = picked) else it }
+    }
+    var pickedSort by rememberSaveable { mutableStateOf(smartStore.state.value.sort) }
+    val sort = if (smart.smartSorting) pickedSort else CinemaSourceSort.ADDON_ORDER
+    val systemDevice = remember { SmartDeviceProfile.of(pageContext) }
+    val device = smartDevice ?: systemDevice
+    val showBest = smart.smartSorting && display.showBestMatchCard
+    // Without the search bar, Sort and Filters, the add-ons and the results move up into their place.
+    val controls = smart.smartSorting || display.showStreamSearch
+    val controlsHeight = if (controls) 0.dp else ControlsHeight
+    val listTop = SourceListTop - controlsHeight
     // The list underneath may be in a sort remembered from the other layout; the default here is the add-ons' order.
     LaunchedEffect(Unit) { if (sort == CinemaSourceSort.ADDON_ORDER) onAddonOrder() }
     var menu by remember { mutableStateOf<SourceMenu?>(null) }
@@ -176,9 +195,11 @@ internal fun CinemaStreamPage(
     // The add-on order is the order results arrive in, so it needs no more of them than the default.
     val narrowed = language != null || filters.narrows || query.isNotBlank() ||
         (sort != CinemaSourceSort.RECOMMENDED && sort != CinemaSourceSort.ADDON_ORDER)
-    val shown = remember(sources, language, sort, filters, device, query) {
+    val shown = remember(sources, language, sort, filters, device, query, smart.resolutionLimit) {
         sources.filter { it.stream.matchesSearch(query) && filters.matches(SmartStreamQuality.cached(it.stream)) }
-            .pick(null, language, sort) { SmartStreamRanking.score(SmartStreamQuality.cached(it.stream), device, state.isEpisode) }
+            .pick(null, language, sort) {
+                SmartStreamRanking.score(SmartStreamQuality.cached(it.stream), device, state.isEpisode, smart.resolutionLimit)
+            }
     }
     // Results come a page at a time; a filter or a sort has to see all of them.
     LaunchedEffect(narrowed, state.filteredStreams.size) { if (narrowed) onMoreNeeded() }
@@ -188,11 +209,15 @@ internal fun CinemaStreamPage(
     }
     // Best match: of every add-on's results, the one that suits this TV best, shown large above the list.
     var best by remember { mutableStateOf<CinemaSource?>(null) }
-    LaunchedEffect(state.allStreams, device, state.isEpisode) {
+    LaunchedEffect(state.allStreams, device, state.isEpisode, showBest, smart.resolutionLimit) {
+        if (!showBest) {
+            best = null
+            return@LaunchedEffect
+        }
         val all = state.allStreams
         val episode = state.isEpisode
         best = withContext(Dispatchers.Default) {
-            SmartStreamRanking.best(all, device, episode)?.let { stream ->
+            SmartStreamRanking.best(all, device, episode, smart.resolutionLimit)?.let { stream ->
                 synchronized(known) { cinemaSources(listOf(stream), known).first() }
             }
         }
@@ -248,7 +273,7 @@ internal fun CinemaStreamPage(
                                     ?: shown.getOrNull(destination - leadRows)?.key ?: break
                                 val destinationRequester = sourceFocusRequesters.getOrPut(destinationKey) { FocusRequester() }
                                 val focusCentreInListPx = with(density) {
-                                    (HomeSourceFocusCentre - SourceListTop).toPx()
+                                    (HomeSourceFocusCentre - listTop).toPx()
                                 }
                                 val scrollOffsetPx = with(density) {
                                     (SourceRowHeight / 2).roundToPx() - focusCentreInListPx.roundToInt()
@@ -455,14 +480,15 @@ internal fun CinemaStreamPage(
         }
 
         // The search bar stays above the results, with Sort and Filters beside it.
-        Row(
+        if (controls) Row(
             Modifier
                 .padding(start = ContentStart, end = CinemaTokens.SideMargin, top = 62.dp)
                 .fillMaxWidth()
                 .focusGroup(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SourceSearchBar(
+            if (!display.showStreamSearch) Spacer(Modifier.weight(1f))
+            else SourceSearchBar(
                 query = query,
                 onQuery = {
                     query = it
@@ -470,60 +496,62 @@ internal fun CinemaStreamPage(
                 },
                 modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.width(10.dp))
-            SourcePill(
-                onClick = {
-                    menuRight = filterRight[0]
-                    menuFrom = SourceMenu.SORT
-                    menu = SourceMenu.SORT
-                },
-                selected = sort != CinemaSourceSort.ADDON_ORDER,
-                inset = 16.dp,
-                modifier = Modifier
-                    .widthIn(min = 132.dp)
-                    .focusRequester(sortPill)
-                    .onGloballyPositioned { filterRight[0] = it.boundsInRoot().right }
-            ) { ink ->
-                Icon(CinemaIcons.Sort, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
-                Text(
-                    stringResource(R.string.cinema_sources_sort),
-                    style = ControlPillText,
-                    color = ink.copy(alpha = 0.7f),
-                    maxLines = 1
-                )
-                Text(
-                    sortName(sort),
-                    style = ControlPillText,
-                    color = ink,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            SourcePill(
-                onClick = {
-                    menuRight = filterRight[1]
-                    menuFrom = SourceMenu.RESOLUTION
-                    menu = SourceMenu.ROOT
-                },
-                selected = filters.narrows || language != null,
-                inset = 16.dp,
-                modifier = Modifier
-                    .widthIn(min = 120.dp)
-                    .focusRequester(filterPill)
-                    .onGloballyPositioned { filterRight[1] = it.boundsInRoot().right }
-            ) { ink ->
-                Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
-                Text(stringResource(R.string.cinema_sources_filters), style = ControlPillText, color = ink, maxLines = 1)
-                val active = filters.activeCount + (if (language != null) 1 else 0)
-                if (active > 0) SourceCount(active.toString(), ink)
+            if (smart.smartSorting) {
+                Spacer(Modifier.width(10.dp))
+                SourcePill(
+                    onClick = {
+                        menuRight = filterRight[0]
+                        menuFrom = SourceMenu.SORT
+                        menu = SourceMenu.SORT
+                    },
+                    selected = sort != CinemaSourceSort.ADDON_ORDER,
+                    inset = 16.dp,
+                    modifier = Modifier
+                        .widthIn(min = 132.dp)
+                        .focusRequester(sortPill)
+                        .onGloballyPositioned { filterRight[0] = it.boundsInRoot().right }
+                ) { ink ->
+                    Icon(CinemaIcons.Sort, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
+                    Text(
+                        stringResource(R.string.cinema_sources_sort),
+                        style = ControlPillText,
+                        color = ink.copy(alpha = 0.7f),
+                        maxLines = 1
+                    )
+                    Text(
+                        sortName(sort),
+                        style = ControlPillText,
+                        color = ink,
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                SourcePill(
+                    onClick = {
+                        menuRight = filterRight[1]
+                        menuFrom = SourceMenu.RESOLUTION
+                        menu = SourceMenu.ROOT
+                    },
+                    selected = filters.narrows || language != null,
+                    inset = 16.dp,
+                    modifier = Modifier
+                        .widthIn(min = 120.dp)
+                        .focusRequester(filterPill)
+                        .onGloballyPositioned { filterRight[1] = it.boundsInRoot().right }
+                ) { ink ->
+                    Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
+                    Text(stringResource(R.string.cinema_sources_filters), style = ControlPillText, color = ink, maxLines = 1)
+                    val active = filters.activeCount + (if (language != null) 1 else 0)
+                    if (active > 0) SourceCount(active.toString(), ink)
+                }
             }
         }
 
         // The add-ons, one tab each.
         Row(
             Modifier
-                .padding(start = ContentStart - 18.dp, end = CinemaTokens.SideMargin, top = 100.dp)
+                .padding(start = ContentStart - 18.dp, end = CinemaTokens.SideMargin, top = 100.dp - controlsHeight)
                 .fillMaxWidth()
                 .focusGroup()
                 // Down goes back to the result that was left, not whichever is nearest the pill.
@@ -607,7 +635,7 @@ internal fun CinemaStreamPage(
         }
 
         val focusCentreInListPx = with(density) {
-            (HomeSourceFocusCentre - SourceListTop).toPx()
+            (HomeSourceFocusCentre - listTop).toPx()
         }
         val spec = remember(defaultBringIntoViewSpec, focusCentreInListPx) {
             object : BringIntoViewSpec {
@@ -621,7 +649,7 @@ internal fun CinemaStreamPage(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .padding(start = ContentStart - 20.dp, top = SourceListTop)
+                    .padding(start = ContentStart - 20.dp, top = listTop)
                     .fillMaxSize()
                     .focusGroup(),
                 contentPadding = PaddingValues(start = 20.dp, end = CinemaTokens.SideMargin, top = 9.dp, bottom = 27.dp),
@@ -636,6 +664,7 @@ internal fun CinemaStreamPage(
                             onClick = { onSharedSelected(sharedStream.stream) },
                             onSide = step,
                             onVertical = moveSourceFocus,
+                            showEdge = display.showQualityEdge,
                             modifier = Modifier
                                 .focusRequester(sourceFocusRequesters.getOrPut("\u0000shared") { FocusRequester() })
                                 .onFocusChanged { if (it.hasFocus) focusedSourceIndex = 0 }
@@ -675,6 +704,7 @@ internal fun CinemaStreamPage(
                         onLongPress = onDownload?.let { d -> { d(source.stream) } },
                         onSide = step,
                         onVertical = moveSourceFocus,
+                        showEdge = display.showQualityEdge,
                         modifier = Modifier
                             .focusRequester(sourceFocusRequesters.getOrPut(source.key) { FocusRequester() })
                             .onFocusChanged { if (it.hasFocus) focusedSourceIndex = index + leadRows }
@@ -813,8 +843,8 @@ internal fun CinemaStreamPage(
                         }
                 }
                 SourceMenu.SIZE -> {
-                    val labels = listOf(5, 10, 20, 30).associateWith { stringResource(R.string.cinema_filter_under_gb, it) }
-                    listOf<Int?>(null, 5, 10, 20, 30).map { gb ->
+                    val labels = SmartStreamFilters.SizeChoicesGb.associateWith { stringResource(R.string.cinema_filter_under_gb, it) }
+                    (listOf<Int?>(null) + SmartStreamFilters.SizeChoicesGb).map { gb ->
                         CinemaMenuRow.Choice("size:$gb", gb?.let { labels.getValue(it) } ?: any, filters.maxSizeGb == gb) {
                             setFilters(filters.copy(maxSizeGb = gb))
                             startOver()
@@ -824,7 +854,8 @@ internal fun CinemaStreamPage(
                 }
                 SourceMenu.SORT -> CinemaSourceSort.entries.map { option ->
                     CinemaMenuRow.Choice(option.name, sortName(option), sort == option) {
-                        sort = option
+                        pickedSort = option
+                        smartStore.update { if (it.rememberChoices) it.copy(sort = option) else it }
                         // The list underneath may be in a sort remembered from the other layout.
                         if (option == CinemaSourceSort.ADDON_ORDER) onAddonOrder()
                         startOver()
@@ -908,7 +939,7 @@ private fun menuName(menu: SourceMenu): String = stringResource(
 )
 
 @Composable
-private fun sortName(sort: CinemaSourceSort): String = stringResource(
+internal fun sortName(sort: CinemaSourceSort): String = stringResource(
     when (sort) {
         CinemaSourceSort.BEST_MATCH -> R.string.cinema_sources_best_match
         CinemaSourceSort.RECOMMENDED -> R.string.cinema_sources_recommended

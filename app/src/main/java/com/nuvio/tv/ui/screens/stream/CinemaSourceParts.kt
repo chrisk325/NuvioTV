@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -52,11 +53,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.StreamReleaseQuality
@@ -70,6 +73,15 @@ import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import java.util.Locale
 import kotlin.math.roundToInt
+
+/** How large stream cards show the name and description the add-on wrote, 1 being as designed. */
+internal val LocalStreamCardTextScale = staticCompositionLocalOf { 1f }
+
+internal fun TextStyle.scaledBy(scale: Float): TextStyle =
+    if (scale == 1f) this else copy(
+        fontSize = if (fontSize.isSpecified) fontSize * scale else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * scale else lineHeight
+    )
 
 internal object SourceText {
     val Heading = cinemaText(20f, 25f, FontWeight.Bold)
@@ -226,14 +238,16 @@ internal fun SourceRow(
     onSide: (Int) -> Unit,
     onVertical: (Int, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    showEdge: Boolean = true,
     onLongPress: (() -> Unit)? = null
 ) {
+    val textScale = LocalStreamCardTextScale.current
     var focused by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf(false) }
     val fill = animateColorAsState(if (focused) CinemaTokens.RowFocused else RowFill, tween(140), label = "sourceFill")
     val ink = if (focused) CinemaTokens.TextOnLight else Color.White
     val info = remember(source.stream) { SmartStreamQuality.cached(source.stream) }
-    val edge = remember(info) { streamQualityTier(info)?.edgeColor() }
+    val edge = remember(info, showEdge) { if (showEdge) streamQualityTier(info)?.edgeColor() else null }
     LightweightBoxCard(
         onClick = onClick,
         shape = RowShape,
@@ -351,11 +365,11 @@ internal fun SourceRow(
                 }
                 if (formatted) {
                     // The add-on's own formatter, every line of it, as it wrote them.
-                    if (formattedName != null) Text(formattedName, style = SourceText.Title, color = ink)
+                    if (formattedName != null) Text(formattedName, style = SourceText.Title.scaledBy(textScale), color = ink)
                     if (formattedText != null) {
                         Text(
                             formattedText,
-                            style = SourceText.Line,
+                            style = SourceText.Line.scaledBy(textScale),
                             color = ink.copy(alpha = 0.86f),
                             modifier = Modifier.padding(top = if (formattedName != null) 3.dp else 0.dp)
                         )
@@ -365,7 +379,7 @@ internal fun SourceRow(
                         text = releaseName(source.release)
                             ?.let { release -> listOfNotNull(release, source.codec).joinToString(" · ") }
                             ?: source.name.ifEmpty { stringResource(R.string.stream_unknown) },
-                        style = SourceText.Title,
+                        style = SourceText.Title.scaledBy(textScale),
                         color = ink
                     )
                     val languages = source.languages.take(3).map { languageName(it) }
@@ -374,7 +388,7 @@ internal fun SourceRow(
                         languages.joinToString(", ")
                     ).filter { it.isNotEmpty() }.joinToString(" · ")
                     if (detail.isNotEmpty()) {
-                        Text(detail, style = SourceText.Detail, color = ink.copy(alpha = 0.65f), modifier = Modifier.padding(top = 2.dp))
+                        Text(detail, style = SourceText.Detail.scaledBy(textScale), color = ink.copy(alpha = 0.65f), modifier = Modifier.padding(top = 2.dp))
                     }
                 }
                 SourceBadgeStrip(

@@ -94,6 +94,7 @@ internal fun PlaybackStreamSelectionSection(
             StreamAutoPlayMode.MANUAL -> stringResource(R.string.autoplay_mode_manual)
             StreamAutoPlayMode.FIRST_STREAM -> stringResource(R.string.autoplay_mode_first)
             StreamAutoPlayMode.REGEX_MATCH -> stringResource(R.string.autoplay_mode_regex)
+            StreamAutoPlayMode.SMART -> stringResource(R.string.smart_streams_autoplay_mode)
         },
         onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_MODE) }
     )
@@ -228,6 +229,8 @@ internal fun PlaybackStreamSelectionSection(
             onClick = { onOpenDialog(PlaybackDialog.REUSE_LAST_LINK_CACHE) }
         )
     }
+
+    SmartStreamPreferences()
 }
 
 @Composable
@@ -493,7 +496,8 @@ private fun StreamAutoPlayModeDialog(
     val options = listOf(
         SettingsPickerOption(StreamAutoPlayMode.MANUAL, stringResource(R.string.autoplay_mode_manual), stringResource(R.string.autoplay_mode_manual_desc)),
         SettingsPickerOption(StreamAutoPlayMode.FIRST_STREAM, stringResource(R.string.autoplay_mode_first), stringResource(R.string.autoplay_mode_first_desc)),
-        SettingsPickerOption(StreamAutoPlayMode.REGEX_MATCH, stringResource(R.string.autoplay_mode_regex), stringResource(R.string.autoplay_mode_regex_desc))
+        SettingsPickerOption(StreamAutoPlayMode.REGEX_MATCH, stringResource(R.string.autoplay_mode_regex), stringResource(R.string.autoplay_mode_regex_desc)),
+        SettingsPickerOption(StreamAutoPlayMode.SMART, stringResource(R.string.smart_streams_autoplay_mode), stringResource(R.string.smart_streams_autoplay_mode_description))
     )
 
     SettingsSingleChoiceDialog(
@@ -576,7 +580,7 @@ private fun StreamAutoPlaySourceDialog(
 }
 
 @Composable
-private fun StreamAutoPlayProviderSelectionDialog(
+internal fun StreamAutoPlayProviderSelectionDialog(
     title: String,
     allLabel: String,
     items: List<String>,
