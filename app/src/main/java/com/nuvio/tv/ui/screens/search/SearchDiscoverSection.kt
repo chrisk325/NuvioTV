@@ -54,12 +54,22 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import com.nuvio.tv.ui.theme.CinemaDevice
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,18 +150,47 @@ internal fun DiscoverSection(
             .padding(horizontal = if (cinema) CinemaTokens.SideMargin else NuvioTheme.spacing.xxxl),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
-        if (!cinema || showBuiltInHeader) Text(
-            text = stringResource(R.string.discover_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = if (showBuiltInHeader) NuvioTheme.colors.TextPrimary else Color.Transparent
-        )
-
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+            verticalAlignment = Alignment.Bottom
         ) {
+            Column(Modifier.weight(1f)) {
+                // Without the built-in header the navigation already names the screen.
+                if (showBuiltInHeader && selectedCatalog != null) Text(
+                    text = stringResource(R.string.discover_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NuvioTheme.colors.TextSecondary
+                )
+                Text(
+                    text = selectedCatalog?.catalogName ?: stringResource(R.string.discover_title),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                    color = NuvioTheme.colors.TextPrimary
+                )
+                selectedCatalog?.let { catalog ->
+                    val metadataSegments = buildList {
+                        add(catalog.addonName)
+                        if (uiState.catalogTypeSuffixEnabled) {
+                            localizedTypeLabel(catalog.type)
+                                .takeIf { it.isNotEmpty() }
+                                ?.let(::add)
+                        }
+                        uiState.selectedDiscoverGenre?.let { add(localizedGenreLabel(it)) }
+                    }
+                    Text(
+                        text = metadataSegments.joinToString(" • "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NuvioTheme.colors.TextSecondary
+                    )
+                }
+            }
+
             DiscoverDropdownPicker(
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.width(150.dp)
                     .focusRequester(filterFocusRequester),
                 title = stringResource(R.string.discover_filter_type),
                 symbol = CinemaGlyphs.Film,
@@ -173,7 +212,7 @@ internal fun DiscoverSection(
             )
 
             DiscoverDropdownPicker(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(200.dp),
                 title = stringResource(R.string.discover_filter_catalog),
                 symbol = CinemaGlyphs.Layers,
                 value = selectedCatalogLabel,
@@ -191,7 +230,7 @@ internal fun DiscoverSection(
             )
 
             DiscoverDropdownPicker(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(160.dp),
                 title = stringResource(R.string.discover_filter_genre),
                 symbol = CinemaGlyphs.Grid,
                 value = selectedGenreLabel,
@@ -209,25 +248,6 @@ internal fun DiscoverSection(
                     expandedPicker = null
                 },
                 blockFocus = blockFilterFocus
-            )
-        }
-
-        selectedCatalog?.let { catalog ->
-            val metadataSegments = buildList {
-                add(catalog.addonName)
-                if (uiState.catalogTypeSuffixEnabled) {
-                    localizedTypeLabel(catalog.type)
-                        .takeIf { it.isNotEmpty() }
-                        ?.let(::add)
-                }
-                uiState.selectedDiscoverGenre?.let { add(localizedGenreLabel(it)) }
-            }
-            Text(
-                text = metadataSegments.joinToString(" • "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = NuvioTheme.colors.TextSecondary
             )
         }
 
@@ -542,6 +562,9 @@ internal fun DiscoverGrid(
     // and was causing focus to jump to a different column after long drags.
     var fastScrollStartColumn by remember { mutableStateOf<Int?>(null) }
 
+    val context = LocalContext.current
+    val lowEnd = remember(context) { CinemaDevice.isLowEnd(context) }
+
     com.nuvio.tv.ui.components.CinemaMenuScroll {
     LazyVerticalGrid(
         state = gridState,
@@ -550,7 +573,9 @@ internal fun DiscoverGrid(
         ) else GridCells.Adaptive(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .then(if (lowEnd) Modifier else Modifier.fadingTopEdge(gridState))
+            .fillMaxSize()
             .focusRestorer { focusedItemRequester }
             .then(if (cinema) Modifier.dpadRepeatThrottle() else Modifier.dpadVerticalFastScroll(
                 scrollableState = gridState,
@@ -689,6 +714,39 @@ internal fun DiscoverGrid(
     }
     }
 }
+
+/** Lets this element reach past its parent's sides, without moving anything around it. */
+internal fun Modifier.bleed(start: Dp = 0.dp, end: Dp = 0.dp): Modifier = layout { measurable, constraints ->
+    val before = start.roundToPx()
+    val width = constraints.maxWidth + before + end.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-before, 0) }
+}
+
+/** Posters scrolled up dissolve into the header instead of being cut off in a line below it. */
+private fun Modifier.fadingTopEdge(state: LazyGridState): Modifier = this
+    // The layer clips to its bounds, so it is widened to leave room for a focused card's edge.
+    .bleed(start = GridEdgeRoom, end = GridEdgeRoom)
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val height = GridTopFade.toPx()
+        val scrolled = if (state.firstVisibleItemIndex > 0) 1f
+            else (state.firstVisibleItemScrollOffset / height).coerceIn(0f, 1f)
+        if (scrolled > 0f) drawRect(
+            brush = Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 1f - scrolled), Color.Black),
+                startY = 0f,
+                endY = height
+            ),
+            size = Size(size.width, height),
+            blendMode = BlendMode.DstIn
+        )
+    }
+    .padding(horizontal = GridEdgeRoom)
+
+private val GridEdgeRoom = 28.dp
+private val GridTopFade = 40.dp
 
 private sealed class DiscoverGridAction {
     object None : DiscoverGridAction()

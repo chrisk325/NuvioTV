@@ -29,7 +29,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import com.nuvio.tv.ui.theme.CinemaDevice
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -47,6 +56,8 @@ import kotlin.math.roundToInt
 fun DiscoverScreen(
     viewModel: SearchViewModel = hiltViewModel(),
     showBuiltInHeader: Boolean = true,
+    /** Room the sidebar takes beside this screen. The poster wall runs on beneath it. */
+    startInset: Dp = 0.dp,
     onNavigateToDetail: (String, String, String) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -113,6 +124,7 @@ fun DiscoverScreen(
                 icon = CinemaGlyphs.Search
             )
         } else {
+            DiscoverPosterWall(uiState, startInset)
             DiscoverSection(
                 uiState = uiState,
                 posterCardStyle = posterCardStyle,
@@ -151,7 +163,7 @@ fun DiscoverScreen(
                 onItemLongPress = { item, addonBaseUrl ->
                     viewModel.posterOptions.show(item, addonBaseUrl)
                 },
-                modifier = Modifier.padding(top = if (cinema && !showBuiltInHeader) LibraryTop else NuvioTheme.spacing.lg)
+                modifier = Modifier.padding(top = LibraryTop)
             )
         }
 
@@ -168,3 +180,33 @@ fun DiscoverScreen(
         )
     }
 }
+
+/** The drifting posters behind the pinned header, dissolving into the page above the grid. */
+@Composable
+private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp) {
+    val context = LocalContext.current
+    val posters = rememberPosterWallPosters(
+        selection = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}",
+        items = uiState.discoverResults,
+        isLoading = uiState.discoverLoading
+    )
+    PosterWall(
+        posters = posters,
+        // Weak devices keep the wall but hold it still.
+        moving = !CinemaDevice.isLowEnd(context),
+        modifier = Modifier
+            .bleed(start = startInset)
+            .fillMaxWidth()
+            .height(DiscoverWallHeight)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                val fade = posterWallFade(start = 0.1f, end = 0.95f, strength = 0.75f)
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(fade, blendMode = BlendMode.DstIn)
+                }
+            }
+    )
+}
+
+private val DiscoverWallHeight = 240.dp
