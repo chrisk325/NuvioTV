@@ -90,8 +90,12 @@ import com.nuvio.tv.reshaped.livetv.LiveTvPreferences
 import com.nuvio.tv.reshaped.livetv.LiveTvProgramme
 import com.nuvio.tv.reshaped.livetv.LiveTvRepository
 import com.nuvio.tv.reshaped.livetv.LiveTvUiState
+import com.nuvio.tv.ui.components.CinemaContextMenu
+import com.nuvio.tv.ui.components.CinemaMenuItem
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.NuvioScrollDefaults
+import com.nuvio.tv.ui.theme.CinemaGlyphs
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1349,6 +1353,27 @@ internal fun LiveTvChannelOptionsDialog(
     onShowInGuide: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val filter = filterFor(filterKey)
+    val custom = (filter as? LiveTvFilter.Custom)?.let { f -> uiState.customLists.firstOrNull { it.id == f.id } }
+    val favorite = channel.streamUrl in uiState.favoriteUrls
+    val programme = uiState.currentProgrammes[channel.guideKey]
+    if (LocalCinemaStyle.current) {
+        LiveTvChannelMenu(
+            channel = channel,
+            favorite = favorite,
+            customListId = custom?.id,
+            customListName = custom?.name,
+            canMove = canMove,
+            recent = filter == LiveTvFilter.Recent,
+            onWatch = onWatch,
+            onAddToPlaylist = onAddToPlaylist,
+            onPickSeveral = onPickSeveral,
+            onMove = onMove,
+            onShowInGuide = onShowInGuide,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         repeat(5) {
@@ -1356,10 +1381,6 @@ internal fun LiveTvChannelOptionsDialog(
             if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect
         }
     }
-    val filter = filterFor(filterKey)
-    val custom = (filter as? LiveTvFilter.Custom)?.let { f -> uiState.customLists.firstOrNull { it.id == f.id } }
-    val favorite = channel.streamUrl in uiState.favoriteUrls
-    val programme = uiState.currentProgrammes[channel.guideKey]
     NuvioDialog(
         onDismiss = onDismiss,
         title = channel.name,
@@ -1443,6 +1464,79 @@ internal fun LiveTvChannelOptionsDialog(
             )
         }
     }
+}
+
+/** [LiveTvChannelOptionsDialog] in Cinema mode: the held channel grows in place beside its menu. */
+@Composable
+private fun LiveTvChannelMenu(
+    channel: LiveTvChannel,
+    favorite: Boolean,
+    customListId: String?,
+    customListName: String?,
+    canMove: Boolean,
+    recent: Boolean,
+    onWatch: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onPickSeveral: () -> Unit,
+    onMove: () -> Unit,
+    onShowInGuide: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val watch = stringResource(R.string.live_tv_option_watch)
+    val showInGuide = stringResource(R.string.live_tv_option_show_in_guide)
+    val toggleFavorite = stringResource(if (favorite) R.string.live_tv_favorite_remove else R.string.live_tv_favorite_add)
+    val addToPlaylist = stringResource(R.string.live_tv_option_add_playlist)
+    val removeFromList = stringResource(R.string.live_tv_remove_from_list, customListName.orEmpty())
+    val move = stringResource(R.string.live_tv_option_move)
+    val pickSeveral = stringResource(R.string.live_tv_option_pick_several)
+    val removeRecent = stringResource(R.string.live_tv_option_remove_recent)
+    val clearRecent = stringResource(R.string.live_tv_option_clear_recent)
+    val hide = stringResource(R.string.live_tv_option_hide_channel)
+    CinemaContextMenu(
+        title = channel.name,
+        onDismiss = onDismiss,
+        items = buildList {
+            add(CinemaMenuItem(watch, CinemaGlyphs.Play, onClick = onWatch))
+            add(CinemaMenuItem(showInGuide, CinemaGlyphs.Calendar, onClick = onShowInGuide))
+            add(
+                CinemaMenuItem(toggleFavorite, if (favorite) CinemaGlyphs.Star else CinemaGlyphs.StarLine, startsGroup = true) {
+                    LiveTvRepository.toggleFavorite(channel)
+                    onDismiss()
+                }
+            )
+            add(CinemaMenuItem(addToPlaylist, CinemaGlyphs.Plus, onClick = onAddToPlaylist))
+            if (customListId != null) {
+                add(
+                    CinemaMenuItem(removeFromList, CinemaGlyphs.Minus) {
+                        LiveTvRepository.removeFromCustomList(customListId, channel.streamUrl)
+                        onDismiss()
+                    }
+                )
+                if (canMove) add(CinemaMenuItem(move, CinemaGlyphs.Grip, onClick = onMove))
+            }
+            add(CinemaMenuItem(pickSeveral, CinemaGlyphs.TickCircle, onClick = onPickSeveral))
+            if (recent) {
+                add(
+                    CinemaMenuItem(removeRecent, CinemaGlyphs.Close, startsGroup = true) {
+                        LiveTvRepository.removeRecentChannel(channel)
+                        onDismiss()
+                    }
+                )
+                add(
+                    CinemaMenuItem(clearRecent, CinemaGlyphs.Trash) {
+                        LiveTvRepository.clearRecentChannels()
+                        onDismiss()
+                    }
+                )
+            }
+            add(
+                CinemaMenuItem(hide, CinemaGlyphs.EyeOff, startsGroup = !recent) {
+                    LiveTvRepository.setChannelsHidden(listOf(channel), true)
+                    onDismiss()
+                }
+            )
+        }
+    )
 }
 
 @Composable
