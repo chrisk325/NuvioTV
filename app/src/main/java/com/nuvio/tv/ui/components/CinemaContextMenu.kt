@@ -1,5 +1,28 @@
 package com.nuvio.tv.ui.components
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.roundToInt
+import com.nuvio.tv.domain.model.PosterShape
+import coil3.request.crossfade
+import coil3.request.ImageRequest
+import coil3.compose.AsyncImage
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import android.view.View
+import android.os.Build
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import android.view.KeyEvent as AndroidKeyEvent
@@ -52,7 +75,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,6 +102,10 @@ internal object CinemaMenuAnchor {
     interface Card {
         val hasFocus: Boolean
         fun windowBounds(): Rect?
+        /** The corner radius it is drawn with, in pixels. */
+        fun cornerRadius(): Float
+        /** The root view of the window it is in. */
+        val root: View?
         fun pulse()
     }
 
@@ -98,6 +124,23 @@ internal object CinemaMenuAnchor {
     }
 
     fun current(): Card? = card?.get()
+
+    // Focused elements that are not cards: buttons, tabs, avatars. Those of a dialog come and go on
+    // top of the one that keeps the focus in the page beneath, so the last one alive is wanted.
+    private val surfaces = ArrayList<WeakReference<Card>>()
+
+    fun addSurface(value: Card) {
+        removeSurface(value)
+        surfaces += WeakReference(value)
+    }
+
+    fun removeSurface(value: Card) {
+        surfaces.removeAll { it.get().let { surface -> surface == null || surface === value } }
+    }
+
+    /** The element that has focus right now, card or not: the one a held Select belongs to. */
+    fun held(): Card? = current()?.takeIf { it.hasFocus }
+        ?: surfaces.lastOrNull { it.get()?.let { surface -> surface.hasFocus && surface.windowBounds() != null } == true }?.get()
 }
 
 @Immutable
@@ -105,6 +148,8 @@ class CinemaMenuItem(
     val label: String,
     val icon: ImageVector,
     val enabled: Boolean = true,
+    /** Sets this item and those after it apart from the ones above. */
+    val startsGroup: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -122,21 +167,52 @@ private val MenuGap = 18.dp
 private val ScreenEdge = 28.dp
 
 /**
- * The menu a held Select opens. It grows out of the card it belongs to, over a dimmed screen. It is
- * its own window, so focus cannot leave it and Back closes it.
+ * The menu a held Select opens. The held card grows where it stands, over a blurred and dimmed
+ * still of the screen, and the menu opens on the side of it that has room. It is its own window, so
+ * focus cannot leave it and Back closes it.
+ *
+ * [artwork] is the picture of a plain poster card, loaded again at the size the card grows to. Every
+ * other card is shown from what was on screen.
  */
 @Composable
 fun CinemaContextMenu(
     title: String,
     items: List<CinemaMenuItem>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    artwork: String? = null
 ) {
-    val anchor = remember { CinemaMenuAnchor.current()?.windowBounds() }
+    val activity = LocalContext.current.findActivity()
+    val held = remember {
+        // A card inside another dialog is not in the activity's window, so it cannot be copied from it.
+        CinemaMenuAnchor.held()?.takeIf { it.root != null && it.root === activity?.window?.peekDecorView() }
+    }
+    val border = with(LocalDensity.current) { CinemaFocusBorderWidth.toPx() }
+    val anchor = remember {
+        val bounds = (held ?: CinemaMenuAnchor.current())?.windowBounds()?.takeUnless { it.isEmpty }
+        // Leaves the focus border behind: the menu has the focus now.
+        if (held == null) bounds else bounds?.deflate(border)?.takeIf { it.width > 1f && it.height > 1f }
+    }
+    val poster = artwork?.takeIf { !it.isBlank() && anchor != null && anchor.height > anchor.width * 1.2f }
+    val lifts = held != null && anchor != null && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O || poster != null)
+    val corner = remember { if (held == null) 0f else (held.cornerRadius() - border).coerceAtLeast(0f) }
     val glass = rememberGlassSnapshot(active = true)
-    LaunchedEffect(Unit) { CinemaMenuAnchor.current()?.pulse() }
+    var still by remember { mutableStateOf<ImageBitmap?>(null) }
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (lifts && anchor != null && activity != null) {
+            still = captureRegion(activity, anchor)
+            // Only now, or the copy would catch the card mid-squeeze.
+            held?.pulse()
+            grow.animateTo(1f, CardGrowSpring)
+        } else {
+            CinemaMenuAnchor.current()?.pulse()
+        }
+    }
 
+    // Back closes through the window, which is outside the content that animates the closing.
+    val onBack = remember { arrayOf(onDismiss) }
     NuvioDialogWindow(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { onBack[0]() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -147,21 +223,54 @@ fun CinemaContextMenu(
         }
         AmbientDialogEffect(onDismiss)
 
+        val scope = rememberCoroutineScope()
         val scale = remember { Animatable(0.82f) }
         val fade = remember { Animatable(0f) }
         LaunchedEffect(Unit) { scale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 620f)) }
         LaunchedEffect(Unit) { fade.animateTo(1f, CinemaTokens.libraryFade) }
+        val pageBlur = animateFloatAsState(if (glass.value != null) 1f else 0f, tween(160), label = "menuPageBlur")
         val firstItem = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { firstItem.requestFocus() } }
 
         // The Select that opened the menu is still held down, so ignore it until it is pressed again.
         var ready by remember { mutableStateOf(false) }
         var origin by remember { mutableStateOf(TransformOrigin.Center) }
+        var closing by remember { mutableStateOf(false) }
 
-        Box(
+        // Puts the card back before the menu goes, then does what was asked.
+        fun close(action: () -> Unit) {
+            if (closing) return
+            closing = true
+            scope.launch {
+                coroutineScope {
+                    launch { grow.animateTo(0f, CardReturn) }
+                    launch { fade.animateTo(0f, CardReturn) }
+                }
+                action()
+                // An action that keeps the menu open must not leave an invisible window with the focus.
+                delay(400)
+                closing = false
+                launch { grow.animateTo(1f, CardGrowSpring) }
+                fade.animateTo(1f, CinemaTokens.libraryFade)
+            }
+        }
+        SideEffect { onBack[0] = { close(onDismiss) } }
+
+        Layout(
             modifier = Modifier
                 .fillMaxSize()
-                .drawBehind { drawRect(Color.Black, alpha = 0.45f * fade.value) }
+                .drawBehind {
+                    val page = glass.value
+                    if (page != null) {
+                        drawImage(
+                            image = page.image,
+                            dstSize = IntSize(page.screenWidth, page.screenHeight),
+                            alpha = fade.value * pageBlur.value,
+                            filterQuality = FilterQuality.Low
+                        )
+                    }
+                    drawRect(Color.Black, alpha = PageDim * fade.value)
+                }
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     val select = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
@@ -170,73 +279,147 @@ fun CinemaContextMenu(
                     if (select && native.action == AndroidKeyEvent.ACTION_DOWN && native.repeatCount == 0) {
                         ready = true
                     }
-                    select && !ready
-                }
-        ) {
-            Column(
-                modifier = Modifier
-                    .layout { measurable, constraints ->
-                        val edge = ScreenEdge.roundToPx()
-                        val gap = MenuGap.roundToPx()
-                        val width = MenuWidth.roundToPx()
-                        val screenWidth = constraints.maxWidth
-                        val screenHeight = constraints.maxHeight
-                        val menu = measurable.measure(
-                            Constraints(
-                                minWidth = width,
-                                maxWidth = width,
-                                maxHeight = (screenHeight - edge * 2).coerceAtLeast(0)
-                            )
+                    select && (!ready || closing)
+                },
+            content = {
+                Column(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            alpha = fade.value
+                            scaleX = scale.value
+                            scaleY = scale.value
+                            transformOrigin = origin
+                        }
+                        .glassPanel(glass, RoundedCornerShape(24.dp))
+                        .padding(vertical = 10.dp)
+                ) {
+                    // The raised card says what the menu is for; without one the title has to.
+                    if (!lifts) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelLarge.copy(textDirection = title.contentTextDirection()),
+                            color = CinemaTokens.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 8.dp)
                         )
-                        val rightOfCard = anchor == null || anchor.right + gap + width + edge <= screenWidth
-                        val x = when {
-                            anchor == null -> (screenWidth - width) / 2
-                            rightOfCard -> anchor.right.toInt() + gap
-                            else -> anchor.left.toInt() - gap - width
-                        }.coerceIn(edge, (screenWidth - edge - width).coerceAtLeast(edge))
-                        val centre = anchor?.center?.y ?: (screenHeight / 2f)
-                        val y = (centre - menu.height / 2f).toInt()
-                            .coerceIn(edge, (screenHeight - edge - menu.height).coerceAtLeast(edge))
-                        origin = if (anchor == null) {
-                            TransformOrigin.Center
-                        } else {
-                            TransformOrigin(
-                                if (rightOfCard) 0f else 1f,
-                                ((centre - y) / menu.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    }
+                    val firstEnabled = items.indexOfFirst { it.enabled }
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        items.forEachIndexed { index, item ->
+                            if (index > 0 && item.startsGroup) {
+                                Spacer(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp)
+                                        .height(6.dp)
+                                        .background(GroupBand)
+                                )
+                            }
+                            MenuRow(
+                                item = item,
+                                onClick = { close(item.onClick) },
+                                modifier = if (index == firstEnabled) Modifier.focusRequester(firstItem) else Modifier
                             )
                         }
-                        layout(screenWidth, screenHeight) { menu.place(x, y) }
                     }
-                    .graphicsLayer {
-                        alpha = fade.value
-                        scaleX = scale.value
-                        scaleY = scale.value
-                        transformOrigin = origin
-                    }
-                    .glassPanel(glass, RoundedCornerShape(24.dp))
-                    .padding(10.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(textDirection = title.contentTextDirection()),
-                    color = CinemaTokens.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
+                }
+                if (lifts) RaisedCard(still, poster, title)
+            }
+        ) { measurables, constraints ->
+            val edge = ScreenEdge.toPx()
+            val gap = MenuGap.toPx()
+            val screen = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+            val menu = measurables[0].measure(
+                Constraints(
+                    minWidth = MenuWidth.roundToPx(),
+                    maxWidth = MenuWidth.roundToPx(),
+                    maxHeight = (constraints.maxHeight - ScreenEdge.roundToPx() * 2).coerceAtLeast(0)
                 )
-                val firstEnabled = items.indexOfFirst { it.enabled }
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    items.forEachIndexed { index, item ->
-                        MenuRow(item, if (index == firstEnabled) Modifier.focusRequester(firstItem) else Modifier)
-                    }
+            )
+            val menuSize = Size(menu.width.toFloat(), menu.height.toFloat())
+            if (anchor == null) {
+                origin = TransformOrigin.Center
+                return@Layout layout(constraints.maxWidth, constraints.maxHeight) {
+                    menu.place((constraints.maxWidth - menu.width) / 2, (constraints.maxHeight - menu.height) / 2)
+                }
+            }
+            val size = if (lifts) {
+                enlargedCardSize(anchor.size, screen, menuSize.width, edge, gap, SmallCard.toPx())
+            } else {
+                anchor.size
+            }
+            val placement = placeCinemaMenu(screen, anchor.center, size, menuSize, edge, gap)
+            origin = TransformOrigin(
+                if (placement.menuOnRight) 0f else 1f,
+                ((placement.card.center.y - placement.menu.y) / menuSize.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            )
+            val card = measurables.getOrNull(1)?.measure(
+                Constraints.fixed(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
+            )
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                menu.place(placement.menu.x.roundToInt(), placement.menu.y.roundToInt())
+                card?.placeWithLayer(0, 0) {
+                    val progress = grow.value
+                    val rest = placement.card
+                    scaleX = lerp(anchor.width / card.width, 1f, progress)
+                    scaleY = lerp(anchor.height / card.height, 1f, progress)
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    translationX = lerp(anchor.left, rest.left, progress)
+                    translationY = lerp(anchor.top, rest.top, progress)
+                    shape = RoundedCornerShape(corner * card.width / anchor.width)
+                    clip = true
+                    // Nothing to show until the copy or the poster is in.
+                    alpha = if (still == null && progress == 0f) 0f else 1f
+                    shadowElevation = 24.dp.toPx() * progress.coerceIn(0f, 1f)
                 }
             }
         }
     }
 }
 
+/** The held card: what was on screen, with the poster loaded sharp over it where there is one. */
 @Composable
-private fun MenuRow(item: CinemaMenuItem, modifier: Modifier) {
+private fun RaisedCard(still: ImageBitmap?, poster: String?, title: String) {
+    Box {
+        if (still != null) {
+            Image(
+                bitmap = still,
+                contentDescription = title,
+                contentScale = ContentScale.FillBounds,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (poster != null) {
+            val context = LocalContext.current
+            AsyncImage(
+                model = remember(poster) {
+                    // Sized from the box it fills, which is already the enlarged one.
+                    ImageRequest.Builder(context).data(poster).crossfade(true).build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+private val CardGrowSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 380f)
+private val CardReturn = tween<Float>(170, easing = CinemaTokens.easeOut)
+private val GroupBand = Color.Black.copy(alpha = 0.26f)
+private val SmallCard = 64.dp
+
+// Android 7 has no still of the page to blur, so there the dimming has to do it all.
+private val PageDim = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) 0.4f else 0.8f
+
+/** The poster [CinemaContextMenu] shows for this title: always the upright one. */
+internal fun MetaPreview.menuArtwork(): String? =
+    rawPosterUrl?.takeIf { it.isNotBlank() && posterShape == PosterShape.LANDSCAPE } ?: poster
+
+@Composable
+private fun MenuRow(item: CinemaMenuItem, onClick: () -> Unit, modifier: Modifier) {
     var focused by remember { mutableStateOf(false) }
     val fill = animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.menuFocus(focused), label = "menuRowFill")
     val tint by animateColorAsState(
@@ -249,7 +432,9 @@ private fun MenuRow(item: CinemaMenuItem, modifier: Modifier) {
         label = "menuRowTint"
     )
     Row(
-        modifier = modifier
+        modifier = Modifier
+            .padding(horizontal = 10.dp)
+            .then(modifier)
             .fillMaxWidth()
             .height(46.dp)
             .graphicsLayer { val g = 1f + (4.dp.toPx() / size.width) * fill.value; scaleX = g; scaleY = g }
@@ -262,7 +447,7 @@ private fun MenuRow(item: CinemaMenuItem, modifier: Modifier) {
                 indication = null,
                 enabled = item.enabled,
                 role = Role.Button,
-                onClick = item.onClick
+                onClick = onClick
             )
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -294,7 +479,8 @@ internal fun CinemaPosterMenu(
     onDetails: () -> Unit,
     onToggleLibrary: () -> Unit,
     onToggleWatched: () -> Unit,
-    onManageLists: (() -> Unit)? = null
+    onManageLists: (() -> Unit)? = null,
+    artwork: String? = null
 ) {
     val play = stringResource(R.string.hero_play)
     val details = stringResource(R.string.cw_action_go_to_details)
@@ -305,6 +491,7 @@ internal fun CinemaPosterMenu(
     val watched = stringResource(if (isWatched) R.string.hero_mark_unwatched else R.string.hero_mark_watched)
     CinemaContextMenu(
         title = title,
+        artwork = artwork,
         onDismiss = onDismiss,
         items = buildList {
             if (onPlay != null) add(CinemaMenuItem(play, CinemaMenuIcons.Play, onClick = onPlay))
@@ -314,6 +501,7 @@ internal fun CinemaPosterMenu(
                     label = library,
                     icon = if (isInLibrary) CinemaMenuIcons.Remove else CinemaMenuIcons.Add,
                     enabled = !isLibraryPending,
+                    startsGroup = true,
                     onClick = onToggleLibrary
                 )
             )

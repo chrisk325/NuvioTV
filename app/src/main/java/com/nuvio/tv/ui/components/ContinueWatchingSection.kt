@@ -1245,9 +1245,9 @@ fun ContinueWatchingOptionsDialog(
                     add(CinemaMenuItem(manual, CinemaMenuIcons.Play, onClick = onPlayManually))
                 }
                 if (item.canMarkWatched()) {
-                    add(CinemaMenuItem(watched, CinemaMenuIcons.Added, onClick = onMarkWatched))
+                    add(CinemaMenuItem(watched, CinemaMenuIcons.Added, startsGroup = true, onClick = onMarkWatched))
                 }
-                add(CinemaMenuItem(remove, CinemaMenuIcons.Remove, onClick = onRemove))
+                add(CinemaMenuItem(remove, CinemaMenuIcons.Remove, startsGroup = !item.canMarkWatched(), onClick = onRemove))
             }
         )
         return
