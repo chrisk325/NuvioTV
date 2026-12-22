@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.R
 import com.nuvio.tv.data.local.AVAILABLE_SUBTITLE_LANGUAGES
+import com.nuvio.tv.data.local.AudioChannels
 import com.nuvio.tv.data.local.AudioLanguageOption
 import com.nuvio.tv.data.local.AudioOutputChannels
 import com.nuvio.tv.data.local.DownmixLfeLevel
@@ -40,6 +41,13 @@ internal fun PlaybackAudioSection(
     )
 
     if (isExoEngine) {
+        SettingsActionRow(
+            title = stringResource(R.string.audio_channels),
+            subtitle = stringResource(R.string.audio_channels_sub),
+            value = audioChannelsLabel(settings.effectiveAudioChannels),
+            enabled = enabled && !(settings.forceOpticalPassthrough && settings.decoderPriority != 0),
+            onClick = { onOpenDialog(PlaybackDialog.AUDIO_CHANNELS) }
+        )
         SettingsToggleRow(
             title = stringResource(R.string.audio_skip_silence),
             subtitle = stringResource(R.string.audio_skip_silence_sub),
@@ -81,7 +89,7 @@ internal fun PlaybackAudioSection(
         subtitle = stringResource(R.string.audio_enable_downmix_subtitle),
         checked = settings.effectiveDownmixEnabled,
         onToggle = { onUpdate { setDownmixEnabled(!settings.effectiveDownmixEnabled) } },
-        enabled = enabled && settings.isPreferAppDecoder
+        enabled = enabled && settings.isPreferAppDecoder && !settings.limitsAudioChannels
     )
     if (settings.effectiveDownmixEnabled) {
         SettingsActionRow(
@@ -152,6 +160,26 @@ private fun downmixLfeLevelLabel(level: DownmixLfeLevel): String = when (level) 
 }
 
 @Composable
+private fun audioChannelsLabel(channels: AudioChannels): String = stringResource(
+    when (channels) {
+        AudioChannels.AUTOMATIC -> R.string.audio_channels_automatic
+        AudioChannels.STEREO -> R.string.audio_channels_stereo
+        AudioChannels.SURROUND_5_1 -> R.string.audio_channels_51
+        AudioChannels.SURROUND_7_1 -> R.string.audio_channels_71
+    }
+)
+
+@Composable
+private fun audioChannelsDescription(channels: AudioChannels): String = stringResource(
+    when (channels) {
+        AudioChannels.AUTOMATIC -> R.string.audio_channels_automatic_desc
+        AudioChannels.STEREO -> R.string.audio_channels_stereo_desc
+        AudioChannels.SURROUND_5_1,
+        AudioChannels.SURROUND_7_1 -> R.string.audio_channels_surround_desc
+    }
+)
+
+@Composable
 private fun nightModeLabel(mode: NightMode): String = when (mode) {
     NightMode.OFF -> stringResource(R.string.audio_night_mode_off)
     NightMode.LIGHT -> stringResource(R.string.audio_night_mode_light)
@@ -187,6 +215,20 @@ internal fun AudioSettingsDialogs(
                 onDismiss()
             },
             onDismiss = onDismiss
+        )
+        PlaybackDialog.AUDIO_CHANNELS -> SettingsSingleChoiceDialog(
+            title = stringResource(R.string.audio_channels_dialog),
+            options = AudioChannels.entries.map {
+                SettingsPickerOption(it, audioChannelsLabel(it), audioChannelsDescription(it))
+            },
+            selectedValue = settings.audioChannels,
+            onOptionSelected = { channels ->
+                onUpdate { setAudioChannels(channels) }
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+            width = 460.dp,
+            maxHeight = 380.dp
         )
         PlaybackDialog.AUDIO_OUTPUT_CHANNELS -> AudioOutputChannelsDialog(
             selectedChannels = settings.audioOutputChannels,

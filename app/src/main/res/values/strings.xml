@@ -916,6 +916,16 @@
     <string name="audio_remember_delay_per_device_sub">Save and restore the in-player audio delay for the current audio output route</string>
     <string name="audio_advanced_section">Advanced Audio</string>
     <string name="audio_advanced_warning">These settings may cause issues on some devices. Change only if you know what you\'re doing.</string>
+    <string name="audio_channels">Channels</string>
+    <string name="audio_channels_sub">What your speakers or receiver take. Surround sound with more is mixed down, with its dialogue kept in. ExoPlayer only, kept on this TV. Not used with Force AC-3 Transcoding.</string>
+    <string name="audio_channels_dialog">What your speakers or receiver take</string>
+    <string name="audio_channels_automatic">Automatic</string>
+    <string name="audio_channels_automatic_desc">Sent on as it is, with passthrough to a receiver or soundbar that supports it.</string>
+    <string name="audio_channels_stereo">Stereo</string>
+    <string name="audio_channels_stereo_desc">TV speakers and headphones. Surround sound is mixed down with its dialogue kept in. Turns off passthrough and tunneled playback.</string>
+    <string name="audio_channels_51">5.1 surround</string>
+    <string name="audio_channels_71">7.1 surround</string>
+    <string name="audio_channels_surround_desc">For a receiver or soundbar. Audio is decoded by the app, so Atmos and DTS:X lose their height effects. Turns off tunneled playback.</string>
     <string name="audio_number_of_channels">Number of channels</string>
     <string name="audio_number_of_channels_desc">Sets the speaker layout used for FFmpeg downmix.</string>
     <string name="audio_decoder_device_only">Device decoders only</string>

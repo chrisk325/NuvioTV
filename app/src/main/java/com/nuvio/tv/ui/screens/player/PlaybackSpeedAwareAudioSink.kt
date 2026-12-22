@@ -10,7 +10,8 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 /**
  * Audio sink wrapper that forces a decode-to-PCM path when:
  * - Playback speed != 1x for bitstream formats that cannot be tempo-adjusted in passthrough, or
- * - Bluetooth media output is active (Media3 policy: Bluetooth only supports PCM).
+ * - Bluetooth media output is active (Media3 policy: Bluetooth only supports PCM), or
+ * - the number of output channels is set, which only decoded audio can be mixed to.
  *
  * Bluetooth cannot carry TrueHD / Atmos / DTS-HD passthrough. Forcing PCM lets MediaCodec/FFmpeg
  * decode to the format the BT stack actually accepts; the system then encodes to SBC/AAC/aptX/LDAC.
@@ -18,7 +19,8 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 internal class PlaybackSpeedAwareAudioSink(
     sink: AudioSink,
     initialForcePcm: Boolean = false,
-    forcePcmForBluetooth: Boolean = false
+    forcePcmForBluetooth: Boolean = false,
+    private val forcePcmForChannels: Boolean = false
 ) : ForwardingAudioSink(sink) {
 
     // Set when the sink is built with forcePcm (error recovery). Don't clear on speed reset.
@@ -119,7 +121,7 @@ internal class PlaybackSpeedAwareAudioSink(
             return false
         }
         // Bluetooth: always decode to PCM (Media3 DEFAULT_AUDIO_CAPABILITIES policy).
-        if (bluetoothForcePcm || forcePcmForCurrentSession) {
+        if (bluetoothForcePcm || forcePcmForChannels || forcePcmForCurrentSession) {
             return true
         }
         // Non-1x speed cannot be applied to bitstream passthrough tracks.

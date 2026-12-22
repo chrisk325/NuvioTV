@@ -293,6 +293,21 @@ enum class DownmixLfeLevel(val settingValue: String, val level: Float) {
     }
 }
 
+/** What the speakers or receiver take, as in the mobile app. Surround sound with more is mixed down. */
+enum class AudioChannels(val settingValue: String, val maxChannels: Int) {
+    /** Sent on as it is, passthrough included. */
+    AUTOMATIC("automatic", 0),
+    STEREO("stereo", 2),
+    SURROUND_5_1("5.1", 6),
+    SURROUND_7_1("7.1", 8);
+
+    companion object {
+        fun fromSettingValue(value: String?): AudioChannels {
+            return entries.firstOrNull { it.settingValue == value } ?: AUTOMATIC
+        }
+    }
+}
+
 enum class NightMode(val settingValue: String) {
     OFF("off"),
     LIGHT("light"),
@@ -329,6 +344,7 @@ data class PlayerSettings(
     val forceOpticalPassthrough: Boolean = false,
     val skipSilence: Boolean = false,
     val nightMode: NightMode = NightMode.OFF,
+    val audioChannels: AudioChannels = AudioChannels.AUTOMATIC,
     val audioAmplificationDb: Int = 0,
     val centerMixLevelDb: Int = 0,
     val persistAudioAmplification: Boolean = false,
@@ -437,16 +453,25 @@ data class PlayerSettings(
             streamAutoPlayMode != StreamAutoPlayMode.MANUAL &&
             playerPreference != PlayerPreference.EXTERNAL
 
-    /** FFmpeg downmix only runs when the app decoder is preferred. */
+    /** AC-3 transcoding sets what goes out by itself, so the channels are left alone with it on. */
+    val effectiveAudioChannels: AudioChannels
+        get() = if (forceOpticalPassthrough && decoderPriority != 0) AudioChannels.AUTOMATIC else audioChannels
+
+    /** A set number of channels has to be mixed by the app, so all audio is decoded to PCM for it. */
+    val limitsAudioChannels: Boolean
+        get() = effectiveAudioChannels != AudioChannels.AUTOMATIC
+
+    /** FFmpeg downmix only runs when the app decoder is preferred, and gives way to [audioChannels]. */
     val effectiveDownmixEnabled: Boolean
-        get() = downmixEnabled && isPreferAppDecoder
+        get() = downmixEnabled && isPreferAppDecoder && !limitsAudioChannels
 
     /**
      * Tunneled playback cannot share the FFmpeg audio path. Prefer-app decoder
      * (required for downmix) plus tunneling races at startup and playback never begins.
+     * A set number of channels uses that audio path too.
      */
     val isTunnelingCompatible: Boolean
-        get() = !isPreferAppDecoder
+        get() = !isPreferAppDecoder && !limitsAudioChannels
 
     val effectiveTunnelingEnabled: Boolean
         get() = tunnelingEnabled && isTunnelingCompatible
@@ -713,6 +738,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val forceOpticalPassthroughKey = booleanPreferencesKey("force_optical_passthrough")
     private val skipSilenceKey = booleanPreferencesKey("skip_silence")
     private val nightModeKey = stringPreferencesKey("night_mode")
+    private val audioChannelsKey = stringPreferencesKey("audio_channels")
     private val audioAmplificationDbKey = intPreferencesKey("audio_amplification_db")
     private val centerMixLevelDbKey = intPreferencesKey("center_mix_level_db")
     private val persistAudioAmplificationKey = booleanPreferencesKey("persist_audio_amplification")
@@ -1116,6 +1142,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 forceOpticalPassthrough = prefs[forceOpticalPassthroughKey] ?: false,
                 skipSilence = prefs[skipSilenceKey] ?: false,
                 nightMode = NightMode.fromSettingValue(prefs[nightModeKey]),
+                audioChannels = AudioChannels.fromSettingValue(prefs[audioChannelsKey]),
                 audioAmplificationDb = (prefs[audioAmplificationDbKey] ?: 0).coerceIn(
                     AUDIO_AMPLIFICATION_DB_MIN,
                     AUDIO_AMPLIFICATION_DB_MAX
@@ -1412,6 +1439,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setSkipSilence(enabled: Boolean) {
         store().edit { prefs ->
             prefs[skipSilenceKey] = enabled
+        }
+    }
+
+    suspend fun setAudioChannels(channels: AudioChannels) {
+        store().edit { prefs ->
+            prefs[audioChannelsKey] = channels.settingValue
         }
     }
 
