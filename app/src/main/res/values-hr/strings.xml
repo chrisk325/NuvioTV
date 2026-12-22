@@ -732,7 +732,7 @@
     <string name="playback_loading_overlay">Sloj učitavanja</string>
     <string name="playback_loading_overlay_sub">Prikaži zaslon učitavanja dok se ne pojavi prva sličica videa.</string>
     <string name="playback_pause_overlay">Sloj pauze</string>
-    <string name="playback_pause_overlay_sub">Prikaži sloj s detaljima nakon 5 sekundi pauze.</string>
+    <string name="playback_pause_overlay_sub">Prikaži sloj s detaljima nakon 10 sekundi pauze.</string>
     <string name="playback_show_clock_sub">Prikaži trenutno vrijeme i vrijeme završetka dok su kontrole vidljive.</string>
     <string name="playback_osd_clock">OSD sat</string>
     <string name="playback_skip_intro">Preskoči uvod</string>

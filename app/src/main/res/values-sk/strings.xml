@@ -556,7 +556,7 @@
     <string name="playback_loading_overlay">Načítavacia obrazovka</string>
     <string name="playback_loading_overlay_sub">Zobraziť načítavaciu obrazovku až do prvého video rámca.</string>
     <string name="playback_pause_overlay">Pauzovacia obrazovka</string>
-    <string name="playback_pause_overlay_sub">Zobraziť detaily po 5 sekundách pauzy.</string>
+    <string name="playback_pause_overlay_sub">Zobraziť detaily po 10 sekundách pauzy.</string>
     <string name="playback_show_clock_sub">Zobraziť aktuálny čas a čas ukončenia počas zobrazenia ovládacích prvkov.</string>
     <string name="playback_osd_clock">Hodiny na obrazovke</string>
     <string name="playback_skip_intro">Preskočiť intro</string>

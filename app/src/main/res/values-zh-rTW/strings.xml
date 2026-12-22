@@ -706,7 +706,7 @@
     <string name="playback_loading_overlay">載入覆蓋層</string>
     <string name="playback_loading_overlay_sub">在出現第一個影片畫面之前顯示載入畫面。</string>
     <string name="playback_pause_overlay">暫停覆蓋層</string>
-    <string name="playback_pause_overlay_sub">暫停 5 秒後顯示詳細資訊覆蓋層。</string>
+    <string name="playback_pause_overlay_sub">暫停 10 秒後顯示詳細資訊覆蓋層。</string>
     <string name="playback_show_clock_sub">在控制項顯示時顯示目前時間和結束時間。</string>
     <string name="playback_osd_clock">OSD 時鐘</string>
     <string name="playback_skip_intro">跳過片頭</string>

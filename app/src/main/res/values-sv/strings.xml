@@ -257,7 +257,7 @@
     <string name="playback_loading_overlay">Laddningsöverlägg</string>
     <string name="playback_loading_overlay_sub">Visa laddningsskärm tills första videobildrutan visas.</string>
     <string name="playback_pause_overlay">Pausöverlägg</string>
-    <string name="playback_pause_overlay_sub">Visa detaljöverlägg efter 5 sekunder vid paus.</string>
+    <string name="playback_pause_overlay_sub">Visa detaljöverlägg efter 10 sekunder vid paus.</string>
     <string name="playback_show_clock_sub">Visa aktuell tid och sluttid medan kontrollerna är synliga.</string>
     <string name="playback_osd_clock">OSD-klocka</string>
     <string name="playback_skip_intro">Hoppa över intro</string>

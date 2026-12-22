@@ -611,7 +611,7 @@
     <string name="playback_loading_overlay">Mbivendosja e ngarkimit</string>
     <string name="playback_loading_overlay_sub">Shfaq ekranin e ngarkimit derisa të shfaqet kuadri i parë i videos.</string>
     <string name="playback_pause_overlay">Mbivendosja e pauzës</string>
-    <string name="playback_pause_overlay_sub">Shfaq mbivendosjen e detajeve pas 5 sekondash gjatë pauzës.</string>
+    <string name="playback_pause_overlay_sub">Shfaq mbivendosjen e detajeve pas 10 sekondash gjatë pauzës.</string>
     <string name="playback_show_clock_sub">Shfaq orën aktuale dhe orën e përfundimit kur kontrollet janë të dukshme.</string>
     <string name="playback_osd_clock">Ora OSD</string>
     <string name="playback_skip_intro">Kapërce hyrjen</string>

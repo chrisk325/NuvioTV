@@ -155,7 +155,7 @@
     <string name="playback_loading_overlay">Suprapunere încărcare</string>
     <string name="playback_loading_overlay_sub">Arată ecranul de încărcare până apare primul cadru video.</string>
     <string name="playback_pause_overlay">Suprapunere pauză</string>
-    <string name="playback_pause_overlay_sub">Afișează suprapunerea de detalii după 5 secunde în pauză.</string>
+    <string name="playback_pause_overlay_sub">Afișează suprapunerea de detalii după 10 secunde în pauză.</string>
     <string name="playback_show_clock_sub">Afișează ora curentă și ora de sfârșit cât timp controalele sunt vizibile.</string>
     <string name="playback_osd_clock">Ceas OSD</string>
     <string name="playback_skip_intro">Sari peste introducere</string>

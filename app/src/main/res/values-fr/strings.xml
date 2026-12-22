@@ -750,7 +750,7 @@
     <string name="playback_loading_overlay">Écran de chargement</string>
     <string name="playback_loading_overlay_sub">Afficher l’écran de chargement jusqu’à l’apparition de la première image vidéo.</string>
     <string name="playback_pause_overlay">Superposition en pause</string>
-    <string name="playback_pause_overlay_sub">Afficher la superposition de détails après 5 secondes de pause.</string>
+    <string name="playback_pause_overlay_sub">Afficher la superposition de détails après 10 secondes de pause.</string>
     <string name="playback_show_clock_sub">Afficher l’heure actuelle et l’heure de fin lorsque les commandes sont visibles.</string>
     <string name="playback_osd_clock">Horloge OSD</string>
     <string name="playback_skip_intro">Passer l’intro</string>

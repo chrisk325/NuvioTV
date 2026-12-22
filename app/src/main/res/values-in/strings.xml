@@ -551,7 +551,7 @@
     <string name="playback_loading_overlay">Overlay Pemuatan</string>
     <string name="playback_loading_overlay_sub">Tampilkan layar pemuatan hingga frame video pertama muncul.</string>
     <string name="playback_pause_overlay">Overlay Jeda</string>
-    <string name="playback_pause_overlay_sub">Tampilkan overlay detail setelah 5 detik saat dijeda.</string>
+    <string name="playback_pause_overlay_sub">Tampilkan overlay detail setelah 10 detik saat dijeda.</string>
     <string name="playback_show_clock_sub">Tampilkan waktu saat ini dan waktu akhir saat kontrol terlihat.</string>
     <string name="playback_osd_clock">Jam OSD</string>
     <string name="playback_skip_intro">Lewati Intro</string>

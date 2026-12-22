@@ -519,7 +519,7 @@
     <string name="playback_loading_overlay">Prekrivanje ob nalaganju</string>
     <string name="playback_loading_overlay_sub">Prikaži zaslon za nalaganje, dokler se ne prikaže prvi video okvir.</string>
     <string name="playback_pause_overlay">Prekrivanje ob pavzi</string>
-    <string name="playback_pause_overlay_sub">Prikaži prekrivanje s podrobnostmi po 5 sekundah v pavzi.</string>
+    <string name="playback_pause_overlay_sub">Prikaži prekrivanje s podrobnostmi po 10 sekundah v pavzi.</string>
     <string name="playback_show_clock_sub">Prikaži trenutni čas in čas konca, ko so kontrole vidne.</string>
     <string name="playback_osd_clock">OSD ura</string>
 	<string name="playback_skip_intro">Preskoči uvod</string>

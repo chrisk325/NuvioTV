@@ -706,7 +706,7 @@
     <string name="playback_loading_overlay">加载覆盖层</string>
     <string name="playback_loading_overlay_sub">在出现第一个视频画面之前显示加载画面。</string>
     <string name="playback_pause_overlay">暂停覆盖层</string>
-    <string name="playback_pause_overlay_sub">暂停 5 秒后显示详细信息覆盖层。</string>
+    <string name="playback_pause_overlay_sub">暂停 10 秒后显示详细信息覆盖层。</string>
     <string name="playback_show_clock_sub">在控件显示时显示当前时间和结束时间。</string>
     <string name="playback_osd_clock">OSD 时钟</string>
     <string name="playback_skip_intro">跳过片头</string>

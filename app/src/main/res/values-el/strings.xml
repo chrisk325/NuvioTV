@@ -648,7 +648,7 @@
   <string name="playback_loading_overlay">Οθόνη φόρτωσης</string>
   <string name="playback_loading_overlay_sub">Εμφάνιση οθόνης φόρτωσης μέχρι να εμφανιστεί το πρώτο καρέ βίντεο.</string>
   <string name="playback_pause_overlay">Οθόνη παύσης</string>
-  <string name="playback_pause_overlay_sub">Εμφάνιση οθόνης λεπτομερειών μετά από 5 δευτερόλεπτα παύσης.</string>
+  <string name="playback_pause_overlay_sub">Εμφάνιση οθόνης λεπτομερειών μετά από 10 δευτερόλεπτα παύσης.</string>
   <string name="playback_show_clock_sub">Εμφάνιση τρέχουσας ώρας και ώρας λήξης ενώ είναι ορατά τα χειριστήρια.</string>
   <string name="playback_osd_clock">Ρολόι OSD</string>
   <string name="playback_skip_intro">Παράλειψη εισαγωγής</string>

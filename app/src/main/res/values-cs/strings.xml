@@ -588,7 +588,7 @@
     <string name="playback_loading_overlay">Překryv načítání</string>
     <string name="playback_loading_overlay_sub">Zobrazit obrazovku načítání, dokud se neobjeví první snímek videa.</string>
     <string name="playback_pause_overlay">Překryv pauzy</string>
-    <string name="playback_pause_overlay_sub">Zobrazit překryv s podrobnostmi po 5 sekundách během pauzy.</string>
+    <string name="playback_pause_overlay_sub">Zobrazit překryv s podrobnostmi po 10 sekundách během pauzy.</string>
     <string name="playback_show_clock_sub">Zobrazit aktuální čas a čas konce, když jsou ovládací prvky viditelné.</string>
     <string name="playback_osd_clock">OSD hodiny</string>
     <string name="playback_skip_intro">Přeskočit intro</string>
