@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.time.TimeSource
@@ -38,25 +36,17 @@ private const val BucketsPerTitle = 1_000L
 
 private const val MaxInitialFailures = 3
 
-private const val WarmUpDelayMs = 1_200L
-private const val IdleReleaseMs = 30_000L
+/** The frame source holds a second video decoder, so it is let go soon after a seek. */
+private const val IdleReleaseMs = 5_000L
 
 private const val ThumbnailAskMs = 80L
 private const val ThumbnailFallbackMs = 15_000L
-
-private const val WarmAttempts = 3
-private const val WarmRetryMs = 11_000L
-
-private const val PrefetchCount = 48L
-private const val PrefetchMinStepMs = 30_000L
-private const val PrefetchDelayMs = 3_000L
-private const val PrefetchGapMs = 250L
-private const val PrefetchStepTimeoutMs = 20_000L
 
 private const val LogTag = "Player/SeekPreview"
 
 internal class SeekPreviewFrame(val positionMs: Long, val bitmap: ImageBitmap)
 
+/** Reads from the stream only while the viewer seeks: anything more competes with playback. */
 @Stable
 internal class SeekPreviewController(
     private val url: String,
@@ -69,7 +59,6 @@ internal class SeekPreviewController(
 
     private val cache = LinkedHashMap<Long, ImageBitmap>()
     private var worker: Job? = null
-    private var warmJob: Job? = null
     private var releaseJob: Job? = null
     private var scrubbing = false
     private var consecutiveFailures = 0
@@ -89,11 +78,7 @@ internal class SeekPreviewController(
     private var feedAskJob: Job? = null
     private var feedDurationMs = 0L
     private var feedFallbackJob: Job? = null
-    private var feedWarming = false
-    private var feedAnchorMs = 0L
     private val feedCache = LinkedHashMap<Long, ImageBitmap>()
-    private var feedArrived: CompletableDeferred<Unit>? = null
-    private var prefetchJob: Job? = null
     private var disposed = false
 
     var frame by mutableStateOf<SeekPreviewFrame?>(null)
@@ -106,15 +91,11 @@ internal class SeekPreviewController(
         if (isUnavailable || durationMs <= 0L) return
         if (openFeed() != null) {
             scrubbing = true
-            warmJob?.cancel()
-            prefetchJob?.cancel()
-            feedWarming = false
             feedDurationMs = durationMs
             wantFeed(positionMs.coerceIn(0L, durationMs))
             return
         }
         scrubbing = true
-        warmJob?.cancel()
         releaseJob?.cancel()
         val bucket = bucketFor(positionMs.coerceIn(0L, durationMs), durationMs)
         val cached = cache.remove(bucket)?.also { cache[bucket] = it }
@@ -127,47 +108,12 @@ internal class SeekPreviewController(
         if (worker == null) worker = scope.launch { decodeRequests() }
     }
 
-    fun warmUp(positionMs: Long, durationMs: Long) {
-        if (isUnavailable || durationMs <= 0L || scrubbing) return
-        if (openFeed() != null) {
-            val target = positionMs.coerceIn(0L, durationMs)
-            feedDurationMs = durationMs
-            feedAnchorMs = target
-            warmJob?.cancel()
-            warmJob = scope.launch {
-                if (!hasSucceeded) delay(WarmUpDelayMs)
-                repeat(WarmAttempts) {
-                    if (scrubbing || feed == null) return@launch
-                    feedWarming = true
-                    feed?.want(target, frame?.positionMs)
-                    if (hasSucceeded) return@launch
-                    delay(WarmRetryMs)
-                    if (hasSucceeded) return@launch
-                }
-            }
-            return
-        }
-        releaseJob?.cancel()
-        warmJob?.cancel()
-        warmJob = scope.launch {
-            delay(WarmUpDelayMs)
-            if (scrubbing || isUnavailable) return@launch
-            val bucket = bucketFor(positionMs.coerceIn(0L, durationMs), durationMs)
-            cache[bucket]?.let { frame = SeekPreviewFrame(bucket, it) }
-            requests.value = bucket
-            if (worker == null) worker = scope.launch { decodeRequests() }
-            scheduleRelease()
-        }
-    }
-
     fun endScrub() {
         scrubbing = false
         if (feed != null) {
-            feedWanted?.let { feedAnchorMs = it }
             feedWanted = null
             feedAskJob?.cancel()
             feedAskJob = null
-            if (hasSucceeded) startPrefetch()
             return
         }
         requests.value = null
@@ -228,16 +174,11 @@ internal class SeekPreviewController(
             feedAskJob?.cancel()
             feedAskJob = null
             feedFallbackJob?.cancel()
-            warmJob?.cancel()
-            prefetchJob?.cancel()
-            feedArrived = null
             feedCache.clear()
             val wanted = feedWanted
             feedWanted = null
             if (scrubbing && wanted != null) {
                 request(wanted, feedDurationMs)
-            } else if (feedDurationMs > 0L) {
-                warmUp(feedAnchorMs, feedDurationMs)
             }
             return
         }
@@ -248,15 +189,10 @@ internal class SeekPreviewController(
         while (feedCache.size > MaxCachedFrames) {
             feedCache.remove(feedCache.keys.first())
         }
-        feedArrived?.complete(Unit)
         val wanted = feedWanted
         if (wanted != null) {
             if (isCloser(positionMs, wanted)) frame = SeekPreviewFrame(positionMs, bitmap)
-        } else if (feedWarming) {
-            feedWarming = false
-            frame = SeekPreviewFrame(positionMs, bitmap)
         }
-        if (!scrubbing) startPrefetch()
     }
 
     private fun isCloser(positionMs: Long, wantedMs: Long): Boolean {
@@ -277,38 +213,6 @@ internal class SeekPreviewController(
         val key = bestKey ?: return null
         val bitmap = feedCache[key] ?: return null
         return SeekPreviewFrame(key, bitmap)
-    }
-
-    private fun startPrefetch() {
-        if (disposed || scrubbing || feed == null || feedDurationMs <= 0L) return
-        if (prefetchJob?.isActive == true) return
-        val durationMs = feedDurationMs
-        val anchorMs = feedAnchorMs.coerceIn(0L, durationMs)
-        val stepMs = (durationMs / PrefetchCount).coerceAtLeast(PrefetchMinStepMs)
-        prefetchJob = scope.launch {
-            delay(PrefetchDelayMs)
-            for (target in prefetchTargets(anchorMs, durationMs, stepMs)) {
-                if (scrubbing || feed == null) return@launch
-                val near = nearestFeed(target)
-                if (near != null && abs(near.positionMs - target) < stepMs / 2) continue
-                val arrived = CompletableDeferred<Unit>()
-                feedArrived = arrived
-                feed?.want(target, null)
-                withTimeoutOrNull(PrefetchStepTimeoutMs) { arrived.await() }
-                if (feedArrived === arrived) feedArrived = null
-                delay(PrefetchGapMs)
-            }
-        }
-    }
-
-    private fun prefetchTargets(anchorMs: Long, durationMs: Long, stepMs: Long): Sequence<Long> = sequence {
-        yield(anchorMs)
-        var offset = stepMs
-        while (anchorMs + offset <= durationMs || anchorMs - offset >= 0L) {
-            if (anchorMs + offset <= durationMs) yield(anchorMs + offset)
-            if (anchorMs - offset >= 0L) yield(anchorMs - offset)
-            offset += stepMs
-        }
     }
 
     private fun scheduleRelease() {

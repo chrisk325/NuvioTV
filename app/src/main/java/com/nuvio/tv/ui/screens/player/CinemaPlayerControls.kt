@@ -339,7 +339,8 @@ private fun RoundButtons(
                 icon = if (canPause) CinemaGlyphs.Pause else CinemaGlyphs.Play,
                 label = stringResource(if (canPause) R.string.cd_pause else R.string.cd_play),
                 onClick = actions.playPause,
-                modifier = Modifier.focusRequester(playPauseFocus).then(keys)
+                modifier = Modifier.focusRequester(playPauseFocus).then(keys),
+                expands = false
             )
         }
         RoundButton(
@@ -641,7 +642,10 @@ private fun Timeline(
     )
     val timesAlpha = animateFloatAsState(if (dimmed) 0.5f else 1f, tween(150), label = "playerTimes")
     Column(Modifier.fillMaxWidth()) {
-        if (durationMs > 0L && (scrubbing || !dimmed)) CinemaScrubPreview(viewModel, positionMs, durationMs, progress, visible = scrubbing, seekPreview = seekPreview)
+        // Only while seeking: the preview can open a second decoder on the stream, which competes with playback.
+        if (durationMs > 0L && scrubbing) {
+            CinemaScrubPreview(viewModel, positionMs, durationMs, progress, seekPreview = seekPreview)
+        }
         Box(
             modifier
                 .fillMaxWidth()
@@ -784,7 +788,9 @@ private fun RoundButton(
     onClick: () -> Unit,
     modifier: Modifier,
     onLongClick: (() -> Unit)? = null,
-    open: Boolean = false
+    open: Boolean = false,
+    /** Whether the button widens to show its label while focused. */
+    expands: Boolean = true
 ) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
@@ -823,7 +829,7 @@ private fun RoundButton(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Icon(icon, contentDescription = label, modifier = Modifier.size(23.dp))
-                if (focused && (icon == CinemaGlyphs.Layers || icon == CinemaGlyphs.Episodes)) {
+                if (focused && expands) {
                     Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

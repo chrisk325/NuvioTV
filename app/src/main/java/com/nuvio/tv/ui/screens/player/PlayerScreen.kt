@@ -100,6 +100,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -206,7 +207,6 @@ import com.nuvio.tv.libass.media.widget.AssCpuBlendSurfaceView
 import com.nuvio.tv.core.player.libass.AssGpuBlendSurfaceView
 import kotlin.math.abs
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 private const val PLAYER_CONTROLS_FADE_DURATION_MS = 250
@@ -254,11 +254,6 @@ fun PlayerScreen(
         },
         headers = remember(uiState.currentStreamUrl) { viewModel.getCurrentHeaders() },
     )
-    LaunchedEffect(seekPreview) {
-        val controller = seekPreview ?: return@LaunchedEffect
-        val timeline = viewModel.playbackTimeline.first { it.duration > 0L && !it.isLive }
-        controller.warmUp(timeline.currentPosition, timeline.duration)
-    }
     val partyState by viewModel.party.state.collectAsState()
     val partyPlayback by viewModel.party.playback.collectAsState()
     val partyAvailable by viewModel.party.available.collectAsState()
@@ -3200,8 +3195,9 @@ private fun PlayerControlsOverlay(
     val customAspectPainter = rememberRawSvgPainter(R.raw.ic_player_aspect_ratio)
     val customEpisodesPainter = rememberRawSvgPainter(R.raw.ic_player_episodes)
     var showEngineSwitchConfirm by remember { mutableStateOf(false) }
-    val playbackTimeline by viewModel.playbackTimeline.collectAsState()
-    val isLivePlayback = playbackTimeline.isLive
+    // Derived, so the overlay is not recomposed on every progress tick.
+    val overlayTimeline = viewModel.playbackTimeline.collectAsState()
+    val isLivePlayback by remember(overlayTimeline) { derivedStateOf { overlayTimeline.value.isLive } }
     val progressUpTarget = if (isLivePlayback) {
         progressBarUpFocusRequester ?: playPauseFocusRequester
     } else {
