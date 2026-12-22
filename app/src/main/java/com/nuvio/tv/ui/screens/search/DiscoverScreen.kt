@@ -124,7 +124,7 @@ fun DiscoverScreen(
                 icon = CinemaGlyphs.Search
             )
         } else {
-            DiscoverPosterWall(uiState, startInset)
+            DiscoverPosterWall(uiState, startInset, showsTitle = showBuiltInHeader)
             DiscoverSection(
                 uiState = uiState,
                 posterCardStyle = posterCardStyle,
@@ -183,7 +183,7 @@ fun DiscoverScreen(
 
 /** The drifting posters behind the pinned header, dissolving into the page above the grid. */
 @Composable
-private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp) {
+private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp, showsTitle: Boolean) {
     val context = LocalContext.current
     val posters = rememberPosterWallPosters(
         selection = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}",
@@ -197,10 +197,11 @@ private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp) {
         modifier = Modifier
             .bleed(start = startInset)
             .fillMaxWidth()
-            .height(DiscoverWallHeight)
+            .height(if (showsTitle) DiscoverWallWithTitle else DiscoverWall)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
-                val fade = posterWallFade(start = 0.1f, end = 0.95f, strength = 0.75f)
+                // Dim behind the filters, and gone by the first row of posters.
+                val fade = posterWallFade(start = 0.05f, end = 1f, strength = 0.75f)
                 onDrawWithContent {
                     drawContent()
                     drawRect(fade, blendMode = BlendMode.DstIn)
@@ -209,4 +210,6 @@ private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp) {
     )
 }
 
-private val DiscoverWallHeight = 240.dp
+/** Down to the first row: below the filters, or below the title and the filters. */
+private val DiscoverWall = 168.dp
+private val DiscoverWallWithTitle = 216.dp
