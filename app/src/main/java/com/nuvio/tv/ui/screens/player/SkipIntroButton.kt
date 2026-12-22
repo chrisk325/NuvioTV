@@ -161,8 +161,8 @@ fun SkipIntroButton(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = if (cinema) androidx.compose.animation.EnterTransition.None else scaleIn(tween(300), initialScale = 0.8f),
-        exit = if (cinema) androidx.compose.animation.ExitTransition.None else scaleOut(tween(200), targetScale = 0.8f),
+        enter = scaleIn(tween(300), initialScale = 0.8f),
+        exit = scaleOut(tween(200), targetScale = 0.8f),
         modifier = modifier
     ) {
         val contentAlpha by transition.animateFloat(
