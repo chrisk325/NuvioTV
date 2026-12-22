@@ -55,9 +55,10 @@ object AioMetadataRepository {
 
     fun setEnabled(value: Boolean) = update { it.copy(enabled = value) }
 
-    fun setCatalogEnabled(key: String, enabled: Boolean) = update { settings ->
+    /** Shows a catalog on Home as well as in Discover, or only in Discover. */
+    fun setCatalogOnHome(key: String, onHome: Boolean) = update { settings ->
         settings.copy(
-            enabledCatalogs = if (enabled) settings.enabledCatalogs + key else settings.enabledCatalogs - key,
+            enabledCatalogs = if (onHome) settings.enabledCatalogs + key else settings.enabledCatalogs - key,
         )
     }
 

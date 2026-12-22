@@ -125,7 +125,10 @@ data class AioMetadataSettings(
     val aiModel: String = "gemini-2.5-flash",
 
     // Catalogs
-    /** Keys of [AioCatalogDefinition]s, `id:type`, that are switched on. */
+    /**
+     * Keys of [AioCatalogDefinition]s, `id:type`, shown on Home as well as in Discover. The other
+     * catalogs are only shown in Discover.
+     */
     val enabledCatalogs: Set<String> = AioCatalogs.defaultEnabledKeys,
     /** Streaming service ids (AIOMetadata's, e.g. "nfx") whose movie and series catalogs are on. */
     val streamingServices: List<String> = emptyList(),

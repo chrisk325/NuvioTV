@@ -1,6 +1,7 @@
 package com.nuvio.tv.core.aiometadata
 
 import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.ui.screens.home.shouldShowOnHome
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlin.test.Test
@@ -122,6 +123,8 @@ class AioMetadataAddonTest {
         assertEquals(AioMetadataAddon.baseUrl(settings), addon.baseUrl)
         assertTrue(addon.enabled)
         assertTrue(addon.catalogs.any { it.id == "tmdb.top" && it.rawType == "movie" })
+        assertTrue(addon.catalogs.single { it.id == "tmdb.top" && it.rawType == "movie" }.shouldShowOnHome())
+        assertFalse(addon.catalogs.single { it.id == "mal.upcoming" }.shouldShowOnHome())
         assertTrue(addon.resources.any { it.name == "meta" })
         assertNotEquals(addon.baseUrl, AioMetadataAddon.managedAddon(settings.copy(language = "de-DE")).baseUrl)
     }
@@ -138,14 +141,16 @@ class AioMetadataAddonTest {
     }
 
     @Test
-    fun `catalogs follow the enabled set and anime switch`() {
+    fun `catalogs off home stay in the manifest and follow the anime switch`() {
         val settings = AioMetadataSettings(enabled = true)
         val catalogs = AioMetadataAddon.catalogs(settings)
         val keys = catalogs.map { "${it.id}:${it.type}" }
         assertTrue("tmdb.top:movie" in keys)
         assertTrue("mal.airing:anime" in keys)
         assertTrue("${AioCatalogs.SEARCH}:movie" in keys)
-        assertFalse("mal.upcoming:anime" in keys)
+        // Every catalog is offered to Discover; only the chosen ones go on Home.
+        assertFalse(catalogs.single { it.id == "mal.upcoming" }.showInHome)
+        assertTrue(catalogs.single { it.id == "tmdb.top" && it.type == "movie" }.showInHome)
         // TVDB catalogs need a TVDB key.
         assertFalse("tvdb.trending:series" in keys)
         assertTrue("tvdb.trending:series" in AioMetadataAddon.catalogs(settings.copy(tvdbApiKey = "k")).map { "${it.id}:${it.type}" })

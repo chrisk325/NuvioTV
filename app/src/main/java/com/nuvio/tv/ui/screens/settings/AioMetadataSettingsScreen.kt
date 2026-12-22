@@ -162,7 +162,7 @@ fun AioMetadataSettingsContent(
                     ratingPosterItems(settings, dialogs)
                     searchItems(settings, dialogs)
                     apiKeyItems(settings, dialogs)
-                    catalogItems(settings)
+                    catalogItems(settings, dialogs)
                     catalogRefreshItems(settings, dialogs)
                     streamingItems(settings)
                     customListItems(settings, dialogs, listDraft)
@@ -793,7 +793,7 @@ private fun LazyListScope.apiKeyItems(settings: AioMetadataSettings, dialogs: Ai
     }
 }
 
-private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
+private fun LazyListScope.catalogItems(settings: AioMetadataSettings, dialogs: AioDialogs) {
     sectionHeader("aio_section_catalogs", R.string.settings_aiometadata_section_catalogs)
     item(key = "aio_catalogs_note") {
         AioNote(title = null, text = stringResource(R.string.settings_aiometadata_section_catalogs_description))
@@ -802,13 +802,13 @@ private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
         item(key = "aio_catalog_${catalog.key}") {
             val missingKey = !settings.hasKeyFor(catalog.needsKey)
             val unavailable = (catalog.type == "anime" && !settings.animeMetadata) || missingKey
-            val checked = catalog.key in settings.enabledCatalogs
             val kind = when (catalog.type) {
                 "movie" -> stringResource(R.string.settings_aiometadata_kind_movies)
                 "series" -> stringResource(R.string.settings_aiometadata_kind_series)
                 else -> stringResource(R.string.settings_aiometadata_kind_anime)
             }
-            SettingsToggleRow(
+            AioChoiceRow(
+                dialogs = dialogs,
                 title = settings.catalogNames[AioCatalogs.nameKey(catalog.id, catalog.type)] ?: catalog.name,
                 subtitle = if (missingKey) {
                     "$kind · " + when (catalog.needsKey) {
@@ -818,9 +818,16 @@ private fun LazyListScope.catalogItems(settings: AioMetadataSettings) {
                 } else {
                     kind
                 },
-                checked = checked,
+                options = listOf(true, false),
+                selected = catalog.key in settings.enabledCatalogs,
                 enabled = settings.enabled && !unavailable,
-                onToggle = { AioMetadataRepository.setCatalogEnabled(catalog.key, !checked) }
+                label = { onHome ->
+                    stringResource(
+                        if (onHome) R.string.settings_aiometadata_catalog_show_on_home
+                        else R.string.settings_aiometadata_catalog_discover_only
+                    )
+                },
+                onSelect = { onHome -> AioMetadataRepository.setCatalogOnHome(catalog.key, onHome) }
             )
         }
     }

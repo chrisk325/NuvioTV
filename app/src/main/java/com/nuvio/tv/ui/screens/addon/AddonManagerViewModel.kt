@@ -960,7 +960,10 @@ class AddonManagerViewModel @Inject constructor(
 
         addons.enabledAddons().forEach { addon ->
             addon.catalogs
-                .filterNot { it.isSearchOnlyCatalog() }
+                .filterNot {
+                    it.isSearchOnlyCatalog() ||
+                        com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isDiscoverOnly(addon, it)
+                }
                 .forEach { catalog ->
                     val key = catalogKey(
                         addonId = addon.id,

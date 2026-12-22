@@ -3,6 +3,7 @@ package com.nuvio.tv.core.aiometadata
 import androidx.compose.runtime.collectAsState
 import com.nuvio.tv.core.poster.AddonArtwork
 import com.nuvio.tv.domain.model.Addon
+import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.MetaNextEpisode
@@ -38,6 +39,10 @@ object AioMetadataIntegration {
         settings.useEverywhere || settings.placement == AioPlacement.PRIMARY
 
     fun isBuiltIn(addon: Addon?): Boolean = addon != null && AioMetadataAddon.isBuiltInUrl(addon.baseUrl)
+
+    /** Whether [catalog] is a built-in catalog the user keeps off Home and only in Discover. */
+    fun isDiscoverOnly(addon: Addon, catalog: CatalogDescriptor): Boolean =
+        catalog.hasExplicitShowInHome && !catalog.showInHome && isBuiltIn(addon)
 
     fun isBuiltInUrl(url: String?): Boolean = url != null && AioMetadataAddon.isBuiltInUrl(url)
 

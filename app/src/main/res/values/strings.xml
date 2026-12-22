@@ -3813,7 +3813,9 @@
     <string name="settings_aiometadata_catalog_names_empty">No catalogs are on. Switch some on above to rename them.</string>
     <string name="settings_aiometadata_catalog_name_original">%1$s · was %2$s</string>
     <string name="settings_aiometadata_catalog_names_reset">Reset all catalog names</string>
-    <string name="settings_aiometadata_section_catalogs_description">Catalogs AIOMetadata adds. Arrange them on the home screen like any addon catalog.</string>
+    <string name="settings_aiometadata_section_catalogs_description">Every catalog is in Discover. Choose which ones are also on the homepage, where you can arrange them like any addon catalog.</string>
+    <string name="settings_aiometadata_catalog_show_on_home">Show on homepage</string>
+    <string name="settings_aiometadata_catalog_discover_only">Only show in Discover</string>
     <string name="settings_aiometadata_movie_provider">Movie metadata</string>
     <string name="settings_aiometadata_movie_provider_description">Where movie details come from. TVDB needs a TVDB API key; TMDB fills in whatever another provider lacks.</string>
     <string name="settings_aiometadata_tvdb_season_type">TVDB season order</string>

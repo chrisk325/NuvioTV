@@ -83,6 +83,8 @@ object AioMetadataAddon {
                         put("type", catalog.type)
                         put("id", catalog.id)
                         put("name", catalog.name)
+                        // Only sent when false: a catalog without it goes on Home.
+                        if (!catalog.showInHome) put("showInHome", false)
                         putJsonArray("extra") {
                             catalog.extra.forEach { extra ->
                                 addJsonObject {
@@ -133,7 +135,6 @@ object AioMetadataAddon {
         buildList<AioManifestCatalog> {
             val skip = AioManifestExtra(name = "skip")
             AioCatalogs.all
-                .filter { it.key in settings.enabledCatalogs }
                 .filter { settings.animeMetadata || it.type != "anime" }
                 .filter { settings.hasKeyFor(it.needsKey) }
                 .forEach { definition ->
@@ -148,6 +149,7 @@ object AioMetadataAddon {
                             id = definition.id,
                             name = AioCatalogEngine.withPrefix(settings, definition.name),
                             extra = extras,
+                            showInHome = definition.key in settings.enabledCatalogs,
                         ),
                     )
                 }
@@ -284,6 +286,8 @@ internal data class AioManifestCatalog(
     val id: String,
     val name: String,
     val extra: List<AioManifestExtra> = emptyList(),
+    /** False for a catalog that is only shown in Discover. */
+    val showInHome: Boolean = true,
 )
 
 /** One extra a catalog in the built-in addon's manifest accepts. */

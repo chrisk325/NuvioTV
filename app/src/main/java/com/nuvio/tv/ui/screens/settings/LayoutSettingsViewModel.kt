@@ -1127,7 +1127,8 @@ class LayoutSettingsViewModel @Inject constructor(
                 val catalogs = addons.flatMap { addon ->
                     addon.catalogs
                         .filter { catalog ->
-                            !catalog.isSearchOnlyCatalog()
+                            !catalog.isSearchOnlyCatalog() &&
+                                !com.nuvio.tv.core.aiometadata.AioMetadataIntegration.isDiscoverOnly(addon, catalog)
                         }
                         .map { catalog ->
                             CatalogInfo(
