@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.enabledAddons
@@ -102,6 +103,7 @@ internal class CinemaShelvesViewModel @Inject constructor(
     /** The catalogue as a shelf, or null when it needs something this page cannot give it. */
     private fun shelf(addon: Addon, catalog: CatalogDescriptor, genre: String?): Shelf? {
         if (catalog.isSearchOnlyCatalog() || catalog.needsIdList()) return null
+        if (AioMetadataIntegration.isDiscoverOnly(addon, catalog)) return null
         val genreExtra = catalog.extra.firstOrNull { it.name.equals("genre", ignoreCase = true) }
         if (catalog.extra.any { it.isRequired && it !== genreExtra }) return null
         val option = if (genre != null) {

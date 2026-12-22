@@ -10,6 +10,7 @@ import com.nuvio.tv.ui.screens.detail.CinemaShelf
 import com.nuvio.tv.ui.components.cinemaFill
 import com.nuvio.tv.ui.components.CinemaFilterOption as DiscoverOption
 import com.nuvio.tv.ui.components.CinemaFilterPicker
+import com.nuvio.tv.ui.components.FilterChoices
 import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -38,8 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
-import com.nuvio.tv.ui.screens.settings.SettingsPickerOption
-import com.nuvio.tv.ui.screens.settings.SettingsSingleChoiceDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -64,7 +65,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -124,6 +127,7 @@ internal fun DiscoverSection(
 ) {
     val selectedCatalog = uiState.discoverCatalogs.firstOrNull { it.key == uiState.selectedDiscoverCatalogKey }
     val filteredCatalogs = uiState.discoverCatalogs.filter { it.type == uiState.selectedDiscoverType }
+    val severalAddons = filteredCatalogs.distinctBy { it.addonId }.size > 1
     val genres = selectedCatalog?.genres.orEmpty()
     var expandedPicker by remember { mutableStateOf<String?>(null) }
     val filterFocusRequester = remember { FocusRequester() }
@@ -150,47 +154,22 @@ internal fun DiscoverSection(
             .padding(horizontal = if (cinema) CinemaTokens.SideMargin else NuvioTheme.spacing.xxxl),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
+        // Without the built-in header the navigation already names the screen.
+        if (showBuiltInHeader) {
+            Text(
+                text = stringResource(R.string.discover_title),
+                maxLines = 1,
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                color = NuvioTheme.colors.TextPrimary
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
-            verticalAlignment = Alignment.Bottom
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                // Without the built-in header the navigation already names the screen.
-                if (showBuiltInHeader && selectedCatalog != null) Text(
-                    text = stringResource(R.string.discover_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NuvioTheme.colors.TextSecondary
-                )
-                Text(
-                    text = selectedCatalog?.catalogName ?: stringResource(R.string.discover_title),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    color = NuvioTheme.colors.TextPrimary
-                )
-                selectedCatalog?.let { catalog ->
-                    val metadataSegments = buildList {
-                        add(catalog.addonName)
-                        if (uiState.catalogTypeSuffixEnabled) {
-                            localizedTypeLabel(catalog.type)
-                                .takeIf { it.isNotEmpty() }
-                                ?.let(::add)
-                        }
-                        uiState.selectedDiscoverGenre?.let { add(localizedGenreLabel(it)) }
-                    }
-                    Text(
-                        text = metadataSegments.joinToString(" • "),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NuvioTheme.colors.TextSecondary
-                    )
-                }
-            }
-
             DiscoverDropdownPicker(
-                modifier = Modifier.width(150.dp)
+                modifier = Modifier.widthIn(max = 200.dp)
                     .focusRequester(filterFocusRequester),
                 title = stringResource(R.string.discover_filter_type),
                 symbol = CinemaGlyphs.Film,
@@ -212,13 +191,18 @@ internal fun DiscoverSection(
             )
 
             DiscoverDropdownPicker(
-                modifier = Modifier.width(200.dp),
+                // The catalog gets all the room the other two leave, so its name shows in full.
+                modifier = Modifier.weight(1f, fill = false),
                 title = stringResource(R.string.discover_filter_catalog),
                 symbol = CinemaGlyphs.Layers,
                 value = selectedCatalogLabel,
                 selectedValue = uiState.selectedDiscoverCatalogKey,
                 expanded = expandedPicker == "catalog",
-                options = filteredCatalogs.map { DiscoverOption(it.catalogName, it.key) },
+                options = filteredCatalogs.map { catalog ->
+                    // Names of different addons' catalogs can be alike, so then each says whose it is.
+                    DiscoverOption(catalog.catalogName, catalog.key, catalog.addonName.takeIf { severalAddons })
+                },
+                minMenuWidth = 320.dp,
                 onExpandedChange = { shouldExpand ->
                     expandedPicker = if (shouldExpand) "catalog" else null
                 },
@@ -230,7 +214,7 @@ internal fun DiscoverSection(
             )
 
             DiscoverDropdownPicker(
-                modifier = Modifier.width(160.dp),
+                modifier = Modifier.widthIn(max = 240.dp),
                 title = stringResource(R.string.discover_filter_genre),
                 symbol = CinemaGlyphs.Grid,
                 value = selectedGenreLabel,
@@ -328,14 +312,16 @@ private fun DiscoverDropdownPicker(
     options: List<DiscoverOption>,
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (DiscoverOption) -> Unit,
-    blockFocus: Boolean = false
+    blockFocus: Boolean = false,
+    minMenuWidth: Dp = 200.dp
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val cinema = LocalCinemaStyle.current
     if (cinema) {
         CinemaFilterPicker(
             title, symbol, value, selectedValue, expanded, options,
-            onExpandedChange, onSelect, blockFocus, modifier
+            onExpandedChange, onSelect, blockFocus, modifier,
+            wrapValue = true, minMenuWidth = minMenuWidth
         )
         return
     }
@@ -349,11 +335,11 @@ private fun DiscoverDropdownPicker(
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f),
         label = "discoverPickerFocus"
     )
-    Box(modifier = modifier) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    Box(modifier = modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
         Card(
             onClick = { if (options.isNotEmpty()) onExpandedChange(true) },
             modifier = Modifier
-                .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = focusScale
                     scaleY = focusScale
@@ -386,9 +372,7 @@ private fun DiscoverDropdownPicker(
             )
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)
             ) {
                 Text(
@@ -398,14 +382,10 @@ private fun DiscoverDropdownPicker(
                     style = MaterialTheme.typography.labelSmall,
                     color = NuvioTheme.colors.TextTertiary
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = value,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                         style = MaterialTheme.typography.titleMedium.copy(
                             textDirection = value.contentTextDirection()
                         ),
@@ -423,16 +403,9 @@ private fun DiscoverDropdownPicker(
             }
         }
 
-        // Use the TV dialog's own focus window and D-pad cards. The old popup
-        // painted the selected row even when no item actually owned focus.
+        // The menu is its own window with real focus on its rows, unlike a popup drawn in place.
         if (expanded && options.isNotEmpty()) {
-            SettingsSingleChoiceDialog(
-                title = title,
-                options = options.map { SettingsPickerOption(value = it.value, title = it.label) },
-                selectedValue = selectedValue ?: options.first().value,
-                onOptionSelected = { key -> options.firstOrNull { it.value == key }?.let(onSelect) },
-                onDismiss = { onExpandedChange(false) }
-            )
+            FilterChoices(title, options, selectedValue, bounds, { onExpandedChange(false) }, onSelect, minMenuWidth)
         }
     }
 }
