@@ -1479,12 +1479,21 @@ fun PlayerScreen(
             visible = pauseScreenVisible && pauseScenesStyle,
             scenes = uiState.pauseScenes,
             fallbackBackdrop = uiState.backdrop,
-            title = uiState.title,
-            logo = uiState.logo,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.5f)
-        )
+        ) {
+            PauseMetadataView(
+                title = uiState.title,
+                logo = uiState.logo,
+                episodeTitle = uiState.currentEpisodeTitle,
+                season = uiState.currentSeason,
+                episode = uiState.currentEpisode,
+                year = uiState.releaseYear,
+                type = uiState.contentType,
+                description = uiState.description
+            )
+        }
         PauseOverlay(
             visible = pauseScreenVisible && !pauseScenesStyle,
             onClose = { viewModel.onEvent(PlayerEvent.OnDismissPauseOverlay) },

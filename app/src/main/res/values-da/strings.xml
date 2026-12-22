@@ -545,7 +545,7 @@
     <string name="playback_loading_overlay">Indlæsningsoverlay</string>
     <string name="playback_loading_overlay_sub">Vis indlæsningsskærm indtil første videobillede vises.</string>
     <string name="playback_pause_overlay">Pauseoverlay</string>
-    <string name="playback_pause_overlay_sub">Vis detaljeoverlay efter 5 sekunder under pause.</string>
+    <string name="playback_pause_overlay_sub">Vis detaljeoverlay efter 10 sekunder under pause.</string>
     <string name="playback_show_clock_sub">Vis aktuel tid og sluttid mens kontrolelementer er synlige.</string>
     <string name="playback_osd_clock">OSD-ur</string>
     <string name="playback_skip_intro">Spring intro over</string>

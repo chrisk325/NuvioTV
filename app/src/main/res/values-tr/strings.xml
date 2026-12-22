@@ -756,7 +756,7 @@
     <string name="playback_loading_overlay">Yükleme Ekranı</string>
     <string name="playback_loading_overlay_sub">İlk video karesi görünene kadar yükleme ekranını göster.</string>
     <string name="playback_pause_overlay">Duraklatma Ekranı</string>
-    <string name="playback_pause_overlay_sub">Duraklatıldığında 5 saniye sonra detaylar ekranını göster.</string>
+    <string name="playback_pause_overlay_sub">Duraklatıldığında 10 saniye sonra detaylar ekranını göster.</string>
     <string name="playback_show_clock_sub">Kontroller görünürken mevcut saati ve bitiş saatini göster.</string>
     <string name="playback_osd_clock">Ekran Saati (OSD)</string>
     <string name="playback_skip_intro">İntroyu Atla</string>

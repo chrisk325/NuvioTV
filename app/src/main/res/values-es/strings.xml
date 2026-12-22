@@ -752,7 +752,7 @@
     <string name="playback_loading_overlay">Superposición de carga</string>
     <string name="playback_loading_overlay_sub">Muestra pantalla de carga hasta que aparece el primer fotograma de vídeo.</string>
     <string name="playback_pause_overlay">Superposición de pausa</string>
-    <string name="playback_pause_overlay_sub">Muestra superposición de detalles después de 5 segundos mientras está en pausa.</string>
+    <string name="playback_pause_overlay_sub">Muestra superposición de detalles después de 10 segundos mientras está en pausa.</string>
     <string name="playback_show_clock_sub">Muestra la hora actual y la hora de finalización mientras los controles están visibles.</string>
     <string name="playback_osd_clock">Reloj en pantalla</string>
     <string name="playback_skip_intro">Saltar introducción</string>

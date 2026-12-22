@@ -148,7 +148,7 @@ private fun PauseOverlayClock(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PauseMetadataView(
+internal fun PauseMetadataView(
     title: String,
     logo: String?,
     episodeTitle: String?,
@@ -157,8 +157,8 @@ private fun PauseMetadataView(
     year: String?,
     type: String?,
     description: String?,
-    cast: List<MetaCastMember>,
-    onCastSelected: (MetaCastMember) -> Unit
+    cast: List<MetaCastMember> = emptyList(),
+    onCastSelected: (MetaCastMember) -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),

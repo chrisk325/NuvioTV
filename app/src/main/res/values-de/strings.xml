@@ -550,7 +550,7 @@
     <string name="playback_loading_overlay">Lade-Overlay</string>
     <string name="playback_loading_overlay_sub">Lade-Bildschirm anzeigen, bis das erste Videobild erscheint.</string>
     <string name="playback_pause_overlay">Pause-Overlay</string>
-    <string name="playback_pause_overlay_sub">Details-Overlay nach 5 Sekunden während der Pause anzeigen.</string>
+    <string name="playback_pause_overlay_sub">Details-Overlay nach 10 Sekunden während der Pause anzeigen.</string>
     <string name="playback_show_clock_sub">Aktuelle Uhrzeit und Endzeit mit Steuerelementen anzeigen.</string>
     <string name="playback_osd_clock">HUD-Uhr</string>
     <string name="playback_skip_intro">Intro überspringen</string>

@@ -631,7 +631,7 @@
     <string name="playback_loading_overlay">شاشة التحميل</string>
     <string name="playback_loading_overlay_sub">إظهار شاشة التحميل حتى يظهر أول إطار للفيديو.</string>
     <string name="playback_pause_overlay">شاشة الإيقاف المؤقت</string>
-    <string name="playback_pause_overlay_sub">إظهار تفاصيل المحتوى بعد 5 ثوانٍ من الإيقاف المؤقت.</string>
+    <string name="playback_pause_overlay_sub">إظهار تفاصيل المحتوى بعد 10 ثوانٍ من الإيقاف المؤقت.</string>
     <string name="playback_show_clock_sub">عرض الوقت الحالي ووقت انتهاء العرض أثناء ظهور عناصر التحكم.</string>
     <string name="playback_osd_clock">ساعة الشاشة (OSD)</string>
     <string name="playback_skip_intro">تخطي المقدمة</string>

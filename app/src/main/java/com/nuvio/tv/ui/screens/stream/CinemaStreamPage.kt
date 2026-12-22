@@ -228,6 +228,7 @@ internal fun CinemaStreamPage(
     val sourceFocusRequesters = remember { HashMap<String, FocusRequester>() }
     val sourceMoveScope = rememberCoroutineScope()
     var focusedSourceIndex by remember { mutableIntStateOf(0) }
+    var listFocused by remember { mutableStateOf(false) }
     var pendingSourceIndex by remember { mutableStateOf<Int?>(null) }
     var sourceMoveJob by remember { mutableStateOf<Job?>(null) }
     val firstRow = remember { FocusRequester() }
@@ -346,6 +347,11 @@ internal fun CinemaStreamPage(
         } else if (!steered && (shown.isNotEmpty() || shared != null || best != null)) {
             listState.scrollToItem(0)
             runCatching { firstRow.requestFocusAfterFrames() }
+        } else if (focusedSourceIndex == 0 && pendingSourceIndex == null && sourceCount > 0) {
+            // Not moved down yet: the list holds on to its first row, so a Best match arriving after
+            // it would land above the screen. Focus stays put when it is on the tabs or the search bar.
+            listState.scrollToItem(0)
+            if (listFocused) runCatching { firstRow.requestFocusAfterFrames() }
         }
     }
 
@@ -651,6 +657,7 @@ internal fun CinemaStreamPage(
                 modifier = Modifier
                     .padding(start = ContentStart - 20.dp, top = listTop)
                     .fillMaxSize()
+                    .onFocusChanged { listFocused = it.hasFocus }
                     .focusGroup(),
                 contentPadding = PaddingValues(start = 20.dp, end = CinemaTokens.SideMargin, top = 9.dp, bottom = 27.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)

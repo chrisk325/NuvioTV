@@ -748,7 +748,7 @@
     <string name="playback_loading_overlay">ローディングオーバーレイ</string>
     <string name="playback_loading_overlay_sub">最初のフレームが表示されるまでローディング画面を表示</string>
     <string name="playback_pause_overlay">一時停止オーバーレイ</string>
-    <string name="playback_pause_overlay_sub">一時停止から5秒後に詳細オーバーレイを表示</string>
+    <string name="playback_pause_overlay_sub">一時停止から10秒後に詳細オーバーレイを表示</string>
     <string name="playback_show_clock_sub">コントロール表示中に現在時刻と終了予定時刻を表示</string>
     <string name="playback_osd_clock">OSD時計</string>
     <string name="playback_skip_intro">イントロスキップ</string>

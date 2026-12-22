@@ -752,7 +752,7 @@
     <string name="playback_loading_overlay">שכבת טעינה</string>
     <string name="playback_loading_overlay_sub">הצגת מסך טעינה עד להופעת הפריים הראשון.</string>
     <string name="playback_pause_overlay">שכבת השהיה</string>
-    <string name="playback_pause_overlay_sub">הצגת פרטי הכותרת לאחר 5 שניות של השהיה (Pause).</string>
+    <string name="playback_pause_overlay_sub">הצגת פרטי הכותרת לאחר 10 שניות של השהיה (Pause).</string>
     <string name="playback_show_clock_sub">הצגת שעה נוכחית ושעת סיום כשהפקדים גלויים.</string>
     <string name="playback_osd_clock">שעון</string>
     <string name="playback_skip_intro">דילוג על ההקדמה</string>

@@ -241,7 +241,7 @@
     <string name="playback_loading_overlay">Įkėlimo perdanga</string>
     <string name="playback_loading_overlay_sub">Rodyti įkėlimo ekraną, kol pasirodys pirmas vaizdo kadras.</string>
     <string name="playback_pause_overlay">Pristabdymo perdanga</string>
-    <string name="playback_pause_overlay_sub">Rodyti informacijos perdangą po 5 sekundžių pauzės.</string>
+    <string name="playback_pause_overlay_sub">Rodyti informacijos perdangą po 10 sekundžių pauzės.</string>
     <string name="playback_show_clock_sub">Rodyti esamą ir pabaigos laiką, kol valdikliai matomi.</string>
     <string name="playback_osd_clock">OSD ekraninis laikrodis</string>
     <string name="playback_skip_intro">Praleisti Intro</string>

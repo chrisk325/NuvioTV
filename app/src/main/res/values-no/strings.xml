@@ -293,7 +293,7 @@
     <string name="playback_loading_overlay">Lastingoverlegg</string>
     <string name="playback_loading_overlay_sub">Vis lasteskjerm til første videobilde vises.</string>
     <string name="playback_pause_overlay">Pauseoverlegg</string>
-    <string name="playback_pause_overlay_sub">Vis detaljoverlegg etter 5 sekunder mens pauset.</string>
+    <string name="playback_pause_overlay_sub">Vis detaljoverlegg etter 10 sekunder mens pauset.</string>
     <string name="playback_show_clock_sub">Vis gjeldende tid og sluttid mens kontroller er synlige.</string>
     <string name="playback_osd_clock">OSDklokke</string>
     <string name="playback_skip_intro">Hopp over intro</string>

@@ -250,7 +250,7 @@
     <string name="playback_loading_overlay">लोडिंग ओवरले</string>
     <string name="playback_loading_overlay_sub">पहला वीडियो फ्रेम आने तक लोडिंग स्क्रीन दिखाएँ।</string>
     <string name="playback_pause_overlay">पॉज़ ओवरले</string>
-    <string name="playback_pause_overlay_sub">पॉज़ होने पर 5 सेकंड बाद डिटेल्स ओवरले दिखाएँ।</string>
+    <string name="playback_pause_overlay_sub">पॉज़ होने पर 10 सेकंड बाद डिटेल्स ओवरले दिखाएँ।</string>
     <string name="playback_show_clock_sub">कंट्रोल दिखने पर वर्तमान समय और समाप्ति समय दिखाएँ।</string>
     <string name="playback_osd_clock">OSD घड़ी</string>
     <string name="playback_skip_intro">इंट्रो स्किप करें</string>

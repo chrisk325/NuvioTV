@@ -183,7 +183,7 @@
     <string name="playback_show_loading_status">Pokaż status ładowania</string>
     <string name="playback_show_loading_status_sub">Wyświetlaj postęp krok po kroku podczas inicjalizacji odtwarzacza.</string>
     <string name="playback_pause_overlay">Ekran pauzy</string>
-    <string name="playback_pause_overlay_sub">Pokaż ekran ze szczegółami po 5 sekundach pauzy.</string>
+    <string name="playback_pause_overlay_sub">Pokaż ekran ze szczegółami po 10 sekundach pauzy.</string>
     <string name="playback_show_clock_sub">Pokaż aktualny czas i czas zakończenia podczas wyświetlania kontrolek.</string>
     <string name="playback_osd_clock">Zegar OSD</string>
     <string name="playback_skip_intro">Pomiń intro</string>

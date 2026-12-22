@@ -747,7 +747,7 @@
     <string name="playback_loading_overlay">Зареждане на наслагване</string>
     <string name="playback_loading_overlay_sub">Показване на екрана за зареждане, докато се появи първият видеокадър.</string>
     <string name="playback_pause_overlay">Пауза на наслагването</string>
-    <string name="playback_pause_overlay_sub">Показване на наслагване с подробности след 5 секунди, докато е на пауза.</string>
+    <string name="playback_pause_overlay_sub">Показване на наслагване с подробности след 10 секунди, докато е на пауза.</string>
     <string name="playback_show_clock_sub">Показване на текущия час и крайния час, докато контролите са видими.</string>
     <string name="playback_osd_clock">OSD часовник</string>
     <string name="playback_skip_intro">Пропускане на интрото</string>

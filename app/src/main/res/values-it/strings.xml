@@ -677,7 +677,7 @@
 <string name="playback_loading_overlay">Overlay di caricamento</string>
 <string name="playback_loading_overlay_sub">Mostra la schermata di caricamento fino alla comparsa del primo fotogramma video.</string>
 <string name="playback_pause_overlay">Overlay in pausa</string>
-<string name="playback_pause_overlay_sub">Mostra l\'overlay dei dettagli dopo 5 secondi di pausa.</string>
+<string name="playback_pause_overlay_sub">Mostra l\'overlay dei dettagli dopo 10 secondi di pausa.</string>
 <string name="playback_show_clock_sub">Mostra l\'ora attuale e l\'ora di fine quando i controlli sono visibili.</string>
 <string name="playback_osd_clock">Orologio sovraimpressione</string>
 <string name="playback_skip_intro">Salta intro</string>

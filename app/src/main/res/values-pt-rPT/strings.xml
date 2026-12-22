@@ -750,7 +750,7 @@
     <string name="playback_loading_overlay">Sobreposição de carregamento</string>
     <string name="playback_loading_overlay_sub">Mostrar ecrã de carregamento até surgir o primeiro fotograma de vídeo.</string>
     <string name="playback_pause_overlay">Sobreposição de pausa</string>
-    <string name="playback_pause_overlay_sub">Mostrar detalhes sobrepostos após 5 segundos em pausa.</string>
+    <string name="playback_pause_overlay_sub">Mostrar detalhes sobrepostos após 10 segundos em pausa.</string>
     <string name="playback_show_clock_sub">Mostrar a hora atual e a hora de término enquanto os controlos estiverem visíveis.</string>
     <string name="playback_osd_clock">Relógio no ecrã (OSD)</string>
     <string name="playback_skip_intro">Ignorar introdução</string>

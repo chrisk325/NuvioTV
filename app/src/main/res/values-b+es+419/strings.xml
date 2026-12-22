@@ -748,7 +748,7 @@
     <string name="playback_loading_overlay">Pantalla de Carga</string>
     <string name="playback_loading_overlay_sub">Mostrar pantalla de carga hasta que aparezca el primer cuadro de video.</string>
     <string name="playback_pause_overlay">Pantalla de Pausa</string>
-    <string name="playback_pause_overlay_sub">Mostrar detalles superpuestos después de 5 segundos al estar en pausa.</string>
+    <string name="playback_pause_overlay_sub">Mostrar detalles superpuestos después de 10 segundos al estar en pausa.</string>
     <string name="playback_show_clock_sub">Mostrar hora actual y hora de finalización mientras los controles sean visibles.</string>
     <string name="playback_osd_clock">Reloj OSD (En pantalla)</string>
     <string name="playback_skip_intro">Omitir Intro</string>

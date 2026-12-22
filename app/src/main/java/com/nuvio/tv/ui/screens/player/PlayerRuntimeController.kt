@@ -714,7 +714,7 @@ class PlayerRuntimeController(
     internal var delayMpvResumeSeekUntilVideoTrack: Boolean = false
     internal var mpvDelayStartAfterAfrSwitch: Boolean = false
     internal var pauseOverlayJob: Job? = null
-    internal val pauseOverlayDelayMs = 5000L
+    internal val pauseOverlayDelayMs = 10_000L
     internal var pauseScenesJob: Job? = null
     internal var pauseScenesRequested: Boolean = false
     internal val seekProgressSyncDebounceMs = 700L

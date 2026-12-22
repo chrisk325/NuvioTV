@@ -428,7 +428,7 @@
     <string name="playback_loading_overlay">Экран загрузки</string>
     <string name="playback_loading_overlay_sub">Показывать экран загрузки до появления первого кадра видео.</string>
     <string name="playback_pause_overlay">Экран паузы</string>
-    <string name="playback_pause_overlay_sub">Показывать детальную информацию через 5 секунд при паузе.</string>
+    <string name="playback_pause_overlay_sub">Показывать детальную информацию через 10 секунд при паузе.</string>
     <string name="playback_show_clock_sub">Показывать текущее время и время окончания, когда видны элементы управления.</string>
     <string name="playback_osd_clock">Часы в плеере</string>
     <string name="playback_skip_intro">Пропуск заставки</string>

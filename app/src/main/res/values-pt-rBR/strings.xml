@@ -748,7 +748,7 @@
     <string name="playback_loading_overlay">Tela de carregamento</string>
     <string name="playback_loading_overlay_sub">Exibir até o vídeo iniciar</string>
     <string name="playback_pause_overlay">Informações ao pausar</string>
-    <string name="playback_pause_overlay_sub">Detalhes após 5s de pausa</string>
+    <string name="playback_pause_overlay_sub">Detalhes após 10s de pausa</string>
     <string name="playback_show_clock_sub">Mostrar hora atual e término</string>
     <string name="playback_osd_clock">Relógio na tela</string>
     <string name="playback_skip_intro">Pular introduções</string>

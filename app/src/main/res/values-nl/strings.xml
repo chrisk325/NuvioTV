@@ -747,7 +747,7 @@
     <string name="playback_loading_overlay">Laadoverlay</string>
     <string name="playback_loading_overlay_sub">Toon het laadscherm tot het eerste videoframe verschijnt.</string>
     <string name="playback_pause_overlay">Pauze-overlay</string>
-    <string name="playback_pause_overlay_sub">Toon detailoverlay na 5 seconden wanneer gepauzeerd.</string>
+    <string name="playback_pause_overlay_sub">Toon detailoverlay na 10 seconden wanneer gepauzeerd.</string>
     <string name="playback_show_clock_sub">Toon huidige tijd en eindtijd zolang de bediening zichtbaar is.</string>
     <string name="playback_osd_clock">OSD-klok</string>
     <string name="playback_skip_intro">Intro overslaan</string>

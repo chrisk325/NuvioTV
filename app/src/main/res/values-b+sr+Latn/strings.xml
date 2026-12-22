@@ -704,7 +704,7 @@
     <string name="playback_loading_overlay">Preklop učitavanja</string>
     <string name="playback_loading_overlay_sub">Prikazuj ekran za učitavanje dok se ne pojavi prvi kadar videa.</string>
     <string name="playback_pause_overlay">Preklop pauze</string>
-    <string name="playback_pause_overlay_sub">Prikaži preklop sa detaljima nakon 5 sekundi pauziranja.</string>
+    <string name="playback_pause_overlay_sub">Prikaži preklop sa detaljima nakon 10 sekundi pauziranja.</string>
     <string name="playback_show_clock_sub">Prikaži trenutno vreme i vreme završetka dok su kontrole vidljive.</string>
     <string name="playback_osd_clock">OSD Sat</string>
     <string name="playback_skip_intro">Preskoči uvod</string>

@@ -747,7 +747,7 @@
     <string name="playback_loading_overlay">Betöltési réteg</string>
     <string name="playback_loading_overlay_sub">Betöltőképernyő megjelenítése az első képkocka megjelenéséig.</string>
     <string name="playback_pause_overlay">Szüneteltetési réteg</string>
-    <string name="playback_pause_overlay_sub">Részletek megjelenítése 5 másodperc szüneteltetés után.</string>
+    <string name="playback_pause_overlay_sub">Részletek megjelenítése 10 másodperc szüneteltetés után.</string>
     <string name="playback_show_clock_sub">Aktuális idő és befejezési idő megjelenítése a vezérlőkkel együtt.</string>
     <string name="playback_osd_clock">OSD óra</string>
     <string name="playback_skip_intro">Intro átugrása</string>
