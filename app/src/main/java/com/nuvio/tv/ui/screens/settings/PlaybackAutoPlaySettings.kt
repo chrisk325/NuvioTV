@@ -323,7 +323,8 @@ internal fun PlaybackUpNextSection(
         }
     )
 
-    if (settings.streamAutoPlayPreferBingeGroupForNextEpisode) {
+    // Does nothing while auto-play is off.
+    if (settings.streamAutoPlayPreferBingeGroupForNextEpisode && settings.streamAutoPlayMode != StreamAutoPlayMode.MANUAL) {
         SettingsToggleRow(
             title = stringResource(R.string.autoplay_reuse_binge_group),
             subtitle = stringResource(R.string.autoplay_reuse_binge_group_sub),

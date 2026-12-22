@@ -481,17 +481,6 @@ class StreamScreenViewModel @Inject constructor(
                     playerPreference = playerSettings.playerPreference,
                     streamAutoPlayMode = playerSettings.streamAutoPlayMode
                 )
-                // In MANUAL mode, still enable direct auto-play if a persisted
-                // binge group exists - same behavior as playNextEpisode in the player.
-                if (!directAutoPlayFlowEnabledForSession &&
-                    playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
-                    playerSettings.streamAutoPlayReuseBingeGroup
-                ) {
-                    val hasBingeGroup = contentId?.let { bingeGroupCacheDataStore.get(it) } != null
-                    if (hasBingeGroup) {
-                        directAutoPlayFlowEnabledForSession = true
-                    }
-                }
                 directAutoPlayModeInitializedForSession = true
             }
 
@@ -634,8 +623,7 @@ class StreamScreenViewModel @Inject constructor(
             autoPlayInstalledAddonNames = installedAddonOrder.toSet()
             val directDebridSourceNames = emptyList<String>()
             val directDebridAvailable = false
-            val persistedBingeGroup = if (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&
-                playerSettings.streamAutoPlayReuseBingeGroup) {
+            val persistedBingeGroup = if (StreamAutoPlayPolicy.reusesBingeGroup(playerSettings)) {
                 contentId?.let { bingeGroupCacheDataStore.get(it) }
             } else null
             val persistedFilename = if (persistedBingeGroup != null) {
