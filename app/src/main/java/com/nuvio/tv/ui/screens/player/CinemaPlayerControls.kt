@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -209,12 +210,7 @@ internal fun CinemaPlayerControls(
             }
             Spacer(Modifier.height(11.5.dp))
             if (isLive) {
-                Text(
-                    text = stringResource(R.string.player_live_watched, formatTime(timeline.value.watchedDurationMs)),
-                    style = TimeText,
-                    color = Color.White,
-                    modifier = Modifier.padding(top = 10.5.dp)
-                )
+                LiveWatchedTime(timeline)
             } else {
                 Scrubber(
                     viewModel = viewModel,
@@ -238,6 +234,17 @@ internal fun CinemaPlayerControls(
             }
         }
     }
+}
+
+@Composable
+private fun LiveWatchedTime(timeline: State<PlaybackTimelineState>) {
+    val watched by remember(timeline) { derivedStateOf { formatTime(timeline.value.watchedDurationMs) } }
+    Text(
+        text = stringResource(R.string.player_live_watched, watched),
+        style = TimeText,
+        color = Color.White,
+        modifier = Modifier.padding(top = 10.5.dp)
+    )
 }
 
 @Composable
@@ -500,9 +507,9 @@ private fun Scrubber(
     onDown: () -> Unit,
     seekPreview: SeekPreviewController?
 ) {
-    val timeline by viewModel.playbackTimeline.collectAsState()
+    val timeline = viewModel.playbackTimeline.collectAsState()
     val label = stringResource(R.string.cd_seek_bar)
-    val duration = timeline.duration
+    val duration by remember(timeline) { derivedStateOf { timeline.value.duration } }
     val act by rememberUpdatedState(actions)
     // Every step restarts the wait; the bar settles a moment after the last one.
     var steps by remember { mutableIntStateOf(0) }
@@ -514,9 +521,7 @@ private fun Scrubber(
     }
     Timeline(
         viewModel = viewModel,
-        positionMs = timeline.currentPosition,
-        bufferedMs = timeline.bufferedPosition,
-        durationMs = duration,
+        timeline = timeline,
         chapters = chapters,
         showChapterTitle = showChapterTitle,
         paused = paused,
@@ -578,7 +583,7 @@ private fun Scrubber(
             .semantics {
                 contentDescription = label
                 progressBarRangeInfo = ProgressBarRangeInfo(
-                    if (duration > 0) (timeline.currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                    if (duration > 0) (timeline.value.currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f,
                     0f..1f
                 )
             }
@@ -593,7 +598,9 @@ internal fun CinemaSeekTimeline(
     showChapterTitle: Boolean,
     seekPreview: SeekPreviewController? = null
 ) {
-    val timeline by viewModel.playbackTimeline.collectAsState()
+    val timeline = viewModel.playbackTimeline.collectAsState()
+    val state = viewModel.uiState.collectAsState()
+    val playing by remember(state) { derivedStateOf { state.value.isPlaying } }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             Modifier
@@ -602,12 +609,10 @@ internal fun CinemaSeekTimeline(
         ) {
             Timeline(
                 viewModel = viewModel,
-                positionMs = timeline.currentPosition,
-                bufferedMs = timeline.bufferedPosition,
-                durationMs = timeline.duration,
+                timeline = timeline,
                 chapters = chapters,
                 showChapterTitle = showChapterTitle,
-                paused = !viewModel.uiState.value.isPlaying,
+                paused = !playing,
                 dimmed = false,
                 scrubbing = true,
                 seekPreview = seekPreview,
@@ -617,13 +622,17 @@ internal fun CinemaSeekTimeline(
     }
 }
 
-/** A thick quiet bar with a thin white head; the elapsed time travels under the head. */
+private val PlaybackTimelineState.progress: Float
+    get() = if (duration > 0) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+
+/**
+ * A thick quiet bar with a thin white head; the elapsed time travels under the head. The position
+ * is read only where it is drawn, so playback does not run the controls again on every tick.
+ */
 @Composable
 private fun Timeline(
     viewModel: PlayerViewModel,
-    positionMs: Long,
-    bufferedMs: Long,
-    durationMs: Long,
+    timeline: State<PlaybackTimelineState>,
     chapters: List<PlayerChapter>,
     showChapterTitle: Boolean,
     paused: Boolean,
@@ -634,9 +643,7 @@ private fun Timeline(
     onChapterClick: (() -> Unit)? = null,
     chapterKeys: Modifier = Modifier
 ) {
-    val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    // The played fill follows the head while seeking, so the line moves with every step.
-    val segments = cinemaTransportSegments(positionMs, bufferedMs, durationMs)
+    val durationMs by remember(timeline) { derivedStateOf { timeline.value.duration } }
     val headHeight = animateDpAsState(
         if (scrubbing) 19.dp else if (dimmed) 7.dp else 8.dp, tween(150), label = "playheadHeight"
     )
@@ -644,7 +651,7 @@ private fun Timeline(
     Column(Modifier.fillMaxWidth()) {
         // Only while seeking: the preview can open a second decoder on the stream, which competes with playback.
         if (durationMs > 0L && scrubbing) {
-            CinemaScrubPreview(viewModel, positionMs, durationMs, progress, seekPreview = seekPreview)
+            TimelinePreview(viewModel, timeline, seekPreview)
         }
         Box(
             modifier
@@ -655,8 +662,11 @@ private fun Timeline(
                         addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(size.height / 2f)))
                     }
                     val mark = (if (dimmed) 0.5.dp else 1.dp).toPx().coerceAtLeast(1f)
-                    val at = size.width * progress
                     onDrawBehind {
+                        val now = timeline.value
+                        val at = size.width * now.progress
+                        // The played fill follows the head while seeking, so the line moves with every step.
+                        val segments = cinemaTransportSegments(now.currentPosition, now.bufferedPosition, now.duration)
                         clipPath(bar) {
                             val played = size.width * segments.played
                             val buffered = size.width * segments.buffered
@@ -696,18 +706,22 @@ private fun Timeline(
                 // Centred under the head, and never over the ends.
                 modifier = Modifier.layout { measurable, constraints ->
                     val text = measurable.measure(constraints.copy(minWidth = 0))
-                    val x = (constraints.maxWidth * progress - text.width / 2f)
-                        .coerceIn(3.dp.toPx(), (constraints.maxWidth - text.width - 76.dp.toPx()).coerceAtLeast(3.dp.toPx()))
-                    layout(constraints.maxWidth, text.height) { text.place(x.toInt(), 0) }
+                    layout(constraints.maxWidth, text.height) {
+                        val x = (constraints.maxWidth * timeline.value.progress - text.width / 2f)
+                            .coerceIn(3.dp.toPx(), (constraints.maxWidth - text.width - 76.dp.toPx()).coerceAtLeast(3.dp.toPx()))
+                        text.place(x.toInt(), 0)
+                    }
                 },
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(formatTime(positionMs), style = TimeText, color = Color.White, maxLines = 1)
+                ElapsedTime(timeline)
                 if (paused) Icon(CinemaGlyphs.PauseRing, null, Modifier.size(15.dp), tint = Color.White)
             }
             if (showChapterTitle) {
-                val index = PlayerChapters.indexAt(chapters, positionMs)
+                val index by remember(timeline, chapters) {
+                    derivedStateOf { PlayerChapters.indexAt(chapters, timeline.value.currentPosition) }
+                }
                 if (index >= 0 && onChapterClick != null) {
                     // Level with the tray pills, so right from the last pill lands on it.
                     ChapterButton(
@@ -732,15 +746,36 @@ private fun Timeline(
                     )
                 }
             }
-            Text(
-                text = "-" + formatTime((durationMs - positionMs).coerceAtLeast(0L)),
-                style = TimeText,
-                color = Color.White,
-                maxLines = 1,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp)
-            )
+            RemainingTime(timeline, Modifier.align(Alignment.CenterEnd).padding(end = 3.dp))
         }
     }
+}
+
+@Composable
+private fun TimelinePreview(
+    viewModel: PlayerViewModel,
+    timeline: State<PlaybackTimelineState>,
+    seekPreview: SeekPreviewController?
+) {
+    val now = timeline.value
+    CinemaScrubPreview(viewModel, now.currentPosition, now.duration, now.progress, seekPreview = seekPreview)
+}
+
+@Composable
+private fun ElapsedTime(timeline: State<PlaybackTimelineState>) {
+    val text by remember(timeline) { derivedStateOf { formatTime(timeline.value.currentPosition) } }
+    Text(text, style = TimeText, color = Color.White, maxLines = 1)
+}
+
+@Composable
+private fun RemainingTime(timeline: State<PlaybackTimelineState>, modifier: Modifier) {
+    val text by remember(timeline) {
+        derivedStateOf {
+            val now = timeline.value
+            "-" + formatTime((now.duration - now.currentPosition).coerceAtLeast(0L))
+        }
+    }
+    Text(text, style = TimeText, color = Color.White, maxLines = 1, modifier = modifier)
 }
 
 /** The chapter under the time line: plain text until focused, then lit like the tray pills; OK opens the chapters. */
