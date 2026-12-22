@@ -1459,6 +1459,7 @@ private fun PlaybackNavHost(
             androidx.compose.runtime.CompositionLocalProvider(com.nuvio.tv.core.cache.LocalUsePosterCache provides true) {
                 DiscoverScreen(
                     showBuiltInHeader = !hideBuiltInHeaders && !(cinema && discoverIsRoot),
+                    startInset = if (discoverIsRoot) LocalRootContentInset.current else 0.dp,
                     onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                         val heroBackdrop = HeroBackdropState.consumeAndClear()
                         navController.navigate(
