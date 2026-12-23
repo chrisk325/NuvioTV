@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.search
 
+import kotlinx.coroutines.flow.map
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
@@ -130,6 +131,12 @@ fun DiscoverScreen(
             val gridState = key(filterKey) { com.nuvio.tv.ui.components.rememberPosterGridState() }
             DiscoverPosterWall(uiState, filterKey, startInset, showsTitle = showBuiltInHeader)
             DiscoverSection(
+                feed = remember(viewModel) {
+                    com.nuvio.tv.ui.screens.detail.CinemaFeed(
+                        titles = viewModel.uiState.map { it.discoverResults },
+                        more = { viewModel.onEvent(SearchEvent.LoadNextDiscoverResults) }
+                    )
+                },
                 uiState = uiState,
                 posterCardStyle = posterCardStyle,
                 watchedMovieIds = watchedMovieIds,

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.tmdb
 
+import kotlinx.coroutines.flow.map
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
@@ -142,6 +143,15 @@ fun TmdbEntityBrowseScreen(
                         },
                         onLoadMoreRail = { mediaType, railType ->
                             viewModel.loadMoreRail(mediaType = mediaType, railType = railType)
+                        },
+                        feedOf = { mediaType, railType ->
+                            com.nuvio.tv.ui.screens.detail.CinemaFeed(
+                                titles = viewModel.uiState.map { state ->
+                                    (state as? TmdbEntityBrowseUiState.Success)?.data?.rails
+                                        ?.firstOrNull { it.mediaType == mediaType && it.railType == railType }?.items.orEmpty()
+                                },
+                                more = { viewModel.loadMoreRail(mediaType = mediaType, railType = railType) }
+                            )
                         }
                     )
                 }
@@ -169,7 +179,8 @@ private fun TmdbEntityBrowseContent(
     posterCardCornerRadiusDp: Int = 12,
     onNavigateToDetail: (itemId: String, itemType: String, addonBaseUrl: String?) -> Unit,
     onItemLongPress: (MetaPreview) -> Unit = {},
-    onLoadMoreRail: (TmdbEntityMediaType, TmdbEntityRailType) -> Unit
+    onLoadMoreRail: (TmdbEntityMediaType, TmdbEntityRailType) -> Unit,
+    feedOf: (TmdbEntityMediaType, TmdbEntityRailType) -> com.nuvio.tv.ui.screens.detail.CinemaFeed
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var pendingRestoreItemId by rememberSaveable(data.header.id) { mutableStateOf<String?>(null) }
@@ -308,7 +319,9 @@ private fun TmdbEntityBrowseContent(
                                 onItemClick = { item ->
                                     pendingRestoreItemId = item.id
                                     pendingRestoreRailKey = railKey
-                                    com.nuvio.tv.ui.screens.detail.CinemaShelf.set(rail.items, null)
+                                    com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                                        rail.items, null, feedOf(rail.mediaType, rail.railType)
+                                    )
                                     onNavigateToDetail(item.id, item.apiType, null)
                                 },
                                 onItemLongPress = onItemLongPress,

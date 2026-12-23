@@ -137,6 +137,8 @@ internal fun DiscoverSection(
     onSelectCatalog: (String) -> Unit,
     onSelectGenre: (String?) -> Unit,
     onLoadMore: () -> Unit,
+    /** The posters as they go on loading while one of them is open. */
+    feed: com.nuvio.tv.ui.screens.detail.CinemaFeed? = null,
     onItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },
     gridState: LazyGridState,
     /** Room above the filters, which stay in place while the posters scroll. */
@@ -282,7 +284,7 @@ internal fun DiscoverSection(
                     isLoadingMore = uiState.discoverLoadingMore,
                     onLoadMore = onLoadMore,
                     onItemClick = { _, item ->
-                        CinemaShelf.set(uiState.discoverResults, selectedCatalog?.addonBaseUrl)
+                        CinemaShelf.set(uiState.discoverResults, selectedCatalog?.addonBaseUrl, feed)
                         HeroBackdropState.update(item.backdropUrl)
                         onNavigateToDetail(
                             item.id,

@@ -115,6 +115,8 @@ internal fun CatalogRowSection(
     modifier: Modifier = Modifier,
     /** Set on the Cinema home: which form this row's cards take. */
     cinemaKind: com.nuvio.tv.ui.screens.home.cinema.CinemaRowKind? = null,
+    /** Where the row's titles go on loading from while one of them is open. */
+    feeds: com.nuvio.tv.ui.screens.detail.CinemaFeeds? = com.nuvio.tv.ui.screens.detail.LocalCinemaFeeds.current,
     enableRowFocusRestorer: Boolean = true,
     initialScrollIndex: Int = 0,
     /** Used only for initial focus restore (e.g. returning from detail screen). */
@@ -230,6 +232,7 @@ internal fun CatalogRowSection(
 
     val latestOnItemClick by rememberUpdatedState(onItemClick)
     val latestRow by rememberUpdatedState(catalogRow)
+    val latestFeeds by rememberUpdatedState(feeds)
     val latestOnSeeAll by rememberUpdatedState(onSeeAll)
     val latestOnItemFocus by rememberUpdatedState(onItemFocus)
     val latestIsItemWatched by rememberUpdatedState(isItemWatched)
@@ -467,7 +470,10 @@ internal fun CatalogRowSection(
                 val onItemClickStable = remember(item.id, catalogRow.addonBaseUrl) {
                     {
                         if (!isPlaceholder) {
-                            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(latestRow.items, catalogRow.addonBaseUrl)
+                            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                                latestRow.items, catalogRow.addonBaseUrl,
+                                latestFeeds?.of(latestRow.catalogId, latestRow.addonId, latestRow.apiType)
+                            )
                             latestOnItemClick(item.id, item.apiType, catalogRow.addonBaseUrl)
                         }
                     }

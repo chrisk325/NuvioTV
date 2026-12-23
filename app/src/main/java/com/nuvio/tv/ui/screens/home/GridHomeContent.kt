@@ -206,6 +206,7 @@ fun GridHomeContent(
 
     // Offset for section indices: pre-items + continue watching item (if present)
     val gridItems = uiState.gridItems
+    val feeds = com.nuvio.tv.ui.screens.detail.LocalCinemaFeeds.current
     val latestGridItems = androidx.compose.runtime.rememberUpdatedState(gridItems)
     val continueWatchingItems = remember(
         uiState.continueWatchingEnabled,
@@ -886,7 +887,7 @@ fun GridHomeContent(
                                     onItemFocus(gridItem.item)
                                 }
                             },
-                            onClick = remember(gridItem.item, gridItem.addonBaseUrl) {
+                            onClick = remember(gridItem.item, gridItem.addonBaseUrl, feeds) {
                                 {
                                     com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
                                         latestGridItems.value.mapNotNull { other ->
@@ -896,7 +897,8 @@ fun GridHomeContent(
                                                     it.item.apiType == gridItem.item.apiType
                                             }?.item
                                         },
-                                        gridItem.addonBaseUrl
+                                        gridItem.addonBaseUrl,
+                                        feeds?.of(gridItem.catalogId, gridItem.addonId, gridItem.item.apiType)
                                     )
                                     onNavigateToDetail(
                                         gridItem.item.id,

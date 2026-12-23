@@ -673,6 +673,7 @@ fun ClassicHomeContent(
                     }
                     CatalogRowSection(
                         cinemaKind = kind,
+                        feeds = com.nuvio.tv.ui.screens.detail.LocalCinemaFeeds.current.takeIf { kind != CinemaRowKind.NUMBERED },
                         modifier = if (cinema) Modifier.padding(bottom = CinemaRowGap) else Modifier,
                         showSeeAll = if (cinema) catalogRow.hasMore || catalogRow.items.size > shownRow.items.size
                         else catalogRow.hasMore || catalogRow.items.size >= 15,
