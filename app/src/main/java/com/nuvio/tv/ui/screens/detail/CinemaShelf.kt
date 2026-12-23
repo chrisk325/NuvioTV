@@ -26,15 +26,10 @@ internal class CinemaTitles(val titles: List<MetaPreview>, private val source: S
     fun around(id: String?): CinemaNeighbours? {
         val at = titles.indexOfFirst { it.id == id }
         if (at < 0 || titles.size < 2) return null
-        fun title(step: Int) = neighbourIndex(at, step, titles.size)?.let(titles::get)
+        // As in the row itself: nothing before its first title or after its last.
+        fun title(step: Int) = titles.getOrNull(at + step)
         return CinemaNeighbours(title(-2), title(-1), title(1), title(2), this)
     }
-}
-
-/** The place [step] along from [at]. It goes round at the ends when there are more than two titles. */
-internal fun neighbourIndex(at: Int, step: Int, size: Int): Int? {
-    val target = at + step
-    return if (target in 0 until size) target else if (size > 2) target.mod(size) else null
 }
 
 /** The titles either side of the one that was opened, so Left and Right can page between them. */
