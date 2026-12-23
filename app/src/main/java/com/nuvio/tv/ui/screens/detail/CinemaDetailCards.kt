@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
@@ -402,7 +403,8 @@ internal fun CinemaDetailTitleCard(
     onClick: () -> Unit,
     onHold: () -> Unit,
     focusRequester: FocusRequester,
-    posterStyle: PosterCardStyle = CinemaDetailPoster
+    posterStyle: PosterCardStyle = CinemaDetailPoster,
+    landscapeWidth: Dp = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth
 ) {
     if (landscape) {
         val dedicated = item.landscapePoster?.takeIf { it.isNotBlank() && it != item.background }
@@ -416,8 +418,8 @@ internal fun CinemaDetailTitleCard(
             onHold = onHold,
             focusRequester = focusRequester,
             isWatched = isWatched,
-            width = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth,
-            height = com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeHeight,
+            width = landscapeWidth,
+            height = landscapeWidth * (9f / 16f),
             // A smaller lift: the larger card would otherwise crowd its neighbours.
             scale = 1.05f
         )

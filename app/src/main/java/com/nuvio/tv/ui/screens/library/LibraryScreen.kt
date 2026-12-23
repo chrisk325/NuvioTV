@@ -31,6 +31,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -484,10 +485,18 @@ fun LibraryScreen(
     Box(Modifier.fillMaxSize().then(if (cinema) Modifier.background(CinemaTokens.Page) else Modifier)) {
     if (cinema) com.nuvio.tv.ui.components.CinemaFocusBackdrop(cinemaBackdrop)
     CompositionLocalProvider(LocalBringIntoViewSpec provides if (cinemaPosters) stillSpec else usualSpec) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Landscape posters on: wide cards with AIOMetadata's landscape art. A server's titles stay upright.
+    val wideCards = cinemaLandscape && viewMode == LibraryViewMode.Saved
+    // Cinema's cards are sized to fill the row, whatever width the screen has.
+    val (cinemaColumns, fittedWidth) = com.nuvio.tv.ui.screens.home.cinema.fitCinemaCards(
+        available = maxWidth - CinemaTokens.SideMargin * 2,
+        wanted = if (wideCards) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else LibraryPoster.width
+    )
+    val fittedPoster = remember(fittedWidth) { LibraryPoster.copy(width = fittedWidth, height = fittedWidth * 1.5f) }
     LazyVerticalGrid(
         columns = if (cinema) {
-            // Landscape posters on: wide cards with AIOMetadata's landscape art.
-            GridCells.FixedSize(if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else LibraryPoster.width)
+            GridCells.Fixed(cinemaColumns)
         } else {
             GridCells.Adaptive(
                 minSize = if (globalLandscape) posterCardStyle.height else posterCardStyle.width
@@ -640,7 +649,7 @@ fun LibraryScreen(
                         // columns differs between portrait and landscape cards.
                         cinemaRow = gridState.layoutInfo.visibleItemsInfo
                             .firstOrNull { info -> info.key == focusKey }?.row?.minus(1)
-                            ?.takeIf { it >= 0 } ?: (index / LIBRARY_COLUMNS)
+                            ?.takeIf { it >= 0 } ?: (index / cinemaColumns)
                         cinemaTarget = focusKey
                         viewModel.prefetchMetaOnFocus(item.id, item.type)
                     },
@@ -658,7 +667,8 @@ fun LibraryScreen(
                         viewModel.posterOptions.show(preview, item.addonBaseUrl)
                     },
                     focusRequester = posterFocusRequesters.getValue(focusKey),
-                    posterStyle = LibraryPoster
+                    posterStyle = fittedPoster,
+                    landscapeWidth = fittedWidth
                 )
             } else items(uiState.visibleItems, key = { "${it.type}:${it.id}" }) { item ->
                 val focusKey = "${item.type}:${item.id}"
@@ -692,7 +702,7 @@ fun LibraryScreen(
             libraryServerContent(
                 shelves = serverShelves,
                 asGrid = serverShelvesAsGrid,
-                posterCardStyle = posterCardStyle,
+                posterCardStyle = if (cinema && serverShelvesAsGrid) fittedPoster else posterCardStyle,
                 rowInset = NuvioTheme.spacing.xxxl,
                 focusTarget = serverFocusTarget,
                 focusedIndexes = serversViewModel.focusedIndexes,
@@ -795,6 +805,7 @@ fun LibraryScreen(
         }
 
         if (!cinema) item(span = { GridItemSpan(maxLineSpan) }) { Spacer(modifier = Modifier.height(NuvioTheme.spacing.sm)) }
+    }
     }
     }
     }
@@ -906,7 +917,6 @@ fun LibraryScreen(
     )
 }
 
-private const val LIBRARY_COLUMNS = 6
 internal val LibraryTop = 85.dp
 internal val LibraryPoster = PosterCardDefaults.Style.copy(width = 130.dp, height = 195.dp, cornerRadius = 11.dp)
 

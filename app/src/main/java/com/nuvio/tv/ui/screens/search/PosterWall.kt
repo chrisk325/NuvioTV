@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -101,17 +100,17 @@ internal fun rememberPosterWallPosters(
 
 /**
  * A tilted wall of posters whose columns slowly drift past each other. It is a single drawing,
- * so a frame of movement costs no recomposition or layout.
+ * so a frame of movement costs no recomposition or layout. [lightweight] halves how often it moves.
  */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 internal fun PosterWall(
     posters: List<PosterWallPoster>,
-    moving: Boolean,
+    lightweight: Boolean,
     modifier: Modifier = Modifier,
     posterWidth: Dp = 104.dp,
 ) {
-    val drift = rememberPosterWallDrift(moving && posters.isNotEmpty())
+    val drift = rememberPosterWallDrift(moving = posters.isNotEmpty(), lightweight = lightweight)
     // Crossfades between walls of different titles; new artwork for the same ones just loads in.
     updateTransition(posters, label = "posterWall").Crossfade(
         modifier = modifier.clipToBounds(),
@@ -170,17 +169,23 @@ private fun PosterWallGrid(posters: List<PosterWallPoster>, posterWidth: Dp, dri
 
 /** Distance drifted so far. Only read while drawing, so moving never recomposes anything. */
 @Composable
-private fun rememberPosterWallDrift(moving: Boolean): FloatState {
+private fun rememberPosterWallDrift(moving: Boolean, lightweight: Boolean): FloatState {
     val drift = remember { mutableFloatStateOf(0f) }
     val speed = with(LocalDensity.current) { PosterWallSpeed.toPx() }
-    LaunchedEffect(moving, speed) {
-        // Animations turned off on the device: the wall stays still.
-        if (!moving || coroutineContext[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
+    LaunchedEffect(moving, speed, lightweight) {
+        if (!moving) return@LaunchedEffect
+        // The wall drifts whatever the device's animation setting, and on weak devices too. There
+        // it is redrawn on every other frame, which at this speed looks the same.
+        val step = if (lightweight) PosterWallLightStepNanos else 0L
         var last = 0L
         while (true) {
             withFrameNanos { now ->
-                if (last != 0L) drift.floatValue += speed * ((now - last) / 1e9f).coerceAtMost(0.1f)
-                last = now
+                if (last == 0L) {
+                    last = now
+                } else if (now - last >= step) {
+                    drift.floatValue += speed * ((now - last) / 1e9f).coerceAtMost(0.1f)
+                    last = now
+                }
             }
         }
     }
@@ -265,3 +270,5 @@ private const val PosterWallTileFadeMs = 450
 private val PosterWallGap = 8.dp
 private val PosterWallCorner = 9.dp
 private val PosterWallSpeed = 10.dp
+/** Just under two frames at 60 Hz, so a frame that comes a little early still counts. */
+private const val PosterWallLightStepNanos = 30_000_000L
