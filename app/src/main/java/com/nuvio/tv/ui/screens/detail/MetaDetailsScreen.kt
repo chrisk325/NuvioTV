@@ -550,7 +550,8 @@ internal fun MetaDetailsScreen(
     ThemeMusicEffect(
         url = themeMusicUrl.takeUnless { suppressInitialPlayOnLoadContent },
         paused = childOverlayVisible,
-        onFinished = viewModel::stopThemeMusic
+        onPlayedThrough = viewModel::onThemeMusicPlayedThrough,
+        onFailed = viewModel::stopThemeMusic
     )
     BackHandler(enabled = !childOverlayVisible) {
         if (selectedComment != null) {

@@ -1286,7 +1286,7 @@
     <string name="layout_trailer_button">Show Trailer Button</string>
     <string name="layout_trailer_button_sub">Show trailer button on detail page (only when trailer is available).</string>
     <string name="layout_theme_music">Theme Music</string>
-    <string name="layout_theme_music_sub">Play a title\'s theme or soundtrack when its details open. Trailers wait until it ends.</string>
+    <string name="layout_theme_music_sub">Loop a title\'s theme or soundtrack while its details are open. Trailers wait until it has played once.</string>
     <string name="layout_trailer_play_in_background">Play in Background</string>
     <string name="layout_trailer_play_in_background_sub">Play the trailer in place of the backdrop while the page stays visible.</string>
     <string name="layout_trailer_pause_on_scroll">Pause When Scrolling</string>

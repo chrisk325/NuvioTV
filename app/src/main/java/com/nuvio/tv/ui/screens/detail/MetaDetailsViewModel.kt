@@ -191,7 +191,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var themeMusicJob: Job? = null
     private var themeMusicRequested = false
 
-    /** True from the start of the theme lookup until the theme has ended; the trailer waits for it. */
+    /** True from the start of the theme lookup until the theme has played through once; the trailer waits for it. */
     private val themeMusicBusy = MutableStateFlow(false)
     private val _themeMusicUrl = MutableStateFlow<String?>(null)
     val themeMusicUrl: StateFlow<String?> = _themeMusicUrl.asStateFlow()
@@ -3312,7 +3312,12 @@ class MetaDetailsViewModel @Inject constructor(
         return themeMusicService.findThemeUrl(tmdbId, meta.apiType, meta.name, year)
     }
 
-    /** Ends the theme for this visit, whether it finished or something else took over. */
+    /** The theme keeps looping, but a waiting trailer may now take over from it. */
+    fun onThemeMusicPlayedThrough() {
+        themeMusicBusy.value = false
+    }
+
+    /** Ends the theme for this visit, because it failed or something else took over. */
     fun stopThemeMusic() {
         themeMusicRequested = true
         themeMusicJob?.cancel()
