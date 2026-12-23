@@ -1,0 +1,64 @@
+package com.nuvio.tv.ui.screens.detail
+
+import com.nuvio.tv.domain.model.ContentType
+import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.PosterShape
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CinemaShelfTest {
+    private fun title(id: String, source: String? = null) = MetaPreview(
+        id = id, type = ContentType.MOVIE, name = id, poster = null, posterShape = PosterShape.POSTER,
+        background = null, logo = null, description = null, releaseInfo = null, imdbRating = null,
+        genres = emptyList(), sourceAddonBaseUrl = source
+    )
+
+    private fun row(vararg ids: String) = ids.map { title(it) }
+
+    private fun CinemaNeighbours?.ids() =
+        this?.let { listOf(it.beforePrevious?.id, it.previous?.id, it.next?.id, it.afterNext?.id) }
+
+    @Test
+    fun `titles beside the opened one, two each way`() {
+        CinemaShelf.set(row("a", "b", "c", "d", "e"), null)
+        assertEquals(listOf("a", "b", "d", "e"), CinemaShelf.around("mid", "c").ids())
+    }
+
+    @Test
+    fun `the row goes round at its ends`() {
+        CinemaShelf.set(row("a", "b", "c", "d"), null)
+        assertEquals(listOf("c", "d", "b", "c"), CinemaShelf.around("ends", "a").ids())
+    }
+
+    @Test
+    fun `two titles do not go round and one has no neighbours`() {
+        CinemaShelf.set(row("a", "b"), null)
+        assertEquals(listOf(null, null, "b", null), CinemaShelf.around("two", "a").ids())
+        CinemaShelf.set(row("a"), null)
+        assertNull(CinemaShelf.around("one", "a"))
+    }
+
+    @Test
+    fun `repeats and placeholders are left out`() {
+        CinemaShelf.set(row("a", "b", "a", "__placeholder_1", "c", "d"), null)
+        assertEquals(listOf("d", "a", "c", "d"), CinemaShelf.around("repeats", "b").ids())
+    }
+
+    @Test
+    fun `a page keeps its row when a page over it brings another`() {
+        CinemaShelf.set(row("a", "b", "c"), null)
+        CinemaShelf.around("under", "b")
+        CinemaShelf.set(row("x", "y", "z"), null)
+        assertEquals("a", CinemaShelf.around("under", "b")?.previous?.id)
+        assertEquals("x", CinemaShelf.around("over", "y")?.previous?.id)
+        assertNull(CinemaShelf.around("elsewhere", "b"))
+    }
+
+    @Test
+    fun `a title's own add-on wins over the row's`() {
+        val shelf = CinemaTitles(listOf(title("a", "https://own"), title("b", "")), "https://row")
+        assertEquals("https://own", shelf.sourceOf(shelf.titles[0]))
+        assertEquals("https://row", shelf.sourceOf(shelf.titles[1]))
+    }
+}

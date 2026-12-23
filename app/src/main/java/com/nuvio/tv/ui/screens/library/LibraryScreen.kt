@@ -677,6 +677,10 @@ fun LibraryScreen(
                     },
                     onClick = {
                         lastFocusedPosterKey = focusKey
+                        CinemaShelf.set(
+                            uiState.visibleItems.map { it.toMetaPreview().copy(sourceAddonBaseUrl = it.addonBaseUrl) },
+                            item.addonBaseUrl
+                        )
                         val backdrop = viewModel.getCachedBackdrop(item.id, item.type)
                         HeroBackdropState.update(backdrop)
                         onNavigateToDetail(item.id, item.type, item.addonBaseUrl)

@@ -190,6 +190,7 @@ fun ModernHomeContent(
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                     descriptionAutoScrollEnabled = uiState.heroDescriptionAutoScrollEnabled,
                     onItemClick = { item ->
+                        com.nuvio.tv.ui.screens.detail.CinemaShelf.set(uiState.heroItems, null)
                         onNavigateToDetail(item.id, item.apiType, "")
                     },
                     onItemFocus = { item -> onItemFocus(item) }
@@ -1277,6 +1278,10 @@ fun ModernHomeContent(
                 optionsItem.value = null
             },
             onDetails = {
+                com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatching(
+                    listOf(uiState.continueWatchingItems, uiState.nextUpItems, uiState.upcomingItems)
+                        .firstOrNull { selectedOptionsItem in it }.orEmpty()
+                )
                 // The dialog is opened from the focused card, so the hero is showing this title.
                 (navigateToDetailWithHeroHolder[0] ?: onNavigateToDetail)(
                     selectedOptionsItem.contentId(),

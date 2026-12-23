@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,11 +36,13 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -92,38 +95,6 @@ import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.StackBlur
 import com.nuvio.tv.ui.util.localizedGenreLabel
 
-/** The titles either side of the one that was opened, so Left and Right can page between them. */
-@Immutable
-internal data class CinemaNeighbours(val previous: MetaPreview?, val next: MetaPreview?)
-
-/** The row a title was opened from. Held in memory only; a title opened another way has no neighbours. */
-internal object CinemaShelf {
-    private var titles: List<MetaPreview> = emptyList()
-    private var source: String? = null
-
-    /** True from the moment a neighbour slides in until its page has taken over. */
-    var paging = false
-
-    fun set(items: List<MetaPreview>, addonBaseUrl: String?) {
-        titles = items.toList()
-        source = addonBaseUrl
-        paging = false
-    }
-
-    fun backdropOf(id: String?): String? = titles.firstOrNull { it.id == id }?.backdropUrl
-
-    fun sourceOf(item: MetaPreview): String? = item.sourceAddonBaseUrl ?: source
-
-    fun around(id: String?): CinemaNeighbours? {
-        val at = titles.indexOfFirst { it.id == id }
-        if (at < 0 || titles.size < 2) return null
-        val last = titles.lastIndex
-        val previous = if (at > 0) titles[at - 1] else titles[last].takeIf { last > 1 }
-        val next = if (at < last) titles[at + 1] else titles[0].takeIf { last > 1 }
-        return CinemaNeighbours(previous, next)
-    }
-}
-
 /** How far the page is from its resting card: shared by everything on it that moves along. */
 @Stable
 internal class CinemaPageMotion(
@@ -143,10 +114,20 @@ internal val LocalCinemaPage = staticCompositionLocalOf<CinemaPageMotion?> { nul
 internal val CinemaPageEasing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 internal const val CINEMA_PAGE_MS = 250
 
+/** A neighbour sliding to the middle: away at once, no sudden first step, and a long soft landing. */
+internal val CinemaSlide = tween<Float>(500, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))
+
 internal val FrameSide = 60.dp
 internal val FrameTop = 20.dp
 internal val FrameRadius = 18.dp
-private val FramePitch = 860.dp
+/** The space between two cards. */
+private val FrameGap = 20.dp
+
+/**
+ * From the middle of one card to the middle of the next, on a screen [width] pixels wide. It follows the
+ * screen, so the same strip of the cards either side shows whatever its size.
+ */
+internal fun Density.framePitch(width: Float): Float = width - 2f * FrameSide.toPx() + FrameGap.toPx()
 
 /** The heights the page is laid out on, for a 540 dp tall screen. */
 internal object CinemaDetailSize {
@@ -198,8 +179,8 @@ internal fun Modifier.cinemaFrame(motion: CinemaPageMotion, step: Int = 0): Modi
     val neighbourOffset = com.nuvio.tv.ui.navigation.LocalNeighbourOffset.current
     return graphicsLayer {
         val wide = motion.wide.value
-        val resting = step * (FramePitch.toPx() + (neighbourOffset?.value ?: 0f).dp.toPx())
-        translationX = resting - motion.paging.value * FramePitch.toPx() + step * 50.dp.toPx() * wide
+        val resting = step * (framePitch(size.width) + (neighbourOffset?.value ?: 0f).dp.toPx())
+        translationX = resting - motion.paging.value * framePitch(size.width) + step * 50.dp.toPx() * wide
         // Reading the value here makes the outline follow it frame by frame.
         this.shape = shape
         clip = wide < 1f
@@ -209,43 +190,115 @@ internal fun Modifier.cinemaFrame(motion: CinemaPageMotion, step: Int = 0): Modi
 /** Artwork slides inside its card at under half the card's own speed, by where the card sits on screen. */
 internal fun Modifier.cinemaParallax(motion: CinemaPageMotion, step: Int = 0): Modifier = drawWithContent {
     // The reference moves the picture by the card's offset in screens times half the card's width.
-    val shift = (motion.paging.value - step) * FramePitch.toPx() * (840f / 1920f)
+    val shift = (motion.paging.value - step) * framePitch(size.width) * (840f / 1920f)
     translate(left = shift) { this@drawWithContent.drawContent() }
 }
 
-/** The titles either side, showing at the edges of the screen. */
+/** How much a card is dimmed while another one has the middle of the screen. */
+private const val ASIDE_DIM = 0.3f
+
+/**
+ * What lies over a card's picture. In the middle it has the shade the words sit on; to the side it is
+ * dimmed instead, and a slide moves it from one to the other, so a card that lands as the page
+ * already looks like it. [strength] is the shade's own, for a page that fades it.
+ */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinemaCardShade(
+    scrim: ImageBitmap,
+    motion: CinemaPageMotion,
+    step: Int,
+    strength: Float = 1f
+) {
+    val aside = kotlin.math.abs(motion.paging.value - step).coerceIn(0f, 1f)
+    drawStretched(scrim, strength * (1f - aside))
+    if (aside > 0f) drawRect(CinemaTokens.Page, alpha = ASIDE_DIM * aside)
+    drawCinemaCardEdge(motion.wide.value)
+}
+
+/** A title's picture on its card. */
+@Composable
+private fun CinemaCardArt(url: String?, widthPx: Int, heightPx: Int, modifier: Modifier) {
+    if (url.isNullOrBlank()) return
+    val context = LocalContext.current
+    // The request the page itself makes, so a card that lands finds its picture already decoded.
+    val request = remember(url, widthPx, heightPx) { detailsBackdropRequest(context, url, widthPx, heightPx) }
+    AsyncImage(
+        model = request,
+        imageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader(),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        alignment = Alignment.TopEnd,
+        modifier = modifier
+    )
+}
+
+/**
+ * The titles either side, showing at the edges of the screen, and the ones beyond them, which come
+ * into view at the edge as a neighbour slides to the middle.
+ */
 @Composable
 internal fun CinemaNeighbourCards(
     neighbours: CinemaNeighbours?,
     motion: CinemaPageMotion,
+    scrim: ImageBitmap,
     widthPx: Int,
     heightPx: Int
 ) {
     if (neighbours == null) return
     val gone by remember(motion) { androidx.compose.runtime.derivedStateOf { motion.wide.value >= 1f } }
     if (gone) return
-    val context = LocalContext.current
-    for ((step, title) in listOf(-1 to neighbours.previous, 1 to neighbours.next)) {
-        val picture = title?.backdropUrl ?: continue
-        val request = remember(picture, widthPx, heightPx) {
-            ImageRequest.Builder(context).data(picture).crossfade(false).size(widthPx, heightPx).build()
-        }
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopEnd,
-            modifier = Modifier
-                .fillMaxSize()
-                .cinemaFrame(motion, step)
-                .drawWithContent {
-                    drawContent()
-                    val arrived = (motion.paging.value * step).coerceIn(0f, 1f)
-                    drawRect(CinemaTokens.Page, alpha = 0.6f * (1f - arrived))
-                }
-                .cinemaParallax(motion, step)
-        )
+    // The page and the cards that can be seen load first.
+    var beyond by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(300)
+        beyond = true
     }
+    // The space round the cards takes on the colours of the title sliding in.
+    for ((step, title) in listOf(-1 to neighbours.previous, 1 to neighbours.next)) {
+        if (title != null) CinemaBlurredArrival(title, step, motion)
+    }
+    val cards = listOf(
+        -2 to neighbours.beforePrevious.takeIf { beyond },
+        2 to neighbours.afterNext.takeIf { beyond },
+        -1 to neighbours.previous,
+        1 to neighbours.next
+    )
+    for ((step, title) in cards) {
+        if (title == null) continue
+        androidx.compose.runtime.key(step) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .cinemaFrame(motion, step)
+                    .drawWithContent {
+                        drawRect(CinemaTokens.Background)
+                        drawContent()
+                        drawCinemaCardShade(scrim, motion, step)
+                    }
+            ) {
+                CinemaCardArt(
+                    title.backdropUrl, widthPx, heightPx,
+                    Modifier.fillMaxSize().cinemaParallax(motion, step)
+                )
+            }
+        }
+    }
+}
+
+/** The surround of the title [step] along, blending in over the page's own as it slides to the middle. */
+@Composable
+private fun CinemaBlurredArrival(title: MetaPreview, step: Int, motion: CinemaPageMotion) {
+    val context = LocalContext.current
+    val picture = title.backdropUrl?.takeIf { it.isNotBlank() } ?: return
+    val request = remember(picture) { softBackdropRequest(context, picture) }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().graphicsLayer {
+            alpha = (motion.paging.value * step).coerceIn(0f, 1f)
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        }
+    )
 }
 
 /**
@@ -345,7 +398,7 @@ internal fun CinemaBlurredSurround(artworkUrl: String?, motion: CinemaPageMotion
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinemaCardEdge(wide: Float) {
     val rest = 1f - wide
     if (rest <= 0f) return
-    val line = 0.5.dp.toPx()
+    val line = 1.dp.toPx()
     val side = FrameSide.toPx() * rest + line / 2f
     val top = FrameTop.toPx() * rest + line / 2f
     val radius = FrameRadius.toPx() * rest
@@ -354,7 +407,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinemaCardEdge
         topLeft = androidx.compose.ui.geometry.Offset(side, top),
         size = androidx.compose.ui.geometry.Size(size.width - 2f * side, size.height + radius),
         cornerRadius = CornerRadius(radius),
-        alpha = 0.08f,
+        alpha = 0.28f * rest,
         style = androidx.compose.ui.graphics.drawscope.Stroke(line)
     )
 }
@@ -512,31 +565,28 @@ internal fun CinemaLoadingPage(
     motion: CinemaPageMotion,
     alpha: () -> Float
 ) {
-    val context = LocalContext.current
     val density = LocalDensity.current
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val widthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
     val heightPx = with(density) { configuration.screenHeightDp.dp.roundToPx() }
     val scrim = remember { cinemaScrim(false) }
-    val request = remember(artworkUrl, widthPx, heightPx) {
-        ImageRequest.Builder(context).data(artworkUrl).crossfade(false).size(widthPx, heightPx).build()
-    }
+    // Nothing on the page can take focus yet, and Left and Right have to reach it all the same.
+    val catcher = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { catcher.requestFocusAfterFrames() }
     Box(
-        Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }.background(CinemaTokens.Page)
+        Modifier.fillMaxSize().focusRequester(catcher).focusable()
+            .graphicsLayer { this.alpha = alpha() }.background(CinemaTokens.Page)
     ) {
         CinemaBlurredSurround(artworkUrl, motion) { false }
-        CinemaNeighbourCards(neighbours, motion, widthPx, heightPx)
-        Box(Modifier.fillMaxSize().cinemaFrame(motion).background(CinemaTokens.Background)) {
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopEnd,
-                modifier = Modifier.fillMaxSize().drawWithContent {
-                    drawContent()
-                    drawStretched(scrim, 1f)
-                }
-            )
+        CinemaNeighbourCards(neighbours, motion, scrim, widthPx, heightPx)
+        Box(
+            Modifier.fillMaxSize().cinemaFrame(motion).drawWithContent {
+                drawRect(CinemaTokens.Background)
+                drawContent()
+                drawCinemaCardShade(scrim, motion, 0)
+            }
+        ) {
+            CinemaCardArt(artworkUrl, widthPx, heightPx, Modifier.fillMaxSize().cinemaParallax(motion))
         }
     }
 }

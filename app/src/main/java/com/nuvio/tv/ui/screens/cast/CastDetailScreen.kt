@@ -290,6 +290,7 @@ private fun CastDetailContent(
                             onRestoreFocusHandled = { pendingRestoreItemId = null },
                             onItemClick = { item ->
                                 pendingRestoreItemId = item.id
+                                com.nuvio.tv.ui.screens.detail.CinemaShelf.set(allCredits, null)
                                 onNavigateToDetail(item.id, item.apiType, null)
                             },
                             onItemLongPress = { item ->

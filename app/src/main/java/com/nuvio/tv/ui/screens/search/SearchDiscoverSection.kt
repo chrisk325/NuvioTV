@@ -282,7 +282,7 @@ internal fun DiscoverSection(
                     isLoadingMore = uiState.discoverLoadingMore,
                     onLoadMore = onLoadMore,
                     onItemClick = { _, item ->
-                        if (cinema) CinemaShelf.set(uiState.discoverResults, selectedCatalog?.addonBaseUrl)
+                        CinemaShelf.set(uiState.discoverResults, selectedCatalog?.addonBaseUrl)
                         HeroBackdropState.update(item.backdropUrl)
                         onNavigateToDetail(
                             item.id,

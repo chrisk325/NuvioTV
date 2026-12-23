@@ -358,6 +358,7 @@ fun CatalogSeeAllScreen(
                             },
                             onClick = {
                                 focusedItemKey = itemFocusKey
+                                com.nuvio.tv.ui.screens.detail.CinemaShelf.set(catalogRow.items, catalogRow.addonBaseUrl)
                                 onNavigateToDetail(
                                     item.id,
                                     item.apiType,

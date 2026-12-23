@@ -308,6 +308,7 @@ private fun TmdbEntityBrowseContent(
                                 onItemClick = { item ->
                                     pendingRestoreItemId = item.id
                                     pendingRestoreRailKey = railKey
+                                    com.nuvio.tv.ui.screens.detail.CinemaShelf.set(rail.items, null)
                                     onNavigateToDetail(item.id, item.apiType, null)
                                 },
                                 onItemLongPress = onItemLongPress,

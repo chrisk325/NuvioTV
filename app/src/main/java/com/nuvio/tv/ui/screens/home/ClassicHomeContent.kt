@@ -822,11 +822,18 @@ fun ClassicHomeContent(
                 style = posterCardStyle,
                 anchor = anchor,
                 isWatched = isCatalogItemWatched,
-                onClick = { onNavigateToDetail(it.id, it.apiType, it.sourceAddonBaseUrl.orEmpty()) },
+                onClick = {
+                    com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                        if (extra == CinemaExtraRow.TRAILERS) cinemaTopics?.trailers.orEmpty() else cinemaExtras?.library.orEmpty(),
+                        null
+                    )
+                    onNavigateToDetail(it.id, it.apiType, it.sourceAddonBaseUrl.orEmpty())
+                },
                 onHold = { onCatalogItemLongPress(it, it.sourceAddonBaseUrl.orEmpty()) },
                 onFocusItem = handleMetaFocus
             )
             CinemaExtraRow.RECENT -> CinemaRecentRow(cinemaExtras?.recent.orEmpty(), anchor) {
+                com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatched(cinemaExtras?.recent.orEmpty().map { recent -> recent.item })
                 onNavigateToDetail(it.contentId, it.contentType, it.addonBaseUrl.orEmpty())
             }
         }
@@ -1001,6 +1008,7 @@ fun ClassicHomeContent(
                     onItemFocus = handleHeroFocus,
                     initialActiveIndex = savedHeroIndex.intValue,
                     onItemClick = { item ->
+                        com.nuvio.tv.ui.screens.detail.CinemaShelf.set(uiState.heroItems, null)
                         onNavigateToDetail(
                             item.id,
                             item.apiType,
@@ -1039,6 +1047,7 @@ fun ClassicHomeContent(
                     showManualPlayOption = showContinueWatchingManualPlayOption,
                     onPlayManually = onContinueWatchingPlayManually,
                     onDetailsClick = { item ->
+                        com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatching(uiState.continueWatchingItems)
                         onNavigateToDetail(
                             when (item) {
                                 is ContinueWatchingItem.InProgress -> item.progress.contentId
@@ -1127,6 +1136,7 @@ fun ClassicHomeContent(
                     showManualPlayOption = showContinueWatchingManualPlayOption,
                     onPlayManually = onContinueWatchingPlayManually,
                     onDetailsClick = { item ->
+                        com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatching(uiState.nextUpItems)
                         onNavigateToDetail(
                             when (item) {
                                 is ContinueWatchingItem.InProgress -> item.progress.contentId
@@ -1215,6 +1225,7 @@ fun ClassicHomeContent(
                     showManualPlayOption = showContinueWatchingManualPlayOption,
                     onPlayManually = onContinueWatchingPlayManually,
                     onDetailsClick = { item ->
+                        com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatching(uiState.upcomingItems)
                         onNavigateToDetail(
                             when (item) {
                                 is ContinueWatchingItem.InProgress -> item.progress.contentId
