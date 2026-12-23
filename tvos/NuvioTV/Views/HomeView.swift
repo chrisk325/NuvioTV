@@ -128,35 +128,6 @@ struct CatalogRowView: View {
     }
 }
 
-/// Long-press menu for Continue Watching cards.
-struct ContinueWatchingMenu: View {
-    let app: AppModel
-    let progress: WatchProgress
-
-    var body: some View {
-        let preview = app.core.previewFor(progress: progress)
-        let inLibrary = app.isInLibrary(progress.contentId)
-        // Not before it airs (as on Android).
-        if !app.core.isUpcoming(progress: progress) {
-            Button {
-                app.core.markProgressWatched(progress: progress)
-            } label: {
-                Label("Mark as watched", systemImage: "eye")
-            }
-        }
-        Button {
-            app.toggleLibrary(preview: preview)
-        } label: {
-            Label(inLibrary ? "Remove from Library" : "Add to Library", systemImage: inLibrary ? "bookmark.slash" : "bookmark")
-        }
-        Button(role: .destructive) {
-            app.core.removeProgress(contentId: progress.contentId)
-        } label: {
-            Label("Remove from Continue Watching", systemImage: "xmark.circle")
-        }
-    }
-}
-
 /// "Airs today", "Airs tomorrow", "Airs in 3 days", "Airs 12 Dec" (Android cw_airs_*).
 enum AirDate {
     static func label(_ epochMs: Int64) -> String {
@@ -184,6 +155,7 @@ enum HomeFocus: Hashable {
 
 struct ContinueWatchingRow: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.openRoute) private var openRoute
     var title = "Continue Watching"
     let items: [WatchProgress]
     var onFocus: ((MetaPreview) -> Void)? = nil
@@ -201,7 +173,7 @@ struct ContinueWatchingRow: View {
                 LazyHStack(spacing: 40) {
                     ForEach(items, id: \.videoId) { progress in
                         VStack(alignment: .leading, spacing: 28) { // room for the focused card's lift
-                            NavigationLink(value: route(for: progress)) {
+                            RouteButton(route: route(for: progress)) {
                                 ZStack(alignment: .bottom) {
                                     ContinueWatchingArtwork(progress: progress)
                                     if progress.fraction > 0 {
@@ -231,7 +203,7 @@ struct ContinueWatchingRow: View {
                             .buttonStyle(GlassCardStyle())
                             .homeFocus(focus, .continueWatching(progress.videoId))
                             .onMoveUp(onMoveUp)
-                            .contextMenu { ContinueWatchingMenu(app: app, progress: progress) }
+                            .holdMenu(progress.name) { menu(for: progress) }
                             Text(subtitle(progress))
                                 .font(.caption)
                                 .lineLimit(1)
@@ -245,6 +217,19 @@ struct ContinueWatchingRow: View {
             }
         }
         .focusSection()
+    }
+
+    private func menu(for progress: WatchProgress) -> [HoldMenuItem] {
+        let app = self.app
+        let preview = app.core.previewFor(progress: progress)
+        var items = HoldMenuItem.opening(preview, details: route(for: progress), openRoute)
+        items.append(.library(preview, app))
+        // Not before it airs (as on Android).
+        if !app.core.isUpcoming(progress: progress) {
+            items.append(HoldMenuItem(title: "Mark as watched", icon: "eye") { app.core.markProgressWatched(progress: progress) })
+        }
+        items.append(.removeProgress(progress.contentId, app))
+        return items
     }
 
     /// Episodes open the details page on that episode; movies on the details page.

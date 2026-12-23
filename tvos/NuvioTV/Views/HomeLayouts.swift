@@ -20,7 +20,7 @@ struct HeroCarousel: View {
         } else {
             let item = items[min(index, items.count - 1)]
             VStack(alignment: .leading, spacing: 16) {
-                NavigationLink(value: Route.detail(item)) {
+                RouteButton(route: .detail(item)) {
                     // The backdrop fills (and overflows) the card, so it sits in an overlay of a
                     // fixed-size base; otherwise it grows the layout and pushes the info out of view.
                     Color.clear
@@ -173,7 +173,7 @@ struct FullBleedHero: View {
 
     var body: some View {
         if let item = model.current {
-            NavigationLink(value: Route.detail(item)) {
+            RouteButton(route: .detail(item)) {
                 VStack(alignment: .leading, spacing: 26) {
                     Spacer(minLength: 0)
                     // Updated in place, like the other heroes: the ratings follow the title (HeroRatings).
@@ -238,7 +238,8 @@ private struct FullBleedHeroStyle: ButtonStyle {
                     }
                 }
                 .scaleEffect(configuration.isPressed ? 0.99 : (isFocused ? 1.01 : 1), anchor: .bottomLeading)
-                .animation(.easeOut(duration: 0.2), value: isFocused)
+                .animation(Motion.button(isFocused), value: isFocused)
+                .modifier(CardWatcher(isPressed: configuration.isPressed))
         }
     }
 }
@@ -527,7 +528,7 @@ private struct GridSection: View {
                         ForEach(Array(state.items.prefix(landscape ? 7 : 13).enumerated()), id: \.offset) { _, item in
                             PosterCard(item: item, shelf: state.items)
                         }
-                        NavigationLink(value: Route.catalog(slot)) {
+                        RouteButton(route: .catalog(slot)) {
                             VStack(spacing: 12) {
                                 Image(systemName: "square.grid.2x2").font(.largeTitle)
                                 Text("See all").font(.headline)
@@ -580,7 +581,7 @@ struct ModernHomeView: View {
                 if let hero {
                     VStack(alignment: .leading, spacing: 6) {
                         // Focusable hero: opens the title; left / right flick through the featured titles.
-                        NavigationLink(value: Route.detail(hero)) {
+                        RouteButton(route: .detail(hero)) {
                             // Compact so the poster rows get more of the screen.
                             HeroInfo(item: hero, maxWidth: 820, descriptionLines: 2, logoMaxHeight: 90, spacing: 10)
                                 .padding(.horizontal, 30)
@@ -615,7 +616,7 @@ struct ModernHomeView: View {
                                 onFocus: { item in
                                     setFocus(item)
                                     // Back on the top row: rows return to the top, right under the hero.
-                                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
+                                    withAnimation(Motion.scroll) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
                                 },
                                 focus: $homeFocus,
                                 lastFocusedId: $lastContinueWatchingId,
@@ -730,6 +731,7 @@ struct ModernHeroStyle: ButtonStyle {
                     if isFocused { Color.clear.glassPanel(cornerRadius: 28) }
                 }
                 .opacity(configuration.isPressed ? 0.85 : 1)
+                .modifier(CardWatcher(isPressed: configuration.isPressed))
         }
     }
 }

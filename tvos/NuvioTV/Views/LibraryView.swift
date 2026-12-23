@@ -36,12 +36,12 @@ struct LibraryView: View {
                     message: "Use “Add to Library” on any title to keep it here. Connect Trakt or MDBList in Settings to see your watchlist.",
                     systemImage: "bookmark"
                 )
-                NavigationLink("Release calendar") { CalendarView() }
+                RouteButton(route: .calendar) { Text("Release calendar") }
             }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 40) {
-                    NavigationLink { CalendarView() } label: {
+                    RouteButton(route: .calendar) {
                         Label("Release calendar", systemImage: "calendar")
                     }
                     .padding(.horizontal, 60)

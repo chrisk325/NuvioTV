@@ -371,6 +371,16 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
         path?.takeIf { it.isNotBlank() && it != "null" }?.let { "https://image.tmdb.org/t/p/$size$it" }
 
     /** A raw TMDB answer (built-in Usenet search metadata); null when unconfigured or failed. */
+    internal suspend fun scenes(tmdbId: Int, isShow: Boolean): List<String> =
+        parseScenes(get("${if (isShow) "tv" else "movie"}/$tmdbId/images?include_image_language=null"))
+
+    internal fun parseScenes(body: JsonObject?): List<String> =
+        body?.objects("backdrops").orEmpty()
+            .filter { it.nonBlank("iso_639_1") == null }
+            .mapNotNull { image(it.nonBlank("file_path"), "w1280") }
+            .distinct()
+            .take(12)
+
     internal suspend fun raw(path: String): JsonObject? = get(path)
 
     private suspend fun get(path: String): JsonObject? {

@@ -33,6 +33,8 @@ struct EpisodeTarget: Hashable {
 
 enum Route: Hashable {
     case detail(MetaPreview)
+    /// Details that go on to the sources of what Play starts, once loaded (the hold menu's Play).
+    case detailPlay(MetaPreview)
     /// Details of a series, opened on one episode's card (season selected, card focused).
     case detailEpisode(MetaPreview, EpisodeTarget)
     case streams(StreamTarget)
@@ -44,6 +46,8 @@ enum Route: Hashable {
     case serverCollection(MetaPreview)
     /// A folder of an imported Nuvio collection: its sources' titles.
     case collectionFolder(NuvioCollection, NuvioCollectionFolder)
+    /// When new episodes of saved shows air.
+    case calendar
 }
 
 struct RouteDestination: View {
@@ -53,6 +57,8 @@ struct RouteDestination: View {
         switch route {
         case .detail(let preview):
             DetailView(preview: preview)
+        case .detailPlay(let preview):
+            DetailView(preview: preview, playsOnLoad: true)
         case .detailEpisode(let preview, let episode):
             DetailView(preview: preview, initialEpisode: episode)
         case .streams(let target):
@@ -67,6 +73,8 @@ struct RouteDestination: View {
             ServerCollectionGridView(collection: collection)
         case .collectionFolder(let collection, let folder):
             CollectionFolderView(collection: collection, folder: folder)
+        case .calendar:
+            CalendarView()
         }
     }
 }
@@ -79,14 +87,9 @@ extension AppModel {
 }
 
 extension View {
-    /// The card's long-press menu (Library, watched…); none for a server collection.
-    @ViewBuilder
-    func itemContextMenu(app: AppModel, item: MetaPreview) -> some View {
-        if app.core.mediaServers.isCollection(preview: item) {
-            self
-        } else {
-            contextMenu { ItemContextMenu(app: app, item: item) }
-        }
+    /// The menu holding Select opens on a title's card (none for a server collection).
+    func itemHoldMenu(app: AppModel, item: MetaPreview) -> some View {
+        modifier(ItemHoldMenu(app: app, item: item))
     }
 
     /// Registers the app's navigation destinations on a NavigationStack root.

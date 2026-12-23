@@ -92,6 +92,16 @@ class AppSettings(private val store: KeyValueStore) {
         get() = bool("aether.toneMap", false)
         set(value) = put("aether.toneMap", value)
 
+    /** Paused for a while: slow scenes from the title instead of the still picture (Android pause_scenes_enabled). */
+    var pauseScenes: Boolean
+        get() = bool("player.pauseScenes", true)
+        set(value) = put("player.pauseScenes", value)
+
+    /** A small picture of the spot being sought, above the time line. */
+    var seekPreviews: Boolean
+        get() = bool("player.seekPreviews", true)
+        set(value) = put("player.seekPreviews", value)
+
     var hardwareDecoding: Boolean
         get() = bool("player.hwdec", true)
         set(value) = put("player.hwdec", value)

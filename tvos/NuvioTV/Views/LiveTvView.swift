@@ -116,18 +116,23 @@ struct LiveTvView: View {
             GlassList {
                 Section(current.name) {
                     ForEach(Array(current.channels.enumerated()), id: \.offset) { index, channel in
-                        Button {
+                        HoldButton {
                             play(channel, in: current.channels, index: index)
                         } label: {
                             ChannelRow(channel: channel, now: app.core.liveTv.nowPlaying(channel: channel),
                                        next: app.core.liveTv.upNext(channel: channel),
                                        isFavorite: app.core.liveTv.isFavorite(channel: channel), tick: model.tick)
                         }
-                        .contextMenu {
-                            Button(app.core.liveTv.isFavorite(channel: channel) ? "Remove from favourites" : "Add to favourites") {
-                                _ = app.core.liveTv.toggleFavorite(channel: channel)
-                            }
-                            Button("Programme guide") { guideChannel = channel }
+                        .holdMenu(channel.name) {
+                            let favorite = app.core.liveTv.isFavorite(channel: channel)
+                            return [
+                                HoldMenuItem(title: "Play", icon: "play.fill") { play(channel, in: current.channels, index: index) },
+                                HoldMenuItem(title: favorite ? "Remove from favourites" : "Add to favourites",
+                                             icon: favorite ? "star.slash" : "star", startsGroup: true) {
+                                    _ = app.core.liveTv.toggleFavorite(channel: channel)
+                                },
+                                HoldMenuItem(title: "Programme guide", icon: "list.bullet.rectangle") { guideChannel = channel },
+                            ]
                         }
                     }
                 }

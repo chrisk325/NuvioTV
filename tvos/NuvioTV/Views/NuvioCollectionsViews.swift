@@ -51,7 +51,7 @@ struct CollectionFolderTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            NavigationLink(value: Route.collectionFolder(collection, folder)) {
+            RouteButton(route: .collectionFolder(collection, folder)) {
                 FolderTileArt(folder: folder, size: size)
                     .frame(width: size.width, height: size.height)
                     .clipped()
@@ -86,7 +86,7 @@ private struct FolderTileArt: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: isFocused)
+        .animation(Motion.button(isFocused), value: isFocused)
     }
 
     @ViewBuilder

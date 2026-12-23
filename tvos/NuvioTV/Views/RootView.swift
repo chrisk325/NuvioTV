@@ -10,16 +10,16 @@ struct RootView: View {
         // Home and Settings are always there.
         let settings = app.settings
         TabView(selection: $selection) {
-            NavigationStack { HomeView().nuvioDestinations() }
+            NuvioStack { HomeView() }
                 .tabItem { Label("Home", systemImage: "house") }
                 .tag("home")
             if !settings.isTabHidden(tab: TopBarTab.search.rawValue) {
-                NavigationStack { SearchView().nuvioDestinations() }
+                NuvioStack { SearchView() }
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }
                     .tag(TopBarTab.search.rawValue)
             }
             if !settings.isTabHidden(tab: TopBarTab.discover.rawValue) {
-                NavigationStack { DiscoverView().nuvioDestinations() }
+                NuvioStack { DiscoverView() }
                     .tabItem { Label("Discover", systemImage: "safari") }
                     .tag(TopBarTab.discover.rawValue)
             }
@@ -29,7 +29,7 @@ struct RootView: View {
                     .tag(TopBarTab.liveTv.rawValue)
             }
             if !settings.isTabHidden(tab: TopBarTab.library.rawValue) {
-                NavigationStack { LibraryView().nuvioDestinations() }
+                NuvioStack { LibraryView() }
                     .tabItem { Label("Library", systemImage: "bookmark") }
                     .tag(TopBarTab.library.rawValue)
             }

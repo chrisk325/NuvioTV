@@ -138,7 +138,8 @@ struct GlassCapsuleButtonStyle: ButtonStyle {
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.08 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 14, y: 6)
-                .animation(.easeOut(duration: 0.15), value: isFocused)
+                .animation(Motion.button(isFocused), value: isFocused)
+                .animation(Motion.press, value: configuration.isPressed)
         }
     }
 }
@@ -165,9 +166,10 @@ struct GlassRowButtonStyle: ButtonStyle {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glassControl(in: shape, focused: isFocused, selected: isSelected)
                 .opacity(isEnabled ? 1 : 0.4)
+                .modifier(CardWatcher(isPressed: configuration.isPressed))
                 .scaleEffect(configuration.isPressed ? 0.985 : (isFocused ? 1.02 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.3 : 0), radius: 14, y: 6)
-                .animation(.easeOut(duration: 0.12), value: isFocused)
+                .animation(Motion.menu(isFocused), value: isFocused)
         }
     }
 }
@@ -199,7 +201,7 @@ struct GlassCircleButtonStyle: ButtonStyle {
                 .opacity(isEnabled || !dimsWhenDisabled ? 1 : 0.35)
                 .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.12 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 12, y: 5)
-                .animation(.easeOut(duration: 0.12), value: isFocused)
+                .animation(Motion.button(isFocused), value: isFocused)
         }
     }
 }
@@ -210,7 +212,7 @@ struct GlassCardStyle: ButtonStyle {
     var cornerRadius: CGFloat = 20
     var circle = false
     var filled = false
-    var scale: CGFloat = 1.08
+    var scale: CGFloat = 1.1
 
     func makeBody(configuration: Configuration) -> some View {
         Card(configuration: configuration, cornerRadius: cornerRadius, circle: circle, filled: filled, scale: scale)
@@ -248,10 +250,12 @@ struct GlassCardStyle: ButtonStyle {
                         Color.clear.liquidGlass(in: shape(cornerRadius))
                     }
                 }
+                .modifier(CardWatcher(isPressed: configuration.isPressed))
                 .scaleEffect(configuration.isPressed ? 1 : (isFocused ? scale : 1))
-                .shadow(color: .black.opacity(isFocused ? 0.45 : 0.2), radius: isFocused ? 24 : 8, y: isFocused ? 12 : 4)
-                .animation(.easeOut(duration: 0.18), value: isFocused)
-                .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+                // One blur size: redrawing a shadow at a new size every frame is what makes rows stutter.
+                .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 22, y: 11)
+                .animation(Motion.card(isFocused), value: isFocused)
+                .animation(Motion.press, value: configuration.isPressed)
         }
     }
 }

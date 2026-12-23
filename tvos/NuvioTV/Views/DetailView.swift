@@ -81,7 +81,7 @@ private enum DetailSize {
 /// One title's page inside DetailView: everything over the artwork.
 struct DetailPage: View {
     @EnvironmentObject private var app: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openRoute) private var openRoute
     @Environment(\.scenePhase) private var scenePhase
     let preview: MetaPreview
     /// Continue Watching: open on this episode (its season, its card focused on the lower screen).
@@ -94,6 +94,10 @@ struct DetailPage: View {
     /// Back to a card; nil when the page didn't open as one.
     let onNarrow: (() -> Void)?
     let onPage: (Int) -> Void
+    /// Leaves the details (the page shrinks back onto its card).
+    let onClose: () -> Void
+    /// Goes on to the sources of what Play starts as soon as the title is known.
+    var playsOnLoad = false
 
     @State private var meta: Meta?
     /// Episode card the episode row scrolls to (lazy rows only build cards near the visible ones).
@@ -125,8 +129,6 @@ struct DetailPage: View {
     @StateObject private var comments = CommentsModel()
     /// Position of the comment being read.
     @State private var openComment: Int?
-    /// Select on the card: the source list to show.
-    @State private var playing: StreamTarget?
     @FocusState private var catcherFocused: Bool
 
     private var hasOverlay: Bool { episodeInfo != nil || popupReturn != nil || openComment != nil }
@@ -146,7 +148,7 @@ struct DetailPage: View {
                 } else if !isFramed, let onNarrow {
                     onNarrow()
                 } else {
-                    dismiss()
+                    onClose()
                 }
             }
             .task(id: preview.id) { await load() }
@@ -171,7 +173,6 @@ struct DetailPage: View {
     /// The page with what it opens over itself.
     private var presented: some View {
         page
-            .navigationDestination(item: $playing) { StreamsView(target: $0) }
             .alert("Trailer unavailable", isPresented: $trailerFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -191,17 +192,17 @@ struct DetailPage: View {
         ZStack {
             Group {
                 if let meta {
-                    content(meta)
+                    content(meta).transition(.opacity)
                 } else if let error {
                     // A focusable button keeps focus out of the tab bar, so Menu goes back.
                     VStack(spacing: 30) {
                         MessageView(title: "Couldn't load details", message: error)
                             .frame(maxHeight: 500)
-                        Button("Back") { dismiss() }
+                        Button("Back", action: onClose)
                             .onMoveCommand { moveFramed($0) }
                     }
                 } else {
-                    loadingScreen
+                    DetailPlaceholder(isFramed: isFramed).transition(.opacity)
                 }
             }
             if hasCatcher { catcher }
@@ -216,7 +217,7 @@ struct DetailPage: View {
         Button {
             guard let meta, let action = playTarget(meta) else { return onWiden() }
             onWiden()
-            DispatchQueue.main.async { playing = action.target }
+            DispatchQueue.main.async { openRoute(.streams(action.target)) }
         } label: {
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -235,19 +236,6 @@ struct DetailPage: View {
         case .down: onWiden()
         default: break
         }
-    }
-
-    /// The card with only the title on it while its details are fetched.
-    private var loadingScreen: some View {
-        HStack(alignment: .bottom, spacing: 40) {
-            titleLogo(preview.logo, preview.name, centred: false)
-            GlassSpinner()
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, DetailSize.side + (isFramed ? DetailFrame.textInset : 0))
-        .padding(.bottom, DetailSize.peek + DetailSize.buttonsBottom + DetailSize.button)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .ignoresSafeArea()
     }
 
     // MARK: Loading
@@ -274,7 +262,8 @@ struct DetailPage: View {
                 selectedSeason = seasons.first ?? 1
             }
             upcoming = UpcomingEpisode.find(in: loaded, provided: nil)
-            meta = loaded
+            // The placeholder gives way to the words.
+            withAnimation(Motion.fade) { meta = loaded }
             artwork = loaded.backdropUrl
             if let target {
                 // Straight to the episodes screen with that episode's card focused.
@@ -283,7 +272,12 @@ struct DetailPage: View {
                 showLower = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focus = .episode(target.id) }
             }
-            startThemeMusic(loaded)
+            if playsOnLoad, let action = playTarget(loaded) {
+                onWiden()
+                DispatchQueue.main.async { openRoute(.streams(action.target)) }
+            } else {
+                startThemeMusic(loaded)
+            }
             // Add-on meta shows immediately; the merged version (TMDB groups that are enabled,
             // add-on data for the rest) replaces it when ready. Kotlin suspend calls stay on the
             // main thread, so no `async let`.
@@ -735,7 +729,7 @@ struct DetailPage: View {
     @ViewBuilder
     private func playButton(_ meta: Meta) -> some View {
         if let action = playTarget(meta) {
-            NavigationLink(value: Route.streams(action.target)) {
+            RouteButton(route: .streams(action.target)) {
                 Label(action.label, systemImage: "play.fill")
             }
             .buttonStyle(HeroPillStyle())
@@ -825,7 +819,7 @@ struct DetailPage: View {
     private func howToWatch(_ meta: Meta) -> some View {
         if let action = playTarget(meta) {
             DetailShelf(title: rowTitle(.watch)) {
-                NavigationLink(value: Route.streams(action.target)) {
+                RouteButton(route: .streams(action.target)) {
                     HStack(spacing: 22) {
                         RemoteImage(url: meta.backdropUrl, maxPixel: ImageLoader.cardSize)
                             .frame(width: 214, height: 118)
@@ -970,7 +964,7 @@ private struct HeroPillStyle: ButtonStyle {
                 .glassControl(in: Capsule(), focused: isFocused)
                 .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.06 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 16, y: 7)
-                .animation(.easeOut(duration: 0.15), value: isFocused)
+                .animation(Motion.button(isFocused), value: isFocused)
         }
     }
 }
@@ -1150,7 +1144,7 @@ private struct PersonCard: View {
         VStack(spacing: 30) {
             Group {
                 if linksToTmdb && person.id > 0 {
-                    NavigationLink(value: Route.person(person.id)) { picture }
+                    RouteButton(route: .person(person.id)) { picture }
                 } else {
                     Button {} label: { picture }
                 }
@@ -1509,7 +1503,7 @@ struct SeasonTabButtonStyle: ButtonStyle {
                     .frame(width: SeasonTabButtonStyle.posterWidth)
             }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: isFocused)
+            .animation(Motion.menu(isFocused), value: isFocused)
         }
     }
 }
@@ -1534,7 +1528,7 @@ struct SeasonTabStyle: ButtonStyle {
                 .padding(.vertical, 14)
                 .glassControl(in: Capsule(), focused: isFocused, selected: isSelected)
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.06 : 1))
-                .animation(.easeOut(duration: 0.12), value: isFocused)
+                .animation(Motion.menu(isFocused), value: isFocused)
         }
     }
 }
@@ -1542,6 +1536,7 @@ struct SeasonTabStyle: ButtonStyle {
 /// An episode: its picture, which plays it, and below it what happens, which opens in full.
 struct EpisodeCard: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.openRoute) private var openRoute
     let meta: Meta
     let video: Video
     let progress: WatchProgress?
@@ -1559,13 +1554,11 @@ struct EpisodeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            NavigationLink(value: Route.streams(StreamTarget(meta: meta, video: video))) { picture }
+            RouteButton(route: .streams(StreamTarget(meta: meta, video: video))) { picture }
                 .buttonStyle(GlassCardStyle(scale: 1.05))
                 .detailAnchor(anchor)
                 .onMoveUp(onMoveUp)
-                // A long-press gesture never fires on a tvOS button (the button keeps the press),
-                // so tap and hold opens the system context menu instead.
-                .contextMenu { menu }
+                .holdMenu(video.title, items: menu)
             Button { onShowInfo?() } label: { text }
                 .buttonStyle(EpisodeTextStyle())
         }
@@ -1628,21 +1621,18 @@ struct EpisodeCard: View {
         .background(FocusReporter { onFocus?() })
     }
 
-    @ViewBuilder
-    private var menu: some View {
+    private func menu() -> [HoldMenuItem] {
+        let core = app.core
+        let route = Route.streams(StreamTarget(meta: meta, video: video))
+        var items = [HoldMenuItem(title: "Play", icon: "play.fill") { openRoute(route) }]
         if let onShowInfo {
-            Button {
-                // Let the menu close before the overlay animates in.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { onShowInfo() }
-            } label: {
-                Label("Full description", systemImage: "text.alignleft")
-            }
+            items.append(HoldMenuItem(title: "Full description", icon: "text.alignleft", action: onShowInfo))
         }
-        Button {
-            app.core.setWatched(meta: meta, video: video, isWatched: !isWatched)
-        } label: {
-            Label(isWatched ? "Mark as unwatched" : "Mark as watched", systemImage: isWatched ? "eye.slash" : "eye")
-        }
+        items.append(HoldMenuItem(title: isWatched ? "Mark as unwatched" : "Mark as watched",
+                                  icon: isWatched ? "eye.slash" : "eye", startsGroup: true) {
+            core.setWatched(meta: meta, video: video, isWatched: !isWatched)
+        })
+        return items
     }
 }
 
@@ -1663,7 +1653,7 @@ private struct EpisodeTextStyle: ButtonStyle {
                     if isFocused { Color.clear.glassPanel(cornerRadius: 24, tint: .white.opacity(0.18)) }
                 }
                 .scaleEffect(configuration.isPressed ? 0.99 : (isFocused ? 1.03 : 1))
-                .animation(.easeOut(duration: 0.18), value: isFocused)
+                .animation(Motion.menu(isFocused), value: isFocused)
         }
     }
 }
@@ -1779,7 +1769,7 @@ struct EpisodeInfoOverlay: View {
                         Text("No description for this episode.").foregroundStyle(.secondary)
                     }
                     HStack(spacing: 24) {
-                        NavigationLink(value: Route.streams(StreamTarget(meta: meta, video: video))) {
+                        RouteButton(route: .streams(StreamTarget(meta: meta, video: video))) {
                             Label("Play", systemImage: "play.fill")
                         }
                         .focused($playFocused)

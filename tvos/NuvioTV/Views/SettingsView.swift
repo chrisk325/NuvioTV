@@ -211,7 +211,7 @@ private struct PlayerSettingsPane: View {
             } header: {
                 Text("Playback engine")
             } footer: {
-                Text("mpv plays MKV, every FFmpeg codec and styled ASS/SSA subtitles. AetherEngine plays the same files through Apple's own video pipeline where it can (true Dolby Vision, HDR10+, Atmos) and decodes the rest itself (AV1, VC-1, WMV, RealMedia, DTS, TrueHD, PGS subtitles…), for movies, series and Live TV, with the same controls as mpv. Apple's player only handles HLS and MP4. Infuse / VLC open the stream in that app (it must be installed); progress, skip intro, add-on subtitles and auto-play next stay in Nuvio's own players.")
+                Text("mpv plays MKV, every FFmpeg codec and styled ASS/SSA subtitles. AetherEngine plays the same files through Apple's own video pipeline where it can (true Dolby Vision, HDR10+, Atmos) and decodes the rest itself (AV1, VC-1, WMV, RealMedia, DTS, TrueHD, PGS subtitles…), for movies, series and Live TV, with the same controls as mpv. Apple's player only handles HLS and MP4, with the same controls. Infuse / VLC open the stream in that app (it must be installed); progress, skip intro, add-on subtitles and auto-play next stay in Nuvio's own players.")
             }
 
             if s.settings.playerEngine == AppSettings.companion.ENGINE_AETHER {
@@ -245,6 +245,8 @@ private struct PlayerSettingsPane: View {
             Section("Controls & buffering") {
                 NumberRow(title: "Seek step", unit: "s", step: 5, range: 5...60,
                           value: s.bind({ Int($0.seekStepSeconds) }, { $0.seekStepSeconds = Int32($1) }))
+                Toggle("Preview picture while seeking", isOn: s.bind({ $0.seekPreviews }, { $0.seekPreviews = $1 }))
+                Toggle("Pause scenes", isOn: s.bind({ $0.pauseScenes }, { $0.pauseScenes = $1 }))
                 NumberRow(title: "Buffer ahead", unit: "s", step: 30, range: 10...600,
                           value: s.bind({ Int($0.cacheSeconds) }, { $0.cacheSeconds = Int32($1) }))
                 Toggle("Skip intro / recap / credits button", isOn: s.bind({ $0.skipIntroEnabled }, { $0.skipIntroEnabled = $1 }))

@@ -27,7 +27,7 @@ enum DetailFrame {
     static let pitch: CGFloat = 1720
     /// How far the text moves in with the card's edge.
     static let textInset: CGFloat = 80
-    static let widen = Animation.easeInOut(duration: 0.25)
+    static let widen = Motion.page
     static let slide = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.55)
 }
 
@@ -36,9 +36,13 @@ enum DetailFrame {
 /// Select plays (Android's Cinema details page).
 struct DetailView: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.openRoute) private var openRoute
+    @Environment(\.dismiss) private var dismiss
     let preview: MetaPreview
     /// Continue Watching: open on this episode (its season, its card focused on the lower screen).
     var initialEpisode: EpisodeTarget? = nil
+    /// The hold menu's Play: on to the sources once the title is known.
+    var playsOnLoad = false
 
     /// The title slid to, nil on the one that was opened.
     @State private var current: MetaPreview?
@@ -49,6 +53,8 @@ struct DetailView: View {
     /// How far a neighbour has slid in: -1 previous, 1 next.
     @State private var paging: CGFloat = 0
     @State private var isPaging = false
+    /// The card this page grew out of, for its way back.
+    @State private var origin: CardExpand.Origin?
     /// The loaded title's own artwork, once known.
     @State private var artwork: String?
 
@@ -68,7 +74,9 @@ struct DetailView: View {
                        artwork: $artwork,
                        onWiden: { withAnimation(DetailFrame.widen) { isWide = true } },
                        onNarrow: opensFramed ? { withAnimation(DetailFrame.widen) { isWide = false } } : nil,
-                       onPage: { slide($0) })
+                       onPage: { slide($0) },
+                       onClose: close,
+                       playsOnLoad: playsOnLoad && current == nil)
                 .id(shown.id)
                 .offset(x: -paging * DetailFrame.pitch)
                 .opacity(1 - min(1, abs(paging) * 1.6))
@@ -79,8 +87,16 @@ struct DetailView: View {
         .onAppear {
             guard !hasShelf else { return }
             hasShelf = true
+            origin = CardExpand.shared.takeOrigin(of: preview.id)
             if opensFramed { shelf = TitleShelf.holding(preview, core: app.core) }
         }
+    }
+
+    /// Back to where the page was opened. A title slid to has no card there to shrink onto.
+    private func close() {
+        let leave: () -> Void = { if let back = openRoute.back { back() } else { dismiss() } }
+        guard shown.id == preview.id else { return leave() }
+        CardExpand.shared.close(preview, artwork: artwork, framed: isFramed, to: origin, pop: leave)
     }
 
     /// The title [step] places along the row; it goes round at the ends when there are more than two.
@@ -141,8 +157,8 @@ struct DetailView: View {
         let pitch = isFramed ? DetailFrame.pitch : DetailFrame.pitch + 400
         let arrived = card.step == 0 ? 1 : min(1, max(0, paging * step))
         return ZStack {
-            Color.black
-            RemoteImage(url: card.title.backdropUrl)
+            CardTint.gradient(card.title)
+            RemoteImage(url: card.title.backdropUrl, placeholder: false)
                 .frame(width: size.width, height: size.height)
                 .clipped()
             if card.step == 0, let artwork, artwork != card.title.backdropUrl {

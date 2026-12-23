@@ -12,6 +12,7 @@ struct PlaybackRequest: Identifiable {
     let title: String
     var startPositionMs: Int64
     var streamName: String = ""
+    var addonName: String = ""
     var bingeGroup: String? = nil
     var streamSubtitles: [Subtitle] = []
     var videoHash: String? = nil
@@ -50,12 +51,34 @@ struct PlaybackRequest: Identifiable {
             title: target.title,
             startPositionMs: (resume?.isResumable == true) ? (resume?.positionMs ?? 0) : 0,
             streamName: stream.getDisplayName(),
+            addonName: stream.addonGroupName,
             bingeGroup: hints?.bingeGroup,
             streamSubtitles: stream.subtitles,
             videoHash: hints?.videoHash,
             videoSize: hints?.videoSize?.int64Value ?? 0,
             filename: hints?.filename
         )
+    }
+}
+
+/// The order streams are listed in, in the sources page and in the player.
+enum StreamOrder {
+    /// Playable streams first, each part in the add-on's own order; uncached torrents only when asked for.
+    @MainActor
+    static func sorted(_ streams: [AddonStream], core: NuvioCore) -> [AddonStream] {
+        let debrid = core.debrid.hasAnyProvider
+        func playable(_ s: AddonStream) -> Bool {
+            // Info entries (statistics) keep the add-on's position instead of sinking to the bottom.
+            s.isDirectlyPlayable || (debrid && s.needsDebridResolve && s.debridCache?.isCached != false)
+                || s.isUsenet() || StreamRow.isInfo(s)
+        }
+        return streams.enumerated()
+            .filter { debrid ? (core.debrid.showUncached || $0.element.debridCache?.isCached != false) : true }
+            .sorted { a, b in
+                if playable(a.element) != playable(b.element) { return playable(a.element) }
+                return a.offset < b.offset
+            }
+            .map(\.element)
     }
 }
 

@@ -1,62 +1,71 @@
-import SwiftUI
 import NuvioShared
+import SwiftUI
 
 /// Picks the engine from settings: mpv (default), AetherEngine, Apple's AVPlayer or an external app.
+/// All but the external apps share one screen.
 struct PlayerContainer: View {
     @EnvironmentObject private var app: AppModel
     let request: PlaybackRequest
+    /// Switched from the player's menu: the engine, and what was playing, from where it was.
+    @State private var switched: (engine: String, request: PlaybackRequest)?
 
     var body: some View {
-        let engine = app.settings.playerEngine
+        let engine = switched?.engine ?? app.settings.playerEngine
+        let playing = switched?.request ?? request
         Group {
             if request.isTrailer {
                 // Trailers are YouTube HLS (video and audio as separate playlists): Apple's player
                 // streams them smoothly; mpv stalled every few seconds on the separate audio.
-                AVPlayerScreen(request: request)
+                PlayerScreen(request: request, engine: AppSettings.companion.ENGINE_AVPLAYER)
             } else if request.usenetSource == nil, let external = ExternalPlayer(engine: engine) {
                 // (Usenet plays from Nuvio's own engine, which stops while another app is in front.)
                 ExternalPlayerScreen(player: external, request: request)
-            } else if engine == AppSettings.companion.ENGINE_AVPLAYER {
-                AVPlayerScreen(request: request)
             } else {
-                // mpv, or AetherEngine with the same screen and controls.
-                PlayerScreen(request: request, engine: engine)
+                PlayerScreen(request: playing, engine: engine,
+                             onSwitchEngine: { next, current in switched = (engine: next, request: current) })
+                    .id(engine)
             }
         }
         // A Home hero trailer stops before anything plays.
         .onAppear { NotificationCenter.default.post(name: .nuvioPlaybackWillStart, object: nil) }
-        // A Usenet session ends with its player (AVPlayer and external players too; mpv releases its own).
+        // A Usenet session ends with its player.
         .onDisappear {
             if request.usenetSource != nil { app.core.usenet.engine.release(url: request.url) }
         }
     }
 }
 
-private enum PlayerFocus: Hashable {
-    case catcher, scrubber, playPause, audio, dialogue, subtitles, adjust, speed, aspect, next, panel, skip, errorBack
-}
-
-private enum PlayerPanel: Identifiable {
-    case audio, subtitles, adjust, speed, aspect
-    var id: Self { self }
-}
-
+/// The player: the Android app's Cinema controls over whichever engine plays.
 struct PlayerScreen: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     let request: PlaybackRequest
+    let onSwitchEngine: ((String, PlaybackRequest) -> Void)?
 
     @StateObject private var model: PlayerModel
+    @StateObject private var preview = SeekPreviewer()
 
-    init(request: PlaybackRequest, engine: String = AppSettings.companion.ENGINE_MPV) {
+    init(request: PlaybackRequest, engine: String, onSwitchEngine: ((String, PlaybackRequest) -> Void)? = nil) {
         self.request = request
+        self.onSwitchEngine = onSwitchEngine
         _model = StateObject(wrappedValue: PlayerModel(engine: engine))
     }
-    @State private var controlsVisible = true
-    @State private var panel: PlayerPanel?
-    @State private var scrubTarget: Double?
+
+    @State private var controlsVisible = false
+    @State private var menu: PlayerControl?
+    @State private var menuPath: [String] = []
+    @State private var tray: PlayerTray?
+    @State private var person: TmdbPersonDetail?
+    @State private var scenesShown = false
+    /// The skip button has been up for a while without being used.
+    @State private var skipExpired = false
+    @State private var scrub: Double?
     @State private var scrubBase: Double = 0
+    /// Arrow presses following each other quickly (the button is held): bigger steps.
+    @State private var repeats = 0
+    @State private var lastStep = Date.distantPast
     @State private var hideTask: Task<Void, Never>?
+    @State private var restTask: Task<Void, Never>?
     @State private var commitTask: Task<Void, Never>?
     /// Closes the player a few seconds after playback fails.
     @State private var errorCloseTask: Task<Void, Never>?
@@ -65,8 +74,92 @@ struct PlayerScreen: View {
     @FocusState private var focus: PlayerFocus?
 
     private var seekStep: Double { Double(app.settings.seekStepSeconds) }
+    private var current: PlaybackRequest { model.request ?? request }
+    private var isLive: Bool { current.isLive }
+    private var hasError: Bool { model.errorMessage != nil }
+    private var showsControls: Bool { controlsVisible && !hasError && !model.isStarting && !scenesShown }
+    private var showsSkip: Bool {
+        model.activeSkipSegment != nil && menu == nil && tray == nil && !scenesShown && !model.isStarting && !hasError
+            && (controlsVisible || !skipExpired)
+    }
+    private var showsNext: Bool { model.showNextPrompt && menu == nil && tray == nil && !scenesShown && !hasError && !model.isStarting }
 
     var body: some View {
+        watched
+            .onAppear {
+                model.start(request, core: app.core)
+                focus = .catcher
+                // The controls come up once the video is showing (see isStarting below).
+                if !model.isStarting { showControls() }
+            }
+            .onDisappear {
+                cancelErrorClose()
+                hideTask?.cancel()
+                restTask?.cancel()
+                commitTask?.cancel()
+                preview.close()
+                model.stop()
+            }
+            .onPlayPauseCommand {
+                guard !hasError else { return }
+                model.togglePause()
+                if !controlsVisible { showControls() }
+            }
+            .onExitCommand(perform: leave)
+    }
+
+    private var watched: some View {
+        animated
+            .onChange(of: model.isStarting) { _, starting in
+                if !starting && !hasError { showControls() }
+            }
+            .onChange(of: model.errorMessage) { _, message in
+                if message != nil { showError() } else { cancelErrorClose() }
+            }
+            .onChange(of: model.isPaused) { _, paused in
+                if paused {
+                    model.loadScenes()
+                    if !controlsVisible && !model.isStarting && !hasError { showControls() }
+                } else {
+                    scenesShown = false
+                }
+                rest()
+            }
+            .onChange(of: focus) { _, _ in rest() }
+            .onChange(of: model.activeSkipSegment?.startSeconds) { _, _ in skipExpired = false }
+            .onChange(of: showsNext) { _, shows in
+                if shows && !controlsVisible {
+                    DispatchQueue.main.async { focus = .next }
+                } else if !shows && !controlsVisible && !hasError {
+                    DispatchQueue.main.async { focus = .catcher }
+                }
+            }
+            .onChange(of: showsSkip) { _, shows in
+                if shows && !controlsVisible && !showsNext {
+                    DispatchQueue.main.async { focus = .skip }
+                } else if !shows && !controlsVisible && !hasError && !showsNext {
+                    DispatchQueue.main.async { focus = .catcher }
+                }
+            }
+            // The button leaves by itself after ten seconds, and comes back with the controls.
+            .task(id: "\(model.activeSkipSegment?.startSeconds ?? -1)|\(controlsVisible)") {
+                guard model.activeSkipSegment != nil, !controlsVisible, !skipExpired else { return }
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if !Task.isCancelled { skipExpired = true }
+            }
+    }
+
+    private var animated: some View {
+        layers
+            .animation(.linear(duration: model.isStarting ? 0.25 : 0.2), value: model.isStarting)
+            .animation(Motion.playerFade, value: showsControls)
+            .animation(Motion.skipFade, value: showsSkip)
+            .animation(.easeOut(duration: 0.26), value: showsNext)
+            .animation(.easeInOut(duration: scenesShown ? 0.9 : 0.3), value: scenesShown)
+            .animation(Motion.playerFade, value: model.autoSkipNotice)
+    }
+
+    private var layers: some View {
         ZStack {
             PlayerVideoView(backend: model.controller, onScrub: handleSwipe)
                 .ignoresSafeArea()
@@ -75,94 +168,65 @@ struct PlayerScreen: View {
                     if let window { model.window = window }
                 })
 
-            // Invisible focus target while the controls are hidden.
-            Button(action: { if !model.isStarting { showControls(focusScrubber: true) } }) { Color.clear }
-                .buttonStyle(InvisibleButtonStyle())
-                .focused($focus, equals: .catcher)
-                .onMoveCommand(perform: handleMoveWhileHidden)
-                .disabled(controlsVisible || panel != nil || model.errorMessage != nil)
-                .ignoresSafeArea()
-
-            if model.isBuffering && !model.isPaused && model.errorMessage == nil && !model.isStarting {
-                ProgressView().scaleEffect(1.6)
-                    .padding(44)
-                    .liquidGlass(in: Circle(), tint: .black.opacity(0.2))
-            }
-
-            if controlsVisible && panel == nil && model.errorMessage == nil {
-                controls.transition(.opacity)
-            } else if let scrubTarget {
-                VStack {
-                    Spacer()
-                    TimelineBar(clock: model.clock, scrubTarget: scrubTarget, isFocused: false)
-                        .padding(.horizontal, 44)
-                        .padding(.vertical, 30)
-                        .glassPanel(cornerRadius: 40)
-                        .padding(60)
-                }
-            }
-
-            if let segment = model.activeSkipSegment, panel == nil, !model.showNextPrompt {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Button(segment.label) { model.skip(segment) }
-                            .buttonStyle(GlassCapsuleButtonStyle())
-                            .focused($focus, equals: .skip)
-                    }
-                }
-                .padding(.horizontal, 80)
-                .padding(.bottom, controlsVisible ? 330 : 80)
-                .onAppear { if !controlsVisible { focus = .skip } }
-            }
-
-            if model.showNextPrompt && panel == nil {
-                nextEpisodeCard
-            }
-
-            if let notice = model.autoSkipNotice {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Label(notice, systemImage: "forward.fill")
-                            .font(.callout.weight(.semibold))
-                            .padding(.horizontal, 28)
-                            .padding(.vertical, 16)
-                            .liquidGlass(in: Capsule(), tint: .black.opacity(0.25))
-                    }
-                    Spacer()
-                }
-                .padding(60)
-                .transition(.opacity)
-                .allowsHitTesting(false)
-            }
-
-            if let panel {
-                HStack {
-                    Spacer()
-                    panelView(panel)
-                        .frame(width: 760)
-                        .frame(maxHeight: .infinity)
-                        .liquidGlass(in: RoundedRectangle(cornerRadius: 44, style: .continuous), tint: .black.opacity(0.45))
-                        .padding(.vertical, 40)
-                        .padding(.trailing, 40)
-                        .focusSection()
-                }
-                .ignoresSafeArea()
-                .transition(.move(edge: .trailing))
-            }
-
-            // Opening a stream (loading, frame-rate / HDR switch, first frames): a cover instead of a
-            // frozen first frame; the video appears once it is really playing.
-            if model.isStarting && model.errorMessage == nil {
-                StartingCover(meta: (model.request ?? request).meta, title: (model.request ?? request).title)
+            if scenesShown {
+                PauseScenesView(request: current, scenes: model.scenes ?? [])
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
 
-            // Usenet: a failed release is being replaced by the next one (automatic fallback).
-            if let message = model.fallbackMessage, model.errorMessage == nil {
+            // Invisible focus target while the controls are hidden.
+            Button(action: pressWhileHidden) { Color.clear }
+                .buttonStyle(InvisibleButtonStyle())
+                .focused($focus, equals: .catcher)
+                .onMoveCommand(perform: moveWhileHidden)
+                .disabled(showsControls || menu != nil || hasError)
+                .ignoresSafeArea()
+
+            if model.isBuffering && !model.isPaused && !hasError && !model.isStarting {
+                ProgressView().scaleEffect(1.6)
+                    .padding(44)
+                    .liquidGlass(in: Circle(), tint: .black.opacity(0.2))
+                    .transition(.opacity)
+            }
+
+            if showsControls {
+                controls
+                    .transition(.opacity)
+            } else {
+                floating.padding(.bottom, 110).padding(.horizontal, CinemaPlayer.side)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea()
+            }
+
+            if let menu, showsControls {
+                PlayerMenuView(model: model, menu: menu, request: current, path: $menuPath, focus: $focus,
+                               onSwitchEngine: engineSwitch, onClose: closeMenu)
+                    .padding(.trailing, 44 + 90 * CGFloat(menuPlace(menu)))
+                    .padding(.bottom, 294)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .ignoresSafeArea()
+                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing))))
+            }
+
+            if let notice = model.autoSkipNotice {
+                Text(notice)
+                    .font(.system(size: 26, weight: .semibold))
+                    .lineLimit(2)
+                    .glassBadge(tint: CinemaPlayer.fill, horizontal: 28, vertical: 14)
+                    .padding(60)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+
+            // Opening a stream (loading, frame-rate / HDR switch, first frames): a cover instead of a
+            // frozen first frame; the video appears once it is really playing.
+            if model.isStarting && !hasError {
+                CinemaLoadingCover(request: current, message: model.fallbackMessage)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            } else if let message = model.fallbackMessage, !hasError {
+                // Another source is being prepared, or a failed release replaced by the next one.
                 VStack(spacing: 18) {
                     ProgressView()
                     Text(message).font(.headline).multilineTextAlignment(.center)
@@ -172,386 +236,203 @@ struct PlayerScreen: View {
                 .allowsHitTesting(false)
             }
 
-            if let error = model.errorMessage {
-                errorOverlay(error)
-            }
-        }
-        .animation(.easeOut(duration: 0.35), value: model.isStarting)
-        .animation(.easeInOut(duration: 0.2), value: controlsVisible)
-        .animation(.easeInOut(duration: 0.2), value: panel)
-        .animation(.easeInOut(duration: 0.25), value: model.autoSkipNotice)
-        .onAppear {
-            model.start(request, core: app.core)
-            // The controls come up once the video is showing (see isStarting below).
-            if model.isStarting { focus = .catcher } else { showControls(focusScrubber: true) }
-        }
-        .onChange(of: model.isStarting) { _, starting in
-            if !starting && model.errorMessage == nil { showControls(focusScrubber: true) }
-        }
-        .onChange(of: model.errorMessage) { _, message in
-            if message != nil { showError() } else { cancelErrorClose() }
-        }
-        .onDisappear {
-            cancelErrorClose()
-            model.stop()
-        }
-        .onPlayPauseCommand {
-            model.togglePause()
-            showControls(focusScrubber: false)
-        }
-        .onExitCommand {
-            if model.errorMessage != nil {
-                leaveAfterError()
-            } else if panel != nil {
-                panel = nil
-                showControls(focusScrubber: true)
-            } else if controlsVisible && !model.isPaused {
-                hideControls()
-            } else {
-                dismiss()
-            }
-        }
-        .onChange(of: model.isPaused) { _, paused in
-            if paused { showControls(focusScrubber: false) } else { scheduleHide() }
+            if let error = model.errorMessage { errorOverlay(error) }
         }
     }
 
-    // MARK: Controls overlay
+    // MARK: Controls
+
+    private var buttons: [PlayerControl] {
+        var list: [PlayerControl] = []
+        if isLive { list.append(.playPause) }
+        if current.tracksProgress {
+            list.append(.sources)
+            if current.video != nil { list.append(.episodes) }
+        }
+        if !current.isTrailer || !model.subtitleTracks.isEmpty { list.append(.subtitles) }
+        if !current.isTrailer || model.audioTracks.count > 1 { list.append(.audio) }
+        list.append(.more)
+        return list
+    }
+
+    /// How many buttons are to the right of the one [menu] belongs to.
+    private func menuPlace(_ menu: PlayerControl) -> Int {
+        let list = buttons
+        return list.firstIndex(of: menu).map { list.count - 1 - $0 } ?? 0
+    }
+
+    private var isOnTimeline: Bool { focus == .timeline || focus == nil }
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 0) {
-            LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 220)
-                .overlay(alignment: .topLeading) {
-                    // Title and stream on a Liquid Glass pill.
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(model.request?.title ?? request.title).font(.title3).bold().lineLimit(1)
-                        if let name = model.request?.streamName, !name.isEmpty {
-                            Text(name.replacingOccurrences(of: "\n", with: " · "))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    .padding(.horizontal, 36)
-                    .padding(.vertical, 22)
-                    .liquidGlass(in: RoundedRectangle(cornerRadius: 34, style: .continuous), tint: .black.opacity(0.15))
-                    .frame(maxWidth: 1300, alignment: .leading)
-                    .padding(.horizontal, 60)
-                    .padding(.top, 50)
-                }
-            Spacer()
-            VStack(alignment: .leading, spacing: 44) {
-                Button(action: {
-                    model.togglePause()
-                    scheduleHide()
-                }) {
-                    // Live channels never show a seek bar (no scrubbing on live TV).
-                    if model.request?.isLive == true {
-                        HStack(spacing: 16) {
-                            Text("LIVE").font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 6)
-                                .liquidGlass(in: Capsule(), tint: .red.opacity(0.75))
-                            Text(model.canRewindLive ? "▲ / ▼ to change channel · ◀ / ▶ to rewind" : "▲ / ▼ to change channel")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        TimelineBar(clock: model.clock, scrubTarget: scrubTarget, isFocused: focus == .scrubber)
-                    }
-                }
-                .buttonStyle(InvisibleButtonStyle())
-                .focused($focus, equals: .scrubber)
-                .onMoveCommand(perform: handleMoveOnScrubber)
-
-                HStack(spacing: 30) {
-                    playPauseButton
-                        .padding(.trailing, 20)
-                    controlButton("Audio", "speaker.wave.2", .audio) { open(.audio) }
-                    // One press steps Off → Low → Medium → High → Off.
-                    controlButton(dialogueLabel, "waveform", .dialogue) {
-                        model.dialogueBoost = (model.dialogueBoost + 1) % DialogueEnhancer.levels.count
-                        scheduleHide()
-                    }
-                    controlButton("Subtitles", "captions.bubble", .subtitles) { open(.subtitles) }
-                    controlButton("Sync & size", "slider.horizontal.3", .adjust) { open(.adjust) }
-                    controlButton(speedLabel, "speedometer", .speed) { open(.speed) }
-                    controlButton(model.aspectMode == .fit ? "Resize" : model.aspectMode.title, "aspectratio", .aspect) { open(.aspect) }
-                    if model.nextVideo != nil {
-                        controlButton("Next episode", "forward.end", .next) { model.playNext() }
-                    }
-                }
-                .focusSection()
+            Spacer(minLength: 0)
+            floating.padding(.bottom, 30)
+            HStack(alignment: .bottom, spacing: 40) {
+                CinemaTitle(model: model, request: current)
+                    .opacity(scrub == nil ? 1 : 0)
+                    .animation(.linear(duration: 0.2), value: scrub == nil)
+                Spacer(minLength: 0)
+                roundButtons
             }
-            // Scrubber and buttons on one Liquid Glass dock.
-            .padding(.horizontal, 44)
-            .padding(.top, 36)
-            .padding(.bottom, 40)
-            .liquidGlass(in: RoundedRectangle(cornerRadius: 44, style: .continuous), tint: .black.opacity(0.2))
-            .padding(.horizontal, 60)
-            .padding(.bottom, 50)
+            .padding(.bottom, 23)
+            timeline
+            if current.tracksProgress {
+                PlayerTrays(model: model, request: current, open: $tray, person: $person, focus: $focus, onUp: leaveTrays)
+                    .opacity(menu == nil ? 1 : 0.5)
+            } else {
+                Color.clear.frame(height: 50)
+            }
         }
+        .padding(.horizontal, CinemaPlayer.side)
+        .background(alignment: .bottom) {
+            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                .frame(height: tray == nil ? 486 : 840)
+                .allowsHitTesting(false)
+        }
+        .disabled(menu != nil)
         .ignoresSafeArea()
     }
 
-    private var dialogueLabel: String {
-        model.dialogueBoost == 0 ? "Dialogue" : "Dialogue: \(DialogueEnhancer.levels[model.dialogueBoost])"
-    }
-
-    private var speedLabel: String {
-        model.speed == 1 ? "Speed" : String(format: "%.2gx", model.speed)
-    }
-
-    /// Icon-only glass button that shows its name when focused, so the row always fits on one line.
-    private func controlButton(_ title: String, _ icon: String, _ field: PlayerFocus, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            PlayerControlLabel(title: title, icon: icon, expanded: focus == field)
+    private var roundButtons: some View {
+        HStack(spacing: 32) {
+            ForEach(buttons, id: \.self) { button in
+                roundButton(button)
+                    .focused($focus, equals: .control(button))
+                    .onMoveCommand { direction in
+                        if direction == .down { move(to: .timeline) }
+                        if direction == .up, showsNext { move(to: .next) } else if direction == .up, showsSkip { move(to: .skip) }
+                    }
+            }
         }
-        .buttonStyle(GlassCapsuleButtonStyle())
-        .focused($focus, equals: field)
-        .accessibilityLabel(title)
-    }
-
-    /// Big round play/pause button leading the controls row.
-    private var playPauseButton: some View {
-        Button {
-            model.togglePause()
-            scheduleHide()
-        } label: {
-            Image(systemName: model.isPaused ? "play.fill" : "pause.fill")
-                .font(.system(size: 34, weight: .bold))
-                .frame(width: 90, height: 90)
+        .focusSection()
+        .overlay(alignment: .bottomTrailing) {
+            if focus == .control(.subtitles), menu == nil {
+                Text("Hold to turn subtitles on or off")
+                    .font(.system(size: 22))
+                    .fixedSize()
+                    .glassBadge(tint: .black.opacity(0.5), horizontal: 18, vertical: 6)
+                    .offset(y: 54)
+                    .transition(.opacity)
+            }
         }
-        .buttonStyle(RoundControlStyle())
-        .focused($focus, equals: .playPause)
+        .animation(.linear(duration: focus == .control(.subtitles) ? 0.16 : 0.11), value: focus == .control(.subtitles))
     }
-
-    // MARK: Panels
 
     @ViewBuilder
-    private func panelView(_ panel: PlayerPanel) -> some View {
-        switch panel {
-        case .audio:
-            trackList(title: "Audio", tracks: model.audioTracks, allowOff: false,
-                      header: AnyView(dialogueBoostRow)) { model.selectAudio($0!) }
+    private func roundButton(_ button: PlayerControl) -> some View {
+        let isFocused = focus == .control(button)
+        switch button {
+        case .playPause:
+            CinemaRoundButton(title: model.isPaused ? "Play" : "Pause", icon: model.isPaused ? "play.fill" : "pause.fill", isFocused: isFocused) {
+                model.togglePause()
+            }
+        case .sources:
+            CinemaRoundButton(title: "Sources", icon: "square.stack.3d.up", isFocused: isFocused, isOpen: menu == button) { open(button) }
+        case .episodes:
+            CinemaRoundButton(title: "Episodes", icon: "list.and.film", isFocused: isFocused, isOpen: menu == button) { open(button) }
         case .subtitles:
-            trackList(
-                title: model.isLoadingAddonSubtitles ? "Subtitles (loading add-ons…)" : "Subtitles",
-                tracks: model.subtitleTracks,
-                allowOff: true,
-                header: AnyView(subtitleBrightnessRow)
-            ) { model.selectSubtitle($0) }
-        case .adjust:
-            adjustPanel
-        case .aspect:
-            optionPanel(title: "Picture size", options: PlayerAspectMode.allCases.map { mode in
-                PanelOption(id: "aspect-\(mode.rawValue)", title: mode.title, detail: mode.detail,
-                            isSelected: model.aspectMode == mode) {
-                    model.setAspect(mode)
-                    self.panel = nil
-                }
-            })
-        case .speed:
-            optionPanel(title: "Playback speed", options: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map { value in
-                PanelOption(
-                    id: "speed\(value)",
-                    title: String(format: "%.2gx", value),
-                    detail: value == 1 ? "Normal" : nil,
-                    isSelected: abs(model.speed - value) < 0.01
-                ) {
-                    model.setSpeed(value)
-                    self.panel = nil
-                }
-            })
+            CinemaRoundButton(title: "Subtitles", icon: model.subtitleTracks.contains(where: \.isSelected) ? "captions.bubble.fill" : "captions.bubble",
+                              isFocused: isFocused, isOpen: menu == button) { open(button) }
+                .environment(\.onHold, { model.toggleSubtitles() })
+        case .audio:
+            CinemaRoundButton(title: "Audio", icon: "waveform", isFocused: isFocused, isOpen: menu == button) { open(button) }
+        case .more:
+            CinemaRoundButton(title: "More", icon: "ellipsis", isFocused: isFocused, isOpen: menu == button) { open(button) }
         }
     }
 
-    /// Dialogue enhancer at the top of the Audio panel: Off / Low / Medium / High.
-    private var dialogueBoostRow: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Dialogue boost", systemImage: "waveform").font(.headline)
-            HStack(spacing: 14) {
-                ForEach(Array(DialogueEnhancer.levels.enumerated()), id: \.offset) { index, name in
-                    Button {
-                        model.dialogueBoost = index
-                    } label: {
-                        HStack(spacing: 8) {
-                            if model.dialogueBoost == index { Image(systemName: "checkmark") }
-                            Text(name)
-                        }
-                    }
-                    .buttonStyle(GlassCapsuleButtonStyle())
-                }
+    private var timeline: some View {
+        Button(action: pressTimeline) {
+            if isLive {
+                CinemaLiveLine(canRewind: model.canRewindLive, isDimmed: !isOnTimeline)
+                    .id(current.id)
+            } else {
+                CinemaTimeline(clock: model.clock, preview: preview, scrub: scrub, isPaused: model.isPaused, isDimmed: !isOnTimeline,
+                               showsPreview: app.settings.seekPreviews && !current.isTrailer && current.usenetSource == nil)
             }
-            Text("Lifts voices over music and effects, and evens out loud and quiet scenes.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         }
-        .padding(.bottom, 12)
+        .buttonStyle(InvisibleButtonStyle())
+        .focused($focus, equals: .timeline)
+        .onMoveCommand(perform: moveOnTimeline)
+    }
+
+    /// The skip button and the next episode, above the controls or alone at the bottom.
+    private var floating: some View {
+        HStack(alignment: .bottom) {
+            if showsSkip, showsNext { skipButton }
+            Spacer(minLength: 0)
+            if showsNext {
+                CinemaNextCard(model: model, autoPlays: app.settings.autoPlayNextEpisode, focus: $focus)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 420)),
+                                            removal: .opacity.combined(with: .offset(x: 420))))
+            } else if showsSkip {
+                skipButton
+            }
+        }
         .focusSection()
+        .disabled(menu != nil)
     }
 
-    /// Subtitle brightness, 0–100 % in steps of 10, at the top of the Subtitles panel.
-    private var subtitleBrightnessRow: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 24) {
-                Label("Brightness", systemImage: "sun.max").font(.headline)
-                Spacer()
-                Button {
-                    model.subtitleBrightness = max(0, model.subtitleBrightness - 10)
-                } label: {
-                    Image(systemName: "minus")
-                }
-                .buttonStyle(GlassCapsuleButtonStyle())
-                .disabled(model.subtitleBrightness <= 0)
-                Text("\(model.subtitleBrightness)%")
-                    .font(.headline.monospacedDigit())
-                    .frame(minWidth: 90)
-                Button {
-                    model.subtitleBrightness = min(100, model.subtitleBrightness + 10)
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .buttonStyle(GlassCapsuleButtonStyle())
-                .disabled(model.subtitleBrightness >= 100)
-            }
-            Text("Text and styled subtitles; picture-based ones (PGS / VobSub) keep their own brightness.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.bottom, 12)
-        .focusSection()
-    }
-
-    private func trackList(title: String, tracks: [MPVTrack], allowOff: Bool, header: AnyView? = nil,
-                           select: @escaping (MPVTrack?) -> Void) -> some View {
-        var options: [PanelOption] = []
-        if allowOff {
-            options.append(PanelOption(id: "off", title: "Off", detail: nil, isSelected: !tracks.contains(where: \.isSelected)) {
-                select(nil)
-            })
-        }
-        options += tracks.map { track in
-            PanelOption(id: "track\(track.id)", title: track.label, detail: track.details, isSelected: track.isSelected) {
-                select(track)
-            }
-        }
-        return optionPanel(title: title, options: options, header: header)
-    }
-
-    /// Spaced list of card rows: the focused row is white, the active one tinted with a check.
-    /// Opening the panel focuses the active row.
-    private func optionPanel(title: String, options: [PanelOption], header: AnyView? = nil) -> some View {
-        let focusTarget = options.first(where: \.isSelected)?.id ?? options.first?.id
-        return ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(title)
-                    .font(.title3.bold())
-                    .padding(.bottom, 8)
-                if let header { header }
-                if options.isEmpty {
-                    Text("No tracks").foregroundStyle(.secondary)
-                }
-                ForEach(options) { option in
-                    let row = Button(action: option.action) {
-                        HStack(alignment: .center, spacing: 20) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(option.title)
-                                    .font(.headline)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                if let detail = option.detail {
-                                    Text(detail).font(.caption).opacity(0.75)
-                                }
-                            }
-                            Spacer(minLength: 10)
-                            if option.isSelected {
-                                Image(systemName: "checkmark.circle.fill").font(.title3)
-                            }
-                        }
-                    }
-                    .buttonStyle(PanelRowStyle(isSelected: option.isSelected))
-                    if option.id == focusTarget {
-                        row.focused($focus, equals: .panel)
+    @ViewBuilder
+    private var skipButton: some View {
+        if let segment = model.activeSkipSegment {
+            Button(segment.label) { model.skip(segment) }
+                .buttonStyle(CinemaPillStyle())
+                .focused($focus, equals: .skip)
+                .onMoveCommand { direction in
+                    if controlsVisible {
+                        if direction == .down { move(to: .control(buttons[0])) }
                     } else {
-                        row
+                        moveWhileHidden(direction)
                     }
                 }
-            }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 60)
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
         }
     }
 
-    private var adjustPanel: some View {
-        GlassList {
-            Section("Subtitle delay") {
-                stepper(value: String(format: "%+.2f s", model.subtitleDelay)) {
-                    model.subtitleDelay -= 0.25
-                } plus: {
-                    model.subtitleDelay += 0.25
-                }
-            }
-            Section("Audio delay") {
-                stepper(value: String(format: "%+.2f s", model.audioDelay)) {
-                    model.audioDelay -= 0.05
-                } plus: {
-                    model.audioDelay += 0.05
-                }
-            }
-            Section("Subtitle size") {
-                stepper(value: "\(Int(model.subtitleScale * 100))%") {
-                    model.subtitleScale = max(0.5, model.subtitleScale - 0.1)
-                } plus: {
-                    model.subtitleScale = min(2.0, model.subtitleScale + 0.1)
-                }
-            }
-            Section {
-                Button("Use these as defaults") { model.rememberSubtitleTweaks() }
-            }
+    // MARK: Menus
+
+    private var engineSwitch: ((String) -> Void)? {
+        // A Usenet session belongs to the player that opened it.
+        guard let onSwitchEngine, current.usenetSource == nil else { return nil }
+        return { engine in
+            if let playing = model.handover { onSwitchEngine(engine, playing) }
         }
-        .focused($focus, equals: .panel)
     }
 
-    private func stepper(value: String, minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
-        HStack(spacing: 30) {
-            Button(action: minus) { Image(systemName: "minus") }.buttonStyle(GlassCircleButtonStyle(size: 64))
-            Text(value).font(.headline.monospacedDigit()).frame(minWidth: 180)
-            Button(action: plus) { Image(systemName: "plus") }.buttonStyle(GlassCircleButtonStyle(size: 64))
-        }
-        .glassRow()
+    private func open(_ button: PlayerControl) {
+        hideTask?.cancel()
+        restTask?.cancel()
+        menuPath = []
+        if button == .sources { model.loadChoices(for: current.video) }
+        withAnimation(Motion.menuOpen) { menu = button }
     }
 
-    // MARK: Next episode / errors
-
-    private var nextEpisodeCard: some View {
-        VStack {
-            Spacer()
-            HStack {
-                Spacer()
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Up next").font(.caption).foregroundStyle(.secondary)
-                    if let next = model.nextVideo {
-                        Text("\(next.episodeLabel ?? "") · \(next.title)").font(.headline).lineLimit(1)
-                    }
-                    HStack(spacing: 20) {
-                        Button {
-                            model.playNext()
-                        } label: {
-                            if model.isResolvingNext {
-                                Text("Finding stream…")
-                            } else {
-                                NextCountdownLabel(clock: model.clock)
-                            }
-                        }
-                        .disabled(model.isResolvingNext)
-                        Button("Dismiss") { model.nextPromptDismissed = true }
-                    }
-                }
-                .padding(40)
-                .liquidGlass(in: RoundedRectangle(cornerRadius: 36, style: .continuous), tint: .black.opacity(0.3))
-                .frame(maxWidth: 800)
-                .focusSection()
-            }
-        }
-        .padding(80)
+    private func closeMenu() {
+        guard let button = menu else { return }
+        withAnimation(Motion.menuClose) { menu = nil }
+        menuPath = []
+        move(to: .control(button))
     }
+
+    /// Focus moves once the views it can go to are back.
+    private func move(to target: PlayerFocus) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focus = target }
+    }
+
+    private func leaveTrays() {
+        closeTray()
+        move(to: .timeline)
+    }
+
+    private func closeTray() {
+        withAnimation(.easeIn(duration: 0.22)) {
+            tray = nil
+            person = nil
+        }
+    }
+
+    // MARK: Errors
 
     private func errorOverlay(_ message: String) -> some View {
         ZStack {
@@ -570,9 +451,12 @@ struct PlayerScreen: View {
     /// closes by itself after a few seconds.
     private func showError() {
         hideTask?.cancel()
-        panel = nil
+        menu = nil
+        tray = nil
+        scenesShown = false
         controlsVisible = false
-        scrubTarget = nil
+        scrub = nil
+        restTask?.cancel()
         focus = .errorBack
         errorCloseTask?.cancel()
         errorCountdown = Self.errorCloseSeconds
@@ -599,242 +483,182 @@ struct PlayerScreen: View {
         dismiss()
     }
 
-    // MARK: Input handling
+    // MARK: Showing and hiding
 
-    private func open(_ newPanel: PlayerPanel) {
-        hideTask?.cancel()
-        panel = newPanel
-        focus = .panel
-    }
-
-    private func showControls(focusScrubber: Bool) {
+    private func showControls() {
+        scenesShown = false
         controlsVisible = true
-        if focusScrubber { focus = .scrubber }
-        scheduleHide()
+        move(to: .timeline)
+        rest()
     }
 
     private func hideControls() {
         hideTask?.cancel()
         controlsVisible = false
-        focus = .catcher
+        tray = nil
+        person = nil
+        preview.close()
+        focus = showsNext ? .next : (showsSkip ? .skip : .catcher)
     }
 
-    private func scheduleHide() {
+    /// The remote was used: the controls stay for five more seconds; paused, they give way to the
+    /// title's scenes after ten.
+    private func rest() {
         hideTask?.cancel()
-        hideTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard !Task.isCancelled, !model.isPaused, panel == nil, scrubTarget == nil else { return }
+        restTask?.cancel()
+        guard !hasError else { return }
+        if model.isPaused {
+            guard app.settings.pauseScenes, !isLive, !current.isTrailer, !scenesShown else { return }
+            restTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard !Task.isCancelled, model.isPaused, menu == nil, tray == nil, scrub == nil, model.fallbackMessage == nil else { return }
+                scenesShown = true
+                hideControls()
+            }
+        } else if controlsVisible {
+            hideTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled, !model.isPaused, menu == nil, tray == nil, scrub == nil else { return }
+                hideControls()
+            }
+        }
+    }
+
+    /// Menu closes what is open, one thing at a time, then the player.
+    private func leave() {
+        if hasError {
+            leaveAfterError()
+        } else if menu != nil {
+            if menuPath.isEmpty {
+                closeMenu()
+            } else {
+                withAnimation(Motion.fade) { _ = menuPath.removeLast() }
+            }
+        } else if person != nil {
+            withAnimation(Motion.fade) { person = nil }
+        } else if tray != nil {
+            let last = tray
+            closeTray()
+            if let last { move(to: .tray(last)) }
+        } else if scrub != nil {
+            commitTask?.cancel()
+            scrub = nil
+            rest()
+        } else if scenesShown {
+            showControls()
+        } else if showsNext && !controlsVisible {
+            model.nextPromptDismissed = true
+        } else if showsControls && !model.isPaused {
             hideControls()
+        } else {
+            dismiss()
         }
     }
 
-    private func handleMoveWhileHidden(_ direction: MoveCommandDirection) {
-        if model.isStarting { return }
-        if model.request?.isLive == true {
+    // MARK: Input
+
+    private func pressWhileHidden() {
+        guard !model.isStarting else { return }
+        showControls()
+    }
+
+    private func pressTimeline() {
+        if let target = scrub {
+            commit(target)
+        } else {
+            model.togglePause()
+            rest()
+        }
+    }
+
+    private func moveWhileHidden(_ direction: MoveCommandDirection) {
+        guard !model.isStarting, !hasError else { return }
+        if scenesShown { return showControls() }
+        if isLive {
+            // Up / down change the channel; left / right only bring up the controls, or skip within
+            // AetherEngine's timeshift window.
             switch direction {
-            case .up: model.zap(by: -1); return
-            case .down: model.zap(by: 1); return
-            default: break
+            case .up: model.zap(by: -1)
+            case .down: model.zap(by: 1)
+            default:
+                rewindLive(direction)
+                showControls()
             }
-        }
-        // Live TV: left / right only bring up the controls; there is nothing to seek (except in
-        // AetherEngine's timeshift window, where they skip back and forward).
-        if model.request?.isLive == true {
-            if model.canRewindLive, direction == .left || direction == .right {
-                model.seek(by: direction == .left ? -seekStep : seekStep)
-            }
-            showControls(focusScrubber: true)
             return
         }
-        switch direction {
-        case .left: stepScrub(-seekStep)
-        case .right: stepScrub(seekStep)
-        default: showControls(focusScrubber: true)
-        }
+        showControls()
+        if direction == .left || direction == .right { step(direction) }
     }
 
-    private func handleMoveOnScrubber(_ direction: MoveCommandDirection) {
-        if model.request?.isLive == true {
-            if model.canRewindLive, direction == .left || direction == .right {
-                model.seek(by: direction == .left ? -seekStep : seekStep)
-            }
-            scheduleHide()
-            return
-        }
+    private func moveOnTimeline(_ direction: MoveCommandDirection) {
         switch direction {
-        case .left: stepScrub(-seekStep)
-        case .right: stepScrub(seekStep)
-        default: break
+        case .up:
+            guard let first = buttons.first else { return }
+            move(to: .control(first))
+        case .down:
+            if current.tracksProgress { move(to: .tray(.info)) }
+        default:
+            if isLive { rewindLive(direction) } else { step(direction) }
         }
-        scheduleHide()
+        rest()
     }
 
-    /// Accumulates d-pad presses into one seek, committed shortly after the last press.
-    private func stepScrub(_ delta: Double) {
-        guard model.request?.isLive != true, model.duration.isFinite, model.position.isFinite else { return }
-        let base = scrubTarget ?? model.position
-        scrubTarget = min(max(0, base + delta), max(model.duration - 1, 0))
-        commitScrubSoon()
+    private func rewindLive(_ direction: MoveCommandDirection) {
+        guard model.canRewindLive, direction == .left || direction == .right else { return }
+        model.seek(by: direction == .left ? -seekStep : seekStep)
+    }
+
+    /// Presses add up to one seek, made shortly after the last; held, the steps grow.
+    private func step(_ direction: MoveCommandDirection) {
+        guard model.duration > 0, model.duration.isFinite, model.position.isFinite else { return }
+        let now = Date()
+        repeats = now.timeIntervalSince(lastStep) < 0.3 ? repeats + 1 : 0
+        lastStep = now
+        let factor: Double = repeats >= 15 ? 6 : (repeats >= 8 ? 3 : (repeats >= 3 ? 2 : 1))
+        let base = scrub ?? model.position
+        scrubTo(base + (direction == .left ? -1 : 1) * seekStep * factor)
+        commitSoon()
     }
 
     private func handleSwipe(_ dx: CGFloat, _ state: UIGestureRecognizer.State) {
-        guard model.request?.isLive != true, model.duration > 0, model.duration.isFinite else { return }
+        guard !isLive, !model.isStarting, menu == nil, !scenesShown, model.duration > 0, model.duration.isFinite,
+              focus == .timeline || focus == .catcher else { return }
         switch state {
         case .began:
-            scrubBase = scrubTarget ?? model.position
+            scrubBase = scrub ?? model.position
         case .changed:
             // A full swipe across the touch surface ≈ 10 % of the runtime (min 2 minutes).
-            let span = max(120, model.duration * 0.1)
-            scrubTarget = min(max(0, scrubBase + Double(dx) * span), model.duration - 1)
-            hideTask?.cancel()
+            guard abs(dx) > 0.02 || scrub != nil else { return }
+            if !controlsVisible { showControls() }
+            commitTask?.cancel()
+            scrubTo(scrubBase + Double(dx) * max(120, model.duration * 0.1))
         case .ended, .cancelled:
-            commitScrubSoon()
+            if scrub != nil { commitSoon() }
         default:
             break
         }
     }
 
-    private func commitScrubSoon() {
+    private func scrubTo(_ seconds: Double) {
+        let target = min(max(0, seconds), max(model.duration - 1, 0))
+        scrub = target
+        preview.show(target, of: current, settings: app.settings)
+    }
+
+    private func commitSoon() {
         commitTask?.cancel()
         commitTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            guard !Task.isCancelled, let target = scrubTarget else { return }
-            model.seek(to: target)
-            scrubTarget = nil
-            scheduleHide()
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            guard !Task.isCancelled, let target = scrub else { return }
+            commit(target)
         }
     }
 
-    private func formatTime(_ seconds: Double) -> String {
-        guard seconds.isFinite else { return "--:--" }
-        let total = Int(seconds.rounded())
-        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
-    }
-}
-
-struct PanelOption: Identifiable {
-    let id: String
-    let title: String
-    let detail: String?
-    let isSelected: Bool
-    let action: () -> Void
-}
-
-/// Card row for the player's side panels.
-struct PanelRowStyle: ButtonStyle {
-    let isSelected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration, isSelected: isSelected)
-    }
-
-    private struct Row: View {
-        let configuration: ButtonStyle.Configuration
-        let isSelected: Bool
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(isFocused ? Color.black : Color.white)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    if isFocused {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GlassPalette.focused.opacity(0.94))
-                    } else if isSelected {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor.opacity(0.4))
-                    }
-                }
-                .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(isSelected && !isFocused ? 0.6 : 0), lineWidth: 2)
-                )
-                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.03 : 1))
-                .animation(.easeOut(duration: 0.12), value: isFocused)
-        }
-    }
-}
-
-/// Seek bar + times. Observes only the playback clock, so it is the only part of the player
-/// that re-renders as the video plays.
-struct TimelineBar: View {
-    @ObservedObject var clock: PlaybackClock
-    let scrubTarget: Double?
-    let isFocused: Bool
-
-    var body: some View {
-        let position = scrubTarget ?? clock.position
-        let duration = max(clock.duration, 1)
-        let trackHeight: CGFloat = isFocused ? 10 : 6
-        let knob: CGFloat = isFocused ? 26 : 0
-        VStack(alignment: .leading, spacing: 18) {
-            GeometryReader { geo in
-                let played = geo.size.width * min(1, position / duration)
-                let buffered = geo.size.width * min(1, (clock.position + clock.cacheSeconds) / duration)
-                ZStack(alignment: .leading) {
-                    Color.clear.frame(height: trackHeight).liquidGlass(in: Capsule())
-                    Capsule().fill(Color.white.opacity(0.4)).frame(width: buffered, height: trackHeight)
-                    Capsule().fill(Color.accentColor).frame(width: played, height: trackHeight)
-                    Circle().fill(Color.white)
-                        .frame(width: knob, height: knob)
-                        .offset(x: played - knob / 2)
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-            }
-            .frame(height: 30)
-            HStack(spacing: 16) {
-                Text(Self.format(position))
-                if scrubTarget != nil {
-                    Text(String(format: "(%@%@)", position >= clock.position ? "+" : "-", Self.format(abs(position - clock.position))))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("-" + Self.format(max(0, clock.duration - position)))
-            }
-            .font(.callout.monospacedDigit())
-        }
-    }
-
-    static func format(_ seconds: Double) -> String {
-        guard seconds.isFinite else { return "--:--" }
-        let total = Int(seconds.rounded())
-        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
-    }
-}
-
-/// "Play now (12s)" countdown, the other clock-driven bit.
-struct NextCountdownLabel: View {
-    @ObservedObject var clock: PlaybackClock
-    var body: some View {
-        let remaining = clock.remaining.isFinite ? Int(min(clock.remaining, 86_400)) : 0
-        return Text("Play now (\(remaining)s)")
-    }
-}
-
-/// Circular translucent control that grows and turns white when focused.
-struct RoundControlStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        RoundControl(configuration: configuration)
-    }
-
-    private struct RoundControl: View {
-        let configuration: ButtonStyle.Configuration
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(isFocused ? Color.black : Color.white)
-                .background {
-                    if isFocused { Circle().fill(Color.white) }
-                }
-                .liquidGlass(in: Circle(), interactive: true)
-                .scaleEffect(configuration.isPressed ? 0.94 : (isFocused ? 1.12 : 1))
-                .animation(.easeOut(duration: 0.15), value: isFocused)
-        }
+    private func commit(_ target: Double) {
+        commitTask?.cancel()
+        model.seek(to: target)
+        scrub = nil
+        rest()
     }
 }
 
@@ -863,58 +687,5 @@ struct WindowReader: UIViewRepresentable {
             super.didMoveToWindow()
             onWindow?(window)
         }
-    }
-}
-
-/// A control's icon, plus its name on one line while focused.
-private struct PlayerControlLabel: View {
-    let title: String
-    let icon: String
-    let expanded: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-            if expanded {
-                Text(title)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .transition(.opacity.combined(with: .move(edge: .leading)))
-            }
-        }
-        .animation(.easeOut(duration: 0.18), value: expanded)
-    }
-}
-
-
-/// Shown while a stream opens: the title's artwork, its logo or name, and a spinner.
-private struct StartingCover: View {
-    let meta: Meta
-    let title: String
-
-    var body: some View {
-        ZStack {
-            Color.black
-            if let backdrop = meta.backdropUrl {
-                RemoteImage(url: backdrop)
-                    .opacity(0.35)
-                    .blur(radius: 8)
-            }
-            VStack(spacing: 40) {
-                if let logo = meta.logo {
-                    RemoteImage(url: logo, contentMode: .fit)
-                        .frame(maxWidth: 700, maxHeight: 220)
-                } else {
-                    Text(title)
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 120)
-                }
-                ProgressView().scaleEffect(1.6)
-                    .padding(40)
-                    .liquidGlass(in: Circle())
-            }
-        }
-        .ignoresSafeArea()
     }
 }

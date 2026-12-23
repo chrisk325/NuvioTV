@@ -584,6 +584,19 @@ class NuvioCore(
         }
     }
 
+    /**
+     * Stills for the player's pause screen: TMDB backdrops without lettering, best first. Empty
+     * without a TMDB key or when TMDB doesn't know the title (the player then uses its backdrop).
+     */
+    @Throws(Exception::class)
+    suspend fun pauseScenes(meta: Meta): List<String> {
+        if (!settings.pauseScenes || !tmdb.isConfigured) return emptyList()
+        val imdb = (meta.imdbId ?: meta.id).takeIf { it.startsWith("tt") }?.substringBefore(':')
+        val tmdbId = if (meta.id.startsWith("tmdb:")) meta.id.removePrefix("tmdb:").substringBefore(':').toIntOrNull()
+            else imdb?.let { tmdb.findByImdb(it, meta.isSeriesLike) }
+        return tmdbId?.let { tmdb.scenes(it, meta.isSeriesLike) }.orEmpty()
+    }
+
     /** Status, release, runtime, certification, origin, language, budget / revenue or seasons. */
     private fun detailFacts(meta: Meta, t: com.nuvio.shared.tmdb.TmdbEnrichment?): List<DetailFact> {
         val facts = mutableListOf<DetailFact>()

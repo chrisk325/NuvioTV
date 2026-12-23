@@ -335,22 +335,7 @@ struct StreamsView: View {
         }
     }
 
-    /// Directly playable streams first, then by quality.
-    private func sorted(_ streams: [AddonStream]) -> [AddonStream] {
-        let debrid = app.core.debrid.hasAnyProvider
-        func playable(_ s: AddonStream) -> Bool {
-            // Info entries (statistics) keep the add-on's position instead of sinking to the bottom.
-            s.isDirectlyPlayable || (debrid && s.needsDebridResolve && s.debridCache?.isCached != false)
-                || s.isUsenet() || StreamRow.isInfo(s)
-        }
-        return streams.enumerated()
-            .filter { debrid ? (app.core.debrid.showUncached || $0.element.debridCache?.isCached != false) : true }
-            .sorted { a, b in
-                if playable(a.element) != playable(b.element) { return playable(a.element) }
-                return a.offset < b.offset
-            }
-            .map(\.element)
-    }
+    private func sorted(_ streams: [AddonStream]) -> [AddonStream] { StreamOrder.sorted(streams, core: app.core) }
 
     private func select(_ stream: AddonStream) {
         if stream.isUsenet() {

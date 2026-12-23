@@ -14,20 +14,30 @@ final class PlaybackClock: ObservableObject {
     var remaining: Double { max(0, duration - position) }
 }
 
-/// Drives the video engine (mpv or AetherEngine) for one playback session: options from
+/// Drives the video engine (mpv, AetherEngine or Apple's player) for one playback session: options from
 /// AppSettings, add-on subtitles, progress saving, track selection, delays and auto-next episode.
 @MainActor
 final class PlayerModel: ObservableObject, MPVControllerDelegate {
     let controller: PlayerBackend
     let clock = PlaybackClock()
 
-    /// [engine] is AppSettings.playerEngine: "aether" plays with AetherEngine, anything else with mpv.
+    /// [engine] is AppSettings.playerEngine: "aether" plays with AetherEngine, "avplayer" with
+    /// Apple's player, anything else with mpv.
     init(engine: String = AppSettings.companion.ENGINE_MPV) {
-        controller = engine == AppSettings.companion.ENGINE_AETHER ? AetherBackend() : MPVController()
+        switch engine {
+        case AppSettings.companion.ENGINE_AETHER: controller = AetherBackend()
+        case AppSettings.companion.ENGINE_AVPLAYER: controller = AppleBackend()
+        default: controller = MPVController()
+        }
     }
 
     /// The engine's name in error messages.
-    private var engineName: String { controller is AetherBackend ? "AetherEngine" : "mpv" }
+    var engineName: String {
+        if controller is AetherBackend { return "AetherEngine" }
+        return controller is AppleBackend ? "Apple's player" : "mpv"
+    }
+
+    var features: PlayerFeatures { controller.features }
 
     /// Live TV can be rewound (AetherEngine with a timeshift window).
     var canRewindLive: Bool { request?.isLive == true && controller.canSeekLive }
@@ -113,9 +123,18 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             autoSkipNotice = segment.toPostCredits ? "Skipped to post-credits scene" : "Skipped credits"
         default: autoSkipNotice = "Skipped intro"
         }
+        clearNotice(after: 2.5)
+    }
+
+    private func notify(_ text: String) {
+        autoSkipNotice = text
+        clearNotice(after: 4)
+    }
+
+    private func clearNotice(after seconds: Double) {
         noticeTask?.cancel()
         noticeTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.autoSkipNotice = nil
         }
@@ -225,7 +244,13 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             errorMessage = "Invalid stream URL."
             return
         }
-        if let previous = self.request, previous.id != request.id { scrobble("stop", for: previous) }
+        if let previous = self.request, previous.id != request.id {
+            scrobble("stop", for: previous)
+            if previous.usenetSource != nil, previous.url != request.url { core?.usenet.engine.release(url: previous.url) }
+            if previous.meta.id != request.meta.id { scenes = nil }
+        }
+        isHdr = false
+        lastSubtitle = nil
         self.request = request
         skipSegments = []
         activeSkipSegment = nil
@@ -263,7 +288,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         if !controller.handlesDisplayCriteria { controller.setPaused(holdingForDisplay) }
         // A YouTube trailer opens as its chosen video variant plus its audio playlist: mpv opens
         // every variant of the whole playlist before playing (~30 s).
-        let trailerVideo = request.isTrailer ? core?.trailerVideoUrl(url: request.url).flatMap(URL.init(string:)) : nil
+        let trailerVideo = request.isTrailer && !(controller is AppleBackend) ? core?.trailerVideoUrl(url: request.url).flatMap(URL.init(string:)) : nil
         controller.load(MPVLoadOptions(
             url: trailerVideo ?? url,
             headers: request.headers,
@@ -298,6 +323,8 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         if let request { scrobble("stop", for: request) }
         streamSubscription?.cancel()
         streamSubscription = nil
+        choicesSubscription?.cancel()
+        choicesSubscription = nil
         displayHoldTask?.cancel()
         holdingForDisplay = false
         finishStarting()
@@ -310,7 +337,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
     // MARK: Add-on subtitles
 
     private func loadSubtitles(for request: PlaybackRequest) async {
-        guard let core, let settings, request.tracksProgress else { return }
+        guard let core, let settings, request.tracksProgress, features.addonSubtitles else { return }
         var list: [Subtitle] = request.streamSubtitles
         if settings.loadAddonSubtitles {
             isLoadingAddonSubtitles = true
@@ -402,6 +429,23 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         core.setSubtitleChoice(contentId: request.meta.id, choice: SubtitleChoice(track: track).encoded)
     }
 
+    /// The subtitle that was on before it was switched off.
+    private var lastSubtitle: Int?
+
+    /// Off, or back on: the one shown before, else one in the preferred language, else the first.
+    func toggleSubtitles() {
+        if let current = subtitleTracks.first(where: \.isSelected) {
+            lastSubtitle = current.id
+            selectSubtitle(nil)
+            return
+        }
+        let wanted = SubtitleLanguages.normalize(settings?.subtitleLanguage ?? "")
+        let track = subtitleTracks.first { $0.id == lastSubtitle }
+            ?? subtitleTracks.first { SubtitleLanguages.normalize($0.lang ?? "") == wanted && !$0.isForced }
+            ?? subtitleTracks.first
+        if let track { selectSubtitle(track) } else { notify("No subtitles found") }
+    }
+
     // MARK: Remembered subtitle per series / movie
 
     /// Set once the remembered choice was applied (or the viewer picked one) for this file.
@@ -487,50 +531,186 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
     // MARK: Next episode
 
     func playNext() {
-        guard let core, let request, let next = nextVideo, !isResolvingNext else { return }
+        guard let request, let next = nextVideo, !isResolvingNext else { return }
         saveProgress(force: true, completed: true)
+        findAndPlay(StreamTarget(meta: request.meta, video: next), bingeGroup: request.bingeGroup) { [weak self] in
+            self?.errorMessage = "No playable stream found for \(next.episodeLabel ?? "the next episode")."
+        }
+    }
+
+    /// Finds [target]'s streams and plays the best one; what is playing goes on until then.
+    private func findAndPlay(_ target: StreamTarget, bingeGroup: String?, onNothing: @escaping () -> Void) {
+        guard let core, !isResolvingNext else { return }
         isResolvingNext = true
-        let target = StreamTarget(meta: request.meta, video: next)
         let regex = settings?.streamAutoPlayRegex ?? ""
         streamSubscription?.cancel()
+        streamSubscription = loadStreams(target, core) { [weak self] update in
+            guard let self, self.isResolvingNext else { return }
+            // Prefer a binge-group match as soon as it shows up; otherwise wait for all add-ons.
+            let bingeMatch = update.groups.flatMap(\.streams).first {
+                ($0.isDirectlyPlayable || $0.isUsenet()) && bingeGroup != nil && $0.behaviorHints?.bingeGroup == bingeGroup
+            }
+            guard bingeMatch != nil || update.isComplete else { return }
+            self.streamSubscription?.cancel()
+            self.streamSubscription = nil
+            self.isResolvingNext = false
+            guard let picked = bingeMatch ?? StreamAutoPicker.pick(from: update.groups, bingeGroup: bingeGroup, regex: regex) else {
+                return onNothing()
+            }
+            if picked.isUsenet() {
+                self.playNextUsenet(picked, shown: update.groups.flatMap(\.streams), target: target,
+                                    label: target.video?.episodeLabel ?? target.meta.name)
+                return
+            }
+            guard let found = PlaybackRequest.make(stream: picked, target: target, resume: core.progressFor(videoId: target.videoId))
+            else { return onNothing() }
+            self.play(found)
+        }
+    }
+
+    private func loadStreams(_ target: StreamTarget, _ core: NuvioCore, onUpdate: @escaping @MainActor (StreamsUpdate) -> Void) -> CoreSubscription {
         let (season, episode) = UsenetOpener.numbers(target)
-        streamSubscription = core.loadStreams(
-            type: request.meta.apiType,
+        return core.loadStreams(
+            type: target.meta.apiType,
             videoId: target.videoId,
-            embedded: next.streams,
+            embedded: target.video?.streams ?? [],
             serverVideoId: target.serverVideoId,
-            serverReleased: next.released,
-            contentId: request.meta.id,
+            serverReleased: target.video?.released,
+            contentId: target.meta.id,
             season: season,
             episode: episode,
-            runtimeMinutes: Int32(RuntimeText.minutes(video: next, meta: request.meta)),
-            catalogTitle: request.meta.name,
-            catalogYear: CatalogYear.of(request.meta)
-        ) { [weak self] update in
-            MainActor.assumeIsolated {
-                guard let self, self.isResolvingNext else { return }
-                // Prefer a binge-group match as soon as it shows up; otherwise wait for all add-ons.
-                let bingeMatch = update.groups.flatMap(\.streams).first {
-                    ($0.isDirectlyPlayable || $0.isUsenet()) && request.bingeGroup != nil && $0.behaviorHints?.bingeGroup == request.bingeGroup
+            runtimeMinutes: Int32(RuntimeText.minutes(video: target.video, meta: target.meta)),
+            catalogTitle: target.meta.name,
+            catalogYear: CatalogYear.of(target.meta)
+        ) { update in
+            MainActor.assumeIsolated { onUpdate(update) }
+        }
+    }
+
+    // MARK: Sources, episodes and other titles, from the player's menus
+
+    /// The streams listed in the Sources / Episodes menu, and the video they are for.
+    @Published private(set) var choices: StreamsUpdate?
+    @Published private(set) var choicesVideoId: String?
+    private var choicesSubscription: CoreSubscription?
+    @Published private(set) var isHdr = false
+    /// Stills for the pause screen: nil until looked up.
+    @Published private(set) var scenes: [String]?
+
+    /// Looks up the streams of this title's [video] (nil: the movie) once.
+    func loadChoices(for video: Video?) {
+        guard let core, let request else { return }
+        let target = StreamTarget(meta: request.meta, video: video)
+        guard choicesVideoId != target.videoId else { return }
+        choicesSubscription?.cancel()
+        choices = nil
+        choicesVideoId = target.videoId
+        choicesSubscription = loadStreams(target, core) { [weak self] update in
+            guard let self, self.choicesVideoId == target.videoId else { return }
+            self.choices = StreamsUpdate(
+                groups: update.groups.map {
+                    AddonStreams(addonName: $0.addonName, addonLogo: $0.addonLogo, streams: StreamOrder.sorted($0.streams, core: core))
+                },
+                isComplete: update.isComplete, failedAddons: update.failedAddons)
+        }
+    }
+
+    /// Whether [stream] is the one playing.
+    func isPlaying(_ stream: AddonStream) -> Bool {
+        guard let request, choicesVideoId == request.videoId else { return false }
+        if let url = stream.directPlaybackUrl, url == request.url { return true }
+        if let source = request.usenetSource { return source.nzbUrl == stream.nzbUrl }
+        return stream.getDisplayName() == request.streamName && stream.addonGroupName == request.addonName
+            && stream.behaviorHints?.filename == request.filename
+    }
+
+    /// Plays [stream] of [video] instead; another source of the same video goes on from the same spot.
+    func open(_ stream: AddonStream, for video: Video?) {
+        guard let core, let request, fallbackMessage == nil else { return }
+        let target = StreamTarget(meta: request.meta, video: video)
+        let isSame = target.videoId == request.videoId
+        saveProgress(force: true)
+        func start(_ found: PlaybackRequest?) {
+            guard isActive, var found else { return notify("This stream can't be played on Apple TV") }
+            if isSame { found.startPositionMs = Int64(max(0, position) * 1000) }
+            play(found)
+        }
+        if stream.isUsenet() {
+            let shown = choices?.groups.flatMap(\.streams) ?? [stream]
+            fallbackMessage = "Preparing Usenet release…"
+            Task { @MainActor in
+                defer { fallbackMessage = nil }
+                do {
+                    let opened = try await UsenetOpener.open(stream, shown: shown, target: target, core: core) { [weak self] text in
+                        self?.fallbackMessage = text
+                    }
+                    guard isActive else {
+                        core.usenet.engine.release(url: opened.playback.url)
+                        return
+                    }
+                    start(UsenetOpener.request(opened, shown: shown, target: target, core: core))
+                } catch {
+                    notify(UsenetOpener.message(error))
                 }
-                guard bingeMatch != nil || update.isComplete else { return }
-                self.streamSubscription?.cancel()
-                self.streamSubscription = nil
-                self.isResolvingNext = false
-                let picked = bingeMatch ?? StreamAutoPicker.pick(from: update.groups, bingeGroup: request.bingeGroup, regex: regex)
-                if let picked, picked.isUsenet() {
-                    self.playNextUsenet(picked, shown: update.groups.flatMap(\.streams), target: target, label: next.episodeLabel)
-                    return
+            }
+        } else if stream.needsDebridResolve, core.debrid.hasAnyProvider {
+            fallbackMessage = "Resolving with your debrid service…"
+            Task { @MainActor in
+                defer { fallbackMessage = nil }
+                do {
+                    let playable = try await core.debrid.resolveToPlayable(
+                        stream: stream,
+                        season: video?.season?.int32Value ?? 0,
+                        episode: video?.episode?.int32Value ?? 0
+                    )
+                    start(PlaybackRequest.make(stream: playable, target: target, resume: core.progressFor(videoId: target.videoId)))
+                } catch {
+                    notify(error.localizedDescription)
                 }
-                guard let stream = picked,
-                      let nextRequest = PlaybackRequest.make(stream: stream, target: target, resume: core.progressFor(videoId: target.videoId))
-                else {
-                    self.errorMessage = "No playable stream found for \(next.episodeLabel ?? "the next episode")."
-                    return
-                }
-                self.play(nextRequest)
+            }
+        } else {
+            start(PlaybackRequest.make(stream: stream, target: target, resume: core.progressFor(videoId: target.videoId)))
+        }
+    }
+
+    /// Goes on with another title from Continue Watching.
+    func resume(_ progress: WatchProgress) {
+        guard let core, !isResolvingNext else { return }
+        saveProgress(force: true)
+        notify("Finding \(progress.name)…")
+        Task { @MainActor in
+            guard let meta = try? await core.meta(type: progress.contentType, id: progress.contentId, sourceAddonBaseUrl: nil), isActive else {
+                notify("Couldn't load \(progress.name)")
+                return
+            }
+            let video = meta.videos.first { $0.id == progress.videoId }
+                ?? meta.videos.first { $0.episode != nil && $0.season == progress.season && $0.episode == progress.episode }
+            if meta.isSeriesLike, video == nil {
+                notify("Couldn't find that episode of \(progress.name)")
+                return
+            }
+            findAndPlay(StreamTarget(meta: meta, video: video), bingeGroup: nil) { [weak self] in
+                self?.notify("No playable stream found for \(progress.name)")
             }
         }
+    }
+
+    /// The pause screen's stills, looked up once per title; its backdrop when there are none.
+    func loadScenes() {
+        guard scenes == nil, let core, let request, !request.isLive, core.settings.pauseScenes else { return }
+        let backdrop = [request.meta.backdropUrl].compactMap { $0 }
+        scenes = backdrop
+        Task { @MainActor in
+            let found = (try? await core.pauseScenes(meta: request.meta)) ?? []
+            if !found.isEmpty, self.request?.meta.id == request.meta.id { scenes = found }
+        }
+    }
+
+    /// What is playing, from the current spot (for another engine to take over).
+    var handover: PlaybackRequest? {
+        guard var copy = request else { return nil }
+        copy.startPositionMs = copy.isLive ? 0 : Int64(max(0, position) * 1000)
+        return copy
     }
 
     /// The next episode's pick is a Usenet release: open it in the engine first.
@@ -641,6 +821,10 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
     }
 
     func mpvVideoParamsChanged(fps: Double, gamma: String?, primaries: String?, frameReady: Bool) {
+        if let gamma {
+            let hdr = ["pq", "hlg"].contains(gamma.lowercased())
+            if isHdr != hdr { isHdr = hdr }
+        }
         // During the hold, wait for the first decoded frame so SDR / HDR is known: one switch, not two.
         if holdingForDisplay && !frameReady { return }
         let criteria = "\(fps.isFinite ? Int((fps * 100).rounded()) : 0)|\(gamma ?? "")"
@@ -677,6 +861,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         startingTimeout = nil
         startingAnchor = nil
         if isStarting { isStarting = false }
+        updateIdleTimer()
     }
 
     /// While starting: done once the video has really played for 0.15 s (after the display switch).
@@ -733,7 +918,12 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             return
         }
         finishStarting()
-        errorMessage = "\(engineName) couldn't open this stream (\(message))."
+        errorMessage = "\(engineName) couldn't open this stream (\(message))." + engineHint
+    }
+
+    private var engineHint: String {
+        controller is AppleBackend
+            ? "\n\nIt plays MP4, MOV and HLS only. For MKV and other files pick mpv or AetherEngine in Settings ▸ Player." : ""
     }
 
     /// Whether a Usenet release is being replaced after it failed (automatic fallback).

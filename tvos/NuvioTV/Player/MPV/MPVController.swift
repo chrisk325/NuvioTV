@@ -125,6 +125,8 @@ struct MPVSetupOptions {
     var dialogueBoost = 0          // 0 off … 3 high
     /// Picture only (no audio or subtitle tracks): the Home hero's silent trailers.
     var silent = false
+    /// Shows single frames only (the seek preview): hardly anything is read ahead.
+    var preview = false
 }
 
 protocol MPVControllerDelegate: AnyObject {
@@ -249,6 +251,14 @@ final class MPVController {
         set(option: "sub-delay", String(format: "%.3f", options.subtitleDelay))
         set(option: "audio-delay", String(format: "%.3f", options.audioDelay))
         set(option: "audio-channels", "auto-safe")
+        if options.preview {
+            set(option: "cache-secs", "2")
+            set(option: "demuxer-max-bytes", "16MiB")
+            set(option: "demuxer-max-back-bytes", "4MiB")
+            set(option: "demuxer-readahead-secs", "0")
+            set(option: "cache-pause-initial", "no")
+            set(option: "vd-lavc-skiploopfilter", "all")
+        }
         if options.silent {
             set(option: "aid", "no")
             set(option: "sid", "no")

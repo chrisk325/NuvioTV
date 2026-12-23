@@ -13,6 +13,8 @@ struct RemoteImage: View {
     let url: String?
     var contentMode: ContentMode = .fill
     var maxPixel: CGFloat = ImageLoader.fullSize
+    /// A grey pane until the picture is there.
+    var placeholder = true
     @State private var image: UIImage?
     @State private var loadedUrl: String?
 
@@ -22,7 +24,7 @@ struct RemoteImage: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
-            } else if contentMode == .fill {
+            } else if contentMode == .fill, placeholder {
                 // Placeholder only while artwork loads, and never behind logos (.fit), whose
                 // transparent areas would otherwise show it as a grey box.
                 Rectangle().fill(Color.white.opacity(0.08))
@@ -329,6 +331,24 @@ extension FullScreenBackdrop where Overlay == EmptyView {
     }
 }
 
+extension UIImage {
+    /// The picture's overall colour (Android samples the card the same way).
+    var averageColor: UIColor? {
+        guard let cg = cgImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard drawn else { return nil }
+        return UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
+    }
+}
+
 /// Calls [onFocus] when the enclosing focusable (card button) gains focus.
 struct FocusReporter: View {
     @Environment(\.isFocused) private var isFocused
@@ -342,41 +362,65 @@ struct FocusReporter: View {
     }
 }
 
-/// Long-press (press and hold) menu for catalog / library cards.
-struct ItemContextMenu: View {
+/// The hold menu of catalog / library cards.
+struct ItemHoldMenu: ViewModifier {
     let app: AppModel
     let item: MetaPreview
+    @Environment(\.openRoute) private var openRoute
 
-    var body: some View {
-        let inLibrary = app.isInLibrary(item.id)
-        Button {
-            app.toggleLibrary(preview: item)
-        } label: {
-            Label(inLibrary ? "Remove from Library" : "Add to Library", systemImage: inLibrary ? "bookmark.slash" : "bookmark")
-        }
-        let watched = app.core.isPreviewWatched(preview: item)
-        if item.apiType == "movie" {
-            Button {
-                app.core.setPreviewWatched(preview: item, isWatched: !watched)
-            } label: {
-                Label(watched ? "Mark as unwatched" : "Mark as watched", systemImage: watched ? "eye.slash" : "eye")
-            }
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if app.core.mediaServers.isCollection(preview: item) {
+            content
         } else {
-            // Shows: loads the episode list and marks every episode (Android toggleSeriesWatched).
-            Button {
-                Task { @MainActor in
-                    try? await app.core.setSeriesWatched(preview: item, isWatched: !watched)
-                }
-            } label: {
-                Label(watched ? "Mark show as unwatched" : "Mark show as watched", systemImage: watched ? "eye.slash" : "eye")
-            }
+            content.holdMenu(item.name, artwork: item.poster, items: items)
         }
-        if app.continueWatching.contains(where: { $0.contentId == item.id }) {
-            Button(role: .destructive) {
-                app.core.removeProgress(contentId: item.id)
-            } label: {
-                Label("Remove from Continue Watching", systemImage: "xmark.circle")
+    }
+
+    private func items() -> [HoldMenuItem] {
+        let watched = app.core.isPreviewWatched(preview: item)
+        let isMovie = item.apiType == "movie"
+        var items = HoldMenuItem.opening(item, details: .detail(item), openRoute)
+        items.append(.library(item, app))
+        items.append(HoldMenuItem(
+            title: isMovie ? (watched ? "Mark as unwatched" : "Mark as watched") : (watched ? "Mark show as unwatched" : "Mark show as watched"),
+            icon: watched ? "eye.slash" : "eye"
+        ) {
+            if isMovie {
+                app.core.setPreviewWatched(preview: item, isWatched: !watched)
+            } else {
+                // Shows: loads the episode list and marks every episode (Android toggleSeriesWatched).
+                Task { @MainActor in try? await app.core.setSeriesWatched(preview: item, isWatched: !watched) }
             }
+        })
+        if app.continueWatching.contains(where: { $0.contentId == item.id }) {
+            items.append(.removeProgress(item.id, app))
+        }
+        return items
+    }
+}
+
+extension HoldMenuItem {
+    /// Play and Go to details, first in every title's menu.
+    @MainActor
+    static func opening(_ title: MetaPreview, details: Route, _ openRoute: RouteOpener) -> [HoldMenuItem] {
+        [HoldMenuItem(title: "Play", icon: "play.fill") { openRoute(.detailPlay(title)) },
+         HoldMenuItem(title: "Go to details", icon: "info.circle") {
+             CardExpand.shared.open(details) { openRoute(details) }
+         }]
+    }
+
+    @MainActor
+    static func library(_ title: MetaPreview, _ app: AppModel) -> HoldMenuItem {
+        let saved = app.isInLibrary(title.id)
+        return HoldMenuItem(title: saved ? "Remove from Library" : "Add to Library",
+                            icon: saved ? "bookmark.slash" : "bookmark", startsGroup: true) { app.toggleLibrary(preview: title) }
+    }
+
+    @MainActor
+    static func removeProgress(_ id: String, _ app: AppModel) -> HoldMenuItem {
+        HoldMenuItem(title: "Remove from Continue Watching", icon: "xmark.circle", startsGroup: true) {
+            app.core.removeProgress(contentId: id)
         }
     }
 }
@@ -410,7 +454,7 @@ struct PosterCard: View {
     private var portrait: some View {
         // Room for the focused poster's lift so it doesn't touch the title.
         VStack(alignment: .leading, spacing: 28) {
-            NavigationLink(value: app.route(for: item)) {
+            RouteButton(route: app.route(for: item)) {
                 ZStack {
                     RemoteImage(url: item.poster ?? item.backdropUrl, maxPixel: ImageLoader.cardSize)
                     if item.poster == nil && item.backdropUrl == nil {
@@ -430,7 +474,7 @@ struct PosterCard: View {
             .buttonStyle(GlassCardStyle())
             .detailAnchor(anchor)
             .onMoveUp(onMoveUp)
-            .itemContextMenu(app: app, item: item)
+            .itemHoldMenu(app: app, item: item)
 
             Text(item.name)
                 .font(.caption)
@@ -483,7 +527,7 @@ struct LandscapeCard: View {
     var anchor: DetailAnchor? = nil
 
     var body: some View {
-        NavigationLink(value: app.route(for: item)) {
+        RouteButton(route: app.route(for: item)) {
             ZStack(alignment: .bottomLeading) {
                 RemoteImage(url: item.landscapeArtwork, maxPixel: ImageLoader.wideCardSize)
                 LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
@@ -505,7 +549,7 @@ struct LandscapeCard: View {
         .buttonStyle(GlassCardStyle())
         .detailAnchor(anchor)
         .onMoveUp(onMoveUp)
-        .itemContextMenu(app: app, item: item)
+        .itemHoldMenu(app: app, item: item)
     }
 }
 
@@ -527,7 +571,7 @@ struct MetaRowView: View {
             HStack(alignment: .center, spacing: 24) {
                 Text(title).font(.headline)
                 if let seeAll {
-                    NavigationLink(value: seeAll) {
+                    RouteButton(route: seeAll) {
                         HStack(spacing: 6) {
                             Text("See all")
                             Image(systemName: "chevron.right")

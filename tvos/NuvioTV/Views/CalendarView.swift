@@ -18,7 +18,7 @@ struct CalendarView: View {
                         ForEach(groupedDays(entries), id: \.title) { group in
                             Section(group.title) {
                                 ForEach(Array(group.entries.enumerated()), id: \.offset) { _, entry in
-                                    NavigationLink(value: Route.detail(entry.show)) {
+                                    RouteButton(route: .detail(entry.show)) {
                                         HStack(spacing: 24) {
                                             RemoteImage(url: entry.video.thumbnail ?? entry.show.backdropUrl, maxPixel: ImageLoader.wideCardSize)
                                                 .frame(width: 240, height: 135)

@@ -3,8 +3,18 @@ import NuvioShared
 import SwiftUI
 import UIKit
 
-/// The video engine behind the built-in player screen: mpv (MPVKit) or AetherEngine. Both report
-/// through `MPVControllerDelegate`, so the screen, its menus and PlayerModel are the same for both.
+/// The video engine behind the built-in player screen: mpv (MPVKit), AetherEngine or Apple's
+/// player. All report through `MPVControllerDelegate`, so the screen, its menus and PlayerModel are
+/// the same for each.
+/// What an engine can do beyond playing, so menus only offer what works.
+struct PlayerFeatures {
+    var addonSubtitles = true
+    /// Delays, subtitle size and brightness, dialogue boost.
+    var tuning = true
+    /// 16:9 and 4:3 forced on the picture.
+    var forcedRatios = true
+}
+
 @MainActor
 protocol PlayerBackend: AnyObject {
     var delegate: MPVControllerDelegate? { get set }
@@ -12,6 +22,7 @@ protocol PlayerBackend: AnyObject {
     var handlesDisplayCriteria: Bool { get }
     /// Live channels can be rewound (a timeshift window is kept).
     var canSeekLive: Bool { get }
+    var features: PlayerFeatures { get }
     func setup(_ options: MPVSetupOptions) -> Bool
     func load(_ options: MPVLoadOptions)
     func play()
@@ -30,6 +41,10 @@ protocol PlayerBackend: AnyObject {
     func setSubtitleBrightness(_ percent: Int, color: String)
     func setAspect(_ mode: PlayerAspectMode)
     func destroy()
+}
+
+extension PlayerBackend {
+    var features: PlayerFeatures { PlayerFeatures() }
 }
 
 extension MPVController: PlayerBackend {
@@ -161,14 +176,14 @@ final class AetherBackend: PlayerBackend, AetherPlayerDelegate {
     func aetherDidFail(_ message: String) { delegate?.mpvDidFail(message) }
 }
 
-/// AetherEngine's picture and subtitles, with Siri Remote touch-surface swipes as scrub events
+/// AetherEngine's or Apple's picture and subtitles, with Siri Remote touch-surface swipes as scrub events
 /// (the same as the mpv view).
-final class AetherHostViewController: UIViewController {
-    let backend: AetherBackend
+final class EmbeddedPlayerViewController: UIViewController {
+    let content: UIViewController
     var onScrub: ((CGFloat, UIGestureRecognizer.State) -> Void)?
 
-    init(backend: AetherBackend) {
-        self.backend = backend
+    init(content: UIViewController) {
+        self.content = content
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -178,13 +193,12 @@ final class AetherHostViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        let hosting = UIHostingController(rootView: AetherVideoView(player: backend.player))
-        hosting.view.backgroundColor = .black
-        addChild(hosting)
-        hosting.view.frame = view.bounds
-        hosting.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(hosting.view)
-        hosting.didMove(toParent: self)
+        content.view.backgroundColor = .black
+        addChild(content)
+        content.view.frame = view.bounds
+        content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(content.view)
+        content.didMove(toParent: self)
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
@@ -198,17 +212,17 @@ final class AetherHostViewController: UIViewController {
     }
 }
 
-struct AetherVideoHost: UIViewControllerRepresentable {
-    let backend: AetherBackend
+struct EmbeddedVideoHost: UIViewControllerRepresentable {
+    let content: () -> UIViewController
     var onScrub: ((CGFloat, UIGestureRecognizer.State) -> Void)?
 
-    func makeUIViewController(context: Context) -> AetherHostViewController {
-        let host = AetherHostViewController(backend: backend)
+    func makeUIViewController(context: Context) -> EmbeddedPlayerViewController {
+        let host = EmbeddedPlayerViewController(content: content())
         host.onScrub = onScrub
         return host
     }
 
-    func updateUIViewController(_ host: AetherHostViewController, context: Context) {
+    func updateUIViewController(_ host: EmbeddedPlayerViewController, context: Context) {
         host.onScrub = onScrub
     }
 }
@@ -220,7 +234,9 @@ struct PlayerVideoView: View {
 
     var body: some View {
         if let aether = backend as? AetherBackend {
-            AetherVideoHost(backend: aether, onScrub: onScrub)
+            EmbeddedVideoHost(content: { UIHostingController(rootView: AetherVideoView(player: aether.player)) }, onScrub: onScrub)
+        } else if let apple = backend as? AppleBackend {
+            EmbeddedVideoHost(content: { apple.screen }, onScrub: onScrub)
         } else if let mpv = backend as? MPVController {
             MPVVideoView(controller: mpv, onScrub: onScrub)
         }
