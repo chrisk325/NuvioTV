@@ -547,9 +547,9 @@ private fun PlaybackNavHost(
                     cardPath, cardExpand.tint, cardExpand.art.takeIf { cardExpand.artFor == cardPath?.detail },
                     cardExpand.poster?.takeIf { it.first == cardPath?.source }?.second
                 ) {
-            val neighbours = remember(backStackEntry.id) {
-                com.nuvio.tv.ui.screens.detail.CinemaShelf.around(backStackEntry.id, detailArgs?.getString("itemId"))
-            }
+            val neighbours = com.nuvio.tv.ui.screens.detail.rememberCinemaNeighbours(
+                backStackEntry.id, detailArgs?.getString("itemId")
+            )
             DetailChildHost(parentNavController = navController) { childNav ->
             com.nuvio.tv.ui.screens.detail.CinemaDetailLook {
             MetaDetailsScreen(
@@ -561,12 +561,12 @@ private fun PlaybackNavHost(
                 playOnLoadManually = manualSelection,
                 neighbours = neighbours,
                 onPage = { title ->
-                    neighbours?.shelf?.let { com.nuvio.tv.ui.screens.detail.CinemaShelf.use(it) }
+                    val source = com.nuvio.tv.ui.screens.detail.CinemaShelf.turnTo(backStackEntry.id, title)
                     navController.navigate(
                         Screen.Detail.createRoute(
                             itemId = title.id,
                             itemType = title.apiType,
-                            addonBaseUrl = neighbours?.shelf?.sourceOf(title),
+                            addonBaseUrl = source,
                             returnToHomeOnBack = returnToHomeOnBack,
                             heroBackdropUrl = title.backdropUrl
                         )

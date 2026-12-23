@@ -40,6 +40,7 @@ import java.util.WeakHashMap
 import com.nuvio.tv.ui.screens.detail.CinemaDetailLook
 import com.nuvio.tv.ui.screens.detail.CinemaShelf
 import com.nuvio.tv.ui.screens.detail.MetaDetailsScreen
+import com.nuvio.tv.ui.screens.detail.rememberCinemaNeighbours
 import com.nuvio.tv.ui.screens.tmdb.TmdbEntityBrowseScreen
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -234,9 +235,7 @@ internal fun DetailChildHost(
                     )
                 ) { nestedEntry ->
                     val nestedArgs = nestedEntry.arguments
-                    val nestedNeighbours = remember(nestedEntry.id) {
-                        CinemaShelf.around(nestedEntry.id, nestedArgs?.getString("itemId"))
-                    }
+                    val nestedNeighbours = rememberCinemaNeighbours(nestedEntry.id, nestedArgs?.getString("itemId"))
                     CinemaDetailLook {
                     Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
                     MetaDetailsScreen(
@@ -246,12 +245,12 @@ internal fun DetailChildHost(
                         playOnLoadManually = nestedArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true,
                         neighbours = nestedNeighbours,
                         onPage = { title ->
-                            nestedNeighbours?.shelf?.let { CinemaShelf.use(it) }
+                            val source = CinemaShelf.turnTo(nestedEntry.id, title)
                             childNav.navigate(
                                 Screen.Detail.createRoute(
                                     itemId = title.id,
                                     itemType = title.apiType,
-                                    addonBaseUrl = nestedNeighbours?.shelf?.sourceOf(title),
+                                    addonBaseUrl = source,
                                     heroBackdropUrl = title.backdropUrl
                                 )
                             ) { popUpTo(Screen.Detail.route) { inclusive = true } }

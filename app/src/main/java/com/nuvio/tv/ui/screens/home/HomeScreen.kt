@@ -414,6 +414,10 @@ fun HomeScreen(
                                 )
                         }
                     ) {
+                        val feeds = remember(viewModel) { viewModel.cinemaFeeds() }
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.nuvio.tv.ui.screens.detail.LocalCinemaFeeds provides feeds
+                        ) {
                         when (uiState.homeLayout) {
                             HomeLayout.CLASSIC -> ClassicHomeRoute(
                                 viewModel = viewModel,
@@ -464,6 +468,7 @@ fun HomeScreen(
                                 isCatalogItemWatched = isCatalogItemWatched,
                                 onCatalogItemLongPress = onCatalogItemLongPress
                             )
+                        }
                         }
                     }
                 }

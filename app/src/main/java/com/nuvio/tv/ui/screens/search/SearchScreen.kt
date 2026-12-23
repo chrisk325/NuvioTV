@@ -604,6 +604,8 @@ fun SearchScreen(
     }
 
 
+    val feeds = remember(viewModel) { viewModel.cinemaFeeds() }
+
     if (cinemaSearch) {
         val cancelVoice = {
             isVoiceListening = false
@@ -612,12 +614,6 @@ fun SearchScreen(
             Unit
         }
         fun open(item: com.nuvio.tv.domain.model.MetaPreview, source: String) {
-            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
-                uiState.catalogRows
-                    .flatMap { row -> row.items.map { it.copy(sourceAddonBaseUrl = it.sourceAddonBaseUrl ?: row.addonBaseUrl) } }
-                    .takeIf { row -> row.any { it.id == item.id } } ?: listOf(item),
-                source
-            )
             HeroBackdropState.update(viewModel.getCachedBackdrop(item.id, item.apiType) ?: item.backdropUrl)
             onNavigateToDetail(item.id, item.apiType, source)
         }
@@ -632,6 +628,7 @@ fun SearchScreen(
             voiceLevel = { voiceRmsLevel },
             heard = voiceHeard,
             actions = CinemaSearchActions(
+                live = viewModel.uiState,
                 onQuery = { viewModel.onEvent(SearchEvent.QueryChanged(it)) },
                 onClear = { viewModel.onEvent(SearchEvent.QueryChanged("")) },
                 onPick = {
@@ -941,6 +938,7 @@ fun SearchScreen(
                             val entryFocusRequester = searchRowEntryFocusRequesters.getOrPut(catalogKey) { FocusRequester() }
 
                             CatalogRowSection(
+                                feeds = feeds,
                                 catalogRow = catalogRow,
                                 posterCardStyle = posterCardStyle,
                                 showSeeAll = hasEnoughForSeeAll,

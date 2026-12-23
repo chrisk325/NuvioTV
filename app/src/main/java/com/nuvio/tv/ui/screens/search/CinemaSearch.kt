@@ -1,5 +1,10 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.screens.detail.CinemaFeed
+import com.nuvio.tv.ui.screens.detail.CinemaShelf
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearEasing
@@ -189,8 +194,34 @@ private fun hitsOf(rows: List<CatalogRow>, query: String): List<Hit> {
         .sortedBy { rank(it.item.name) }
 }
 
+private fun Hit.sourced() = item.copy(sourceAddonBaseUrl = item.sourceAddonBaseUrl?.takeIf { it.isNotBlank() } ?: source)
+
+private fun SearchFilter.takes(item: MetaPreview) = when (this) {
+    SearchFilter.TOP -> true
+    SearchFilter.MOVIES -> !item.isShow()
+    SearchFilter.SHOWS -> item.isShow()
+}
+
+/** What the search goes on to find comes after what was [shown], so nothing beside an open title moves. */
+private fun feedOf(shown: List<Hit>, query: String, filter: SearchFilter, actions: CinemaSearchActions): CinemaFeed {
+    val before = shown.map(Hit::sourced)
+    val keys = shown.mapTo(HashSet()) { it.key }
+    return CinemaFeed(
+        titles = actions.live.map { it.catalogRows }.distinctUntilChanged().map { rows ->
+            before + hitsOf(rows, query).filter { it.key !in keys && filter.takes(it.item) }.map(Hit::sourced)
+        },
+        more = {
+            actions.live.value.catalogRows
+                .filter { row -> row.hasMore && !row.isLoading && row.items.any(filter::takes) }
+                .forEach(actions.onLoadMore)
+        }
+    )
+}
+
 /** The actions of the search page; what they do belongs to the screen. */
 internal class CinemaSearchActions(
+    /** The search as it goes on while a title is open over the page. */
+    val live: StateFlow<SearchUiState>,
     val onQuery: (String) -> Unit,
     val onClear: () -> Unit,
     val onPick: (String) -> Unit,
@@ -373,7 +404,11 @@ internal fun CinemaSearchPage(
                             onRow = { row -> scrollTo.floatValue = if (row < 1) 0f else 130f + (row - 1) * resultRow },
                             toKeys = ::backToKeys,
                             focus = ::focus,
-                            onOpen = { returnTo = "hit:${it.key}"; act.onOpen(it.item, it.source) },
+                            onOpen = {
+                                returnTo = "hit:${it.key}"
+                                CinemaShelf.set(shown.map(Hit::sourced), it.source, feedOf(shown, trimmed, filter, act))
+                                act.onOpen(it.item, it.source)
+                            },
                             onBackdrop = { backdropItem = it },
                             act = { act }
                         )

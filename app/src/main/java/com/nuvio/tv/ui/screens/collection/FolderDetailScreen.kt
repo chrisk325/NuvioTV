@@ -142,6 +142,8 @@ fun FolderDetailScreen(
     val trailerPreviewAudioUrls by viewModel.trailerPreviewAudioUrls.collectAsStateWithLifecycle()
     val scrollToTopTrigger by viewModel.scrollToTopTrigger.collectAsStateWithLifecycle()
 
+    val feeds = remember(viewModel) { viewModel.cinemaFeeds() }
+    androidx.compose.runtime.CompositionLocalProvider(com.nuvio.tv.ui.screens.detail.LocalCinemaFeeds provides feeds) {
     if (uiState.viewMode == FolderViewMode.FOLLOW_LAYOUT) {
         FollowLayoutContent(
             uiState = uiState,
@@ -216,6 +218,8 @@ fun FolderDetailScreen(
         }
     }
 
+    }
+
     val posterOptionsState by viewModel.posterOptions.state.collectAsStateWithLifecycle()
     com.nuvio.tv.ui.components.posteroptions.PosterOptionsHost(
         state = posterOptionsState,
@@ -283,6 +287,7 @@ private fun TabbedGridContent(
     isItemWatched: (MetaPreview) -> Boolean = { false },
     onItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> }
 ) {
+    val feeds = com.nuvio.tv.ui.screens.detail.LocalCinemaFeeds.current
     val tabFocusRequesters = remember(uiState.tabs.size) { uiState.tabs.indices.map { FocusRequester() } }
     var gridHasFocus by remember { mutableStateOf(false) }
     var gridScrollToTopTrigger by remember { mutableIntStateOf(0) }
@@ -508,7 +513,10 @@ private fun TabbedGridContent(
                         showReleaseInfo = true,
                         onFocused = { lastFocusedItemKey = itemKey },
                         onClick = {
-                            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(items, currentTab.catalogRow.addonBaseUrl)
+                            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                                items, currentTab.catalogRow.addonBaseUrl,
+                                with(currentTab.catalogRow) { feeds?.of(catalogId, addonId, apiType) }
+                            )
                             HeroBackdropState.update(item.backdropUrl)
                             onNavigateToDetail(
                                 item.id,

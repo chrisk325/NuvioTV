@@ -59,14 +59,17 @@ import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.ui.screens.home.HomeEvent
 import com.nuvio.tv.ui.screens.home.HomeViewModel
+import com.nuvio.tv.ui.screens.home.cinemaFeeds
 import com.nuvio.tv.ui.screens.home.requestAioArtworkForWholeRow
 import com.nuvio.tv.ui.screens.search.SearchEvent
 import com.nuvio.tv.ui.screens.search.SearchViewModel
+import com.nuvio.tv.ui.screens.search.cinemaFeeds
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.legacyKey
 import com.nuvio.tv.domain.model.stableItemKeys
 import com.nuvio.tv.domain.model.stableKey
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
 /** Stable focus key for a catalog poster (survives list reloads; not a grid index). */
@@ -137,6 +140,18 @@ fun CatalogSeeAllScreen(
         }
     }
 
+    // The page has one catalog: whichever shelf or poster is opened, the titles after it are this one's.
+    val feeds = remember(viewModel, searchViewModel, serverCatalog) {
+        if (serverCatalog != null) {
+            val feed = com.nuvio.tv.ui.screens.detail.CinemaFeed(
+                serverCatalog.row.map { it?.items.orEmpty() }, serverCatalog::loadMore
+            )
+            com.nuvio.tv.ui.screens.detail.CinemaFeeds { _, _, _ -> feed }
+        } else {
+            searchViewModel?.cinemaFeeds() ?: viewModel.cinemaFeeds()
+        }
+    }
+
     // The Cinema look shows a catalog as its own page of shelves.
     if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
         val shelves = remember(catalogRow) {
@@ -148,6 +163,7 @@ fun CatalogSeeAllScreen(
             rows = shelves,
             loading = catalogRow?.isLoading ?: (serverFailed?.value != true)
         )
+        androidx.compose.runtime.CompositionLocalProvider(com.nuvio.tv.ui.screens.detail.LocalCinemaFeeds provides feeds) {
         com.nuvio.tv.ui.screens.home.cinema.CinemaShelvesContent(
             state = state,
             posterCardStyle = com.nuvio.tv.ui.screens.home.cinema.CinemaShelfPosters,
@@ -176,6 +192,7 @@ fun CatalogSeeAllScreen(
                 }
             }
         )
+        }
         return
     }
 
@@ -358,7 +375,10 @@ fun CatalogSeeAllScreen(
                             },
                             onClick = {
                                 focusedItemKey = itemFocusKey
-                                com.nuvio.tv.ui.screens.detail.CinemaShelf.set(catalogRow.items, catalogRow.addonBaseUrl)
+                                com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                                    catalogRow.items, catalogRow.addonBaseUrl,
+                                    feeds.of(catalogRow.catalogId, catalogRow.addonId, catalogRow.apiType)
+                                )
                                 onNavigateToDetail(
                                     item.id,
                                     item.apiType,
