@@ -77,6 +77,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,10 +105,24 @@ private val LabelHeight = 30.dp
 private val LabelTextLeft = 62.5.dp
 private val PanelLeft = 18.dp
 private val PanelTop = 18.dp
-private val PanelWidth = 178.dp
-private val PanelRadius = 25.dp
-private val FirstItemTop = 87.dp
-private val ItemStep = 38.dp
+
+/** How much larger the open menu is than its original drawing. The label is not affected. */
+private const val MenuScale = 1.3f
+
+/** A size inside the open menu. */
+private val Float.menu: Dp get() = (this * MenuScale).dp
+
+/** A place inside the open menu, across or down: it grows away from the panel's corner. */
+private fun menuAt(at: Float): Dp = PanelLeft + (at - PanelLeft.value).menu
+
+private val PanelWidth = 178f.menu
+private val PanelRadius = 25f.menu
+private val FirstItemTop = menuAt(87f)
+private val ItemStep = 38f.menu
+
+// The picture at the start of the label, which grows into the one at the top of the menu.
+private val PictureAt = 32.dp
+private val PictureSize = 25.dp
 
 private val LabelTint = Color(0x6E1B1B1B)
 private val LabelLit = Color(0xFFE6E6E6)
@@ -119,7 +134,11 @@ private fun text(size: Float, line: Float, weight: FontWeight) =
     TextStyle(fontFamily = InterFamily, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
 
 private val LabelStyle = text(14.5f, 18f, FontWeight.Bold)
-private val ItemStyle = text(12.5f, 16f, FontWeight.Medium).copy(letterSpacing = (-0.17).sp)
+
+/** Text inside the open menu. */
+private fun menuText(size: Float, line: Float, weight: FontWeight) = text(size * MenuScale, line * MenuScale, weight)
+
+private val ItemStyle = menuText(12.5f, 16f, FontWeight.Medium).copy(letterSpacing = (-0.17f * MenuScale).sp)
 
 /**
  * The place label in the corner and the sidebar it opens into. They are one piece of glass: the
@@ -155,7 +174,7 @@ internal fun CinemaSidebar(
     val labelWidth = remember(title, titleStyle, density) {
         with(density) { measurer.measure(title, titleStyle).size.width.toDp() } + 46.5.dp
     }
-    val panelHeight = FirstItemTop - PanelTop + ItemStep * drawerItems.size + 2.5.dp
+    val panelHeight = FirstItemTop - PanelTop + ItemStep * drawerItems.size + 2.5f.menu
     val shape = remember(labelWidth, panelHeight, rtl) { GrowingShape(progress, labelWidth.value, panelHeight.value) }
 
     // While a title is closing onto the page, the page has not yet said whether it is scrolled.
@@ -249,8 +268,8 @@ internal fun CinemaSidebar(
                         val scale = lerp(0.61f, 1f, progress())
                         scaleX = scale
                         scaleY = scale
-                        val x = 38.dp.toPx() / size.width
-                        transformOrigin = TransformOrigin(if (rtl) 1f - x else x, 83.dp.toPx() / size.height)
+                        val x = menuAt(38f).toPx() / size.width
+                        transformOrigin = TransformOrigin(if (rtl) 1f - x else x, menuAt(83f).toPx() / size.height)
                     }
             ) {
                 drawerItems.forEachIndexed { index, item ->
@@ -263,7 +282,7 @@ internal fun CinemaSidebar(
                         onFocused = { onDrawerItemFocused(index) },
                         onClick = { onDrawerItemClick(item.route) },
                         modifier = Modifier
-                            .offset(x = 25.dp, y = FirstItemTop + ItemStep * index - 3.5.dp)
+                            .offset(x = menuAt(25f), y = FirstItemTop + ItemStep * index - 3.5f.menu)
                             .focusRequester(drawerItemFocusRequesters.getValue(item.route))
                     )
                 }
@@ -275,10 +294,20 @@ internal fun CinemaSidebar(
         }
         SidebarClock(progress, hidden = profileFocused)
 
+        // Both are drawn at the size they rest at, so neither is blurred by the change of size.
+        val pictureShift = menuAt(PictureAt.value + PictureSize.value / 2) - (PictureAt + PictureSize / 2)
         Box(
             Modifier
-                .offset(x = 32.dp, y = 32.dp)
-                .size(25.dp)
+                .offset(x = PictureAt, y = PictureAt)
+                .size(PictureSize)
+                .graphicsLayer {
+                    val p = progress()
+                    val scale = lerp(1f, MenuScale, p)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = pictureShift.toPx() * p * if (rtl) -1 else 1
+                    translationY = pictureShift.toPx() * p
+                }
         ) {
             Box(
                 Modifier.fillMaxSize()
@@ -296,7 +325,21 @@ internal fun CinemaSidebar(
                     modifier = Modifier.size(14.dp)
                 )
             }
-            if (profile != null) {
+        }
+        if (profile != null) {
+            Box(
+                Modifier
+                    .offset(x = menuAt(PictureAt.value), y = menuAt(PictureAt.value))
+                    .size(PictureSize.value.menu)
+                    .graphicsLayer {
+                        val back = 1f - progress()
+                        val scale = lerp(1f, 1f / MenuScale, back)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = -pictureShift.toPx() * back * if (rtl) -1 else 1
+                        translationY = -pictureShift.toPx() * back
+                    }
+            ) {
                 val ring = animateFloatAsState(if (profileFocused) 1f else 0f, CinemaTokens.cardFocus(profileFocused), label = "profileRing")
                 val switchLabel = stringResource(R.string.cinema_switch_profile)
                 LightweightBoxCard(
@@ -328,7 +371,7 @@ internal fun CinemaSidebar(
                     ProfileAvatarCircle(
                         name = profile.name,
                         colorHex = profile.colorHex,
-                        size = 25.dp,
+                        size = PictureSize.value.menu,
                         avatarImageUrl = profile.avatarImageUrl,
                         imageCrossfade = false
                     )
@@ -413,11 +456,11 @@ private fun SidebarEntry(
     val ink = androidx.compose.ui.graphics.lerp(if (current) Color.White else ItemInk, ItemInkLit, light)
     LightweightBoxCard(
         onClick = onClick,
-        shape = RoundedCornerShape(18.5.dp),
+        shape = RoundedCornerShape(18.5f.menu),
         containerColor = Color.Transparent,
         cinemaLift = false,
         modifier = modifier
-            .size(164.dp, 37.dp)
+            .size(164f.menu, 37f.menu)
             .onFocusChanged { if (it.isFocused) onFocused() }
             .focusProperties { canFocus = focusEnabled }
             .semantics {
@@ -437,18 +480,18 @@ private fun SidebarEntry(
             }
     ) {
         Row(Modifier.fillMaxSize().graphicsLayer {
-            // The pill grows 160 to 164 dp; icon and label grow with it, as in the reference.
+            // The pill grows by a fortieth; icon and label grow with it, as in the reference.
             val grow = 1f + 0.025f * light
             scaleX = grow
             scaleY = grow
-        }.padding(start = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        }.padding(start = 7f.menu, end = 7f.menu), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(22.dp).background(
+                Modifier.size(22f.menu).background(
                     androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.11f), light), CircleShape
                 ),
                 contentAlignment = Alignment.Center
-            ) { Icon(icon, null, tint = ink, modifier = Modifier.size(13.dp)) }
-            Spacer(Modifier.width(7.5.dp))
+            ) { Icon(icon, null, tint = ink, modifier = Modifier.size(13f.menu)) }
+            Spacer(Modifier.width(7.5f.menu))
             Text(label, style = ItemStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -466,22 +509,22 @@ private fun SidebarName(name: String, progress: () -> Float, expanded: Boolean, 
     if (!expanded && progress() <= 0f) return
     Box(
         Modifier
-            .offset(x = LabelTextLeft, y = LabelTop)
-            .size(if (focused) 115.dp else 72.dp, LabelHeight)
+            .offset(x = menuAt(LabelTextLeft.value), y = menuAt(LabelTop.value))
+            .size(if (focused) 115f.menu else 72f.menu, LabelHeight.value.menu)
             .graphicsLayer { alpha = ((progress() - 0.2f) / 0.6f).coerceIn(0f, 1f) }
             .clipToBounds()
     ) {
         Text(
             name,
-            style = text(13f, 16f, FontWeight.Medium).copy(letterSpacing = (-0.2).sp),
+            style = menuText(13f, 16f, FontWeight.Medium).copy(letterSpacing = (-0.2f * MenuScale).sp),
             color = if (focused) Color.White else Color(0xFFACACA9),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { translationY = -6.5.dp.toPx() * lift.value }
+            modifier = Modifier.align(Alignment.CenterStart).graphicsLayer { translationY = -6.5f.menu.toPx() * lift.value }
         )
         Text(
             stringResource(R.string.cinema_switch_profile),
-            style = text(10f, 12f, FontWeight.Medium),
+            style = menuText(10f, 12f, FontWeight.Medium),
             color = Color.White.copy(alpha = 0.4f),
             maxLines = 1,
             modifier = Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = hint.value }
@@ -503,15 +546,15 @@ private fun SidebarClock(progress: () -> Float, hidden: Boolean) {
     }
     Box(
         Modifier
-            .offset(x = PanelLeft, y = LabelTop)
-            .size(162.dp, LabelHeight)
+            .offset(x = PanelLeft, y = menuAt(LabelTop.value))
+            .size(162f.menu, LabelHeight.value.menu)
             .graphicsLayer {
                 alpha = ((progress() - 0.4f) / 0.6f).coerceIn(0f, 1f)
                 translationX = (1f - progress()) * -44.dp.toPx()
             },
         contentAlignment = Alignment.CenterEnd
     ) {
-        Text(time, style = text(11.75f, 15f, FontWeight.Normal), color = Color.White.copy(alpha = 0.4f), maxLines = 1)
+        Text(time, style = menuText(11.75f, 15f, FontWeight.Normal), color = Color.White.copy(alpha = 0.4f), maxLines = 1)
     }
 }
 
