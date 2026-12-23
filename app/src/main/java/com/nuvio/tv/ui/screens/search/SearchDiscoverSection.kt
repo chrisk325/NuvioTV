@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -93,6 +94,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.ui.res.stringResource
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.EmptyScreenState
@@ -547,11 +549,18 @@ internal fun DiscoverGrid(
     val baseScroll = LocalBringIntoViewSpec.current
     val rowScroll = remember(gridState, baseScroll) { RowsToTopSpec(gridState, baseScroll) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Cinema's cards are sized to fill the row, whatever width the screen has.
+    val wantedWidth = if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
+    val columns = ((maxWidth + CinemaTokens.CardGap) / (wantedWidth + CinemaTokens.CardGap)).roundToInt().coerceAtLeast(1)
+    val fittedWidth = (maxWidth - CinemaTokens.CardGap * (columns - 1)) / columns
+    val cardStyle = remember(adaptiveStyle, cinema, cinemaLandscape, fittedWidth) {
+        if (cinema && !cinemaLandscape) adaptiveStyle.copy(width = fittedWidth, height = fittedWidth * 1.5f)
+        else adaptiveStyle
+    }
     LazyVerticalGrid(
         state = gridState,
-        columns = if (cinema) GridCells.FixedSize(
-            if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
-        ) else GridCells.Adaptive(
+        columns = if (cinema) GridCells.Fixed(columns) else GridCells.Adaptive(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
         modifier = Modifier
@@ -629,12 +638,13 @@ internal fun DiscoverGrid(
                 onFocus = { onItemFocused(index) },
                 onClick = { onItemClick(index, item) },
                 onHold = { onItemLongPress(item) },
-                focusRequester = focusReq
+                focusRequester = focusReq,
+                landscapeWidth = fittedWidth
             ) else if (cinema) CinemaCatalogCard(
                 item = item,
                 kind = CinemaRowKind.GROWING,
                 rank = 0,
-                posterStyle = adaptiveStyle,
+                posterStyle = cardStyle,
                 isWatched = watched,
                 onClick = { onItemClick(index, item) },
                 onHold = { onItemLongPress(item) },
@@ -669,10 +679,10 @@ internal fun DiscoverGrid(
                 }
                 DiscoverActionCard(
                     actionType = actionType,
-                    posterCardStyle = adaptiveStyle,
+                    posterCardStyle = cardStyle,
                     modifier = Modifier
                         .padding(top = 3.dp)
-                        .width(adaptiveStyle.width),
+                        .width(cardStyle.width),
                     focusRequester = focusReq,
                     onFocused = { onItemFocused(actionIndex) },
                     onClick = {
@@ -692,6 +702,7 @@ internal fun DiscoverGrid(
                 )
             }
         }
+    }
     }
     }
     }

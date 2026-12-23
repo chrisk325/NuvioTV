@@ -163,7 +163,7 @@ fun DiscoverScreen(
                 onItemLongPress = { item, addonBaseUrl ->
                     viewModel.posterOptions.show(item, addonBaseUrl)
                 },
-                modifier = Modifier.padding(top = LibraryTop)
+                modifier = Modifier.padding(top = LibraryTop + DiscoverHeaderDrop)
             )
         }
 
@@ -192,16 +192,15 @@ private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp, showsTitl
     )
     PosterWall(
         posters = posters,
-        // Weak devices keep the wall but hold it still.
-        moving = !CinemaDevice.isLowEnd(context),
+        lightweight = CinemaDevice.isLowEnd(context),
         modifier = Modifier
             .bleed(start = startInset)
             .fillMaxWidth()
             .height(if (showsTitle) DiscoverWallWithTitle else DiscoverWall)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
-                // Dim behind the filters, and gone by the first row of posters.
-                val fade = posterWallFade(start = 0.05f, end = 1f, strength = 0.75f)
+                // Dim behind the filters, with only a trace left where the first row of posters begins.
+                val fade = posterWallFade(start = 0.1f, end = 1f, strength = 0.8f)
                 onDrawWithContent {
                     drawContent()
                     drawRect(fade, blendMode = BlendMode.DstIn)
@@ -210,6 +209,9 @@ private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp, showsTitl
     )
 }
 
-/** Down to the first row: below the filters, or below the title and the filters. */
-private val DiscoverWall = 168.dp
-private val DiscoverWallWithTitle = 216.dp
+/** How much lower than Library's the header sits, to leave the wall some room of its own. */
+private val DiscoverHeaderDrop = 32.dp
+
+/** To just past the top of the first row, which starts at 200 dp, or 248 dp below a title. */
+private val DiscoverWall = 240.dp
+private val DiscoverWallWithTitle = 288.dp
