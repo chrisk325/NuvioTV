@@ -6,9 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import com.nuvio.tv.data.mediaserver.ServerCatalog
+import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.PosterShape
+import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.ui.components.LocalCinemaLandscapePosters
 import com.nuvio.tv.ui.components.NuvioScrollDefaults
+import com.nuvio.tv.ui.screens.home.ContinueWatchingItem
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 
 /** The row or grid a title was opened from, each title once. */
@@ -65,6 +69,32 @@ internal object CinemaShelf {
         use(CinemaTitles(titles, addonBaseUrl))
         stopPaging()
     }
+
+    /** The row is one of Continue Watching's. */
+    fun setWatching(items: List<ContinueWatchingItem>) = set(
+        items.map {
+            when (it) {
+                is ContinueWatchingItem.InProgress -> watched(it.progress)
+                is ContinueWatchingItem.NextUp -> with(it.info) { card(contentId, contentType, name, poster, backdrop, logo) }
+            }
+        },
+        null
+    )
+
+    /** The row is made of what was watched. */
+    fun setWatched(items: List<WatchProgress>) = set(items.map(::watched), null)
+
+    private fun watched(item: WatchProgress) = with(item) {
+        card(contentId, contentType, name, poster, backdrop, logo, addonBaseUrl)
+    }
+
+    private fun card(
+        id: String, type: String, name: String, poster: String?, backdrop: String?, logo: String?, source: String? = null
+    ) = MetaPreview(
+        id = id, type = ContentType.fromString(type), rawType = type, name = name, poster = poster,
+        posterShape = PosterShape.POSTER, background = backdrop, logo = logo, description = null,
+        releaseInfo = null, imdbRating = null, genres = emptyList(), sourceAddonBaseUrl = source
+    )
 
     /** [shelf] is the row of the page about to open. */
     fun use(shelf: CinemaTitles) {

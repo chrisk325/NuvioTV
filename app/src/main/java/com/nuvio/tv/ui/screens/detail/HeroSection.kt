@@ -237,7 +237,7 @@ fun HeroContentSection(
                 if (page == null) Modifier else Modifier.graphicsLayer {
                     // In by the card's own margin while the page is a card, and gone once the rows are up.
                     // In a slide the words leave with their card.
-                    translationX = 40.dp.toPx() * (1f - page.wide.value) - page.paging.value * FramePitch.toPx()
+                    translationX = 40.dp.toPx() * (1f - page.wide.value) - page.paging.value * framePitch(size.width)
                     alpha = (1f - page.low.value) * (1f - 2f * kotlin.math.abs(page.paging.value)).coerceAtLeast(0f)
                 }
             ),

@@ -591,6 +591,7 @@ fun GridHomeContent(
                         showManualPlayOption = showContinueWatchingManualPlayOption,
                         onPlayManually = onContinueWatchingPlayManually,
                         onDetailsClick = { item ->
+                            com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatching(uiState.continueWatchingItems)
                             onNavigateToDetail(
                                 when (item) {
                                     is ContinueWatchingItem.InProgress -> item.progress.contentId
@@ -660,6 +661,7 @@ fun GridHomeContent(
                         showManualPlayOption = showContinueWatchingManualPlayOption,
                         onPlayManually = onContinueWatchingPlayManually,
                         onDetailsClick = { item ->
+                            com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatching(uiState.nextUpItems)
                             onNavigateToDetail(
                                 when (item) {
                                     is ContinueWatchingItem.InProgress -> item.progress.contentId
@@ -736,6 +738,7 @@ fun GridHomeContent(
                         showManualPlayOption = showContinueWatchingManualPlayOption,
                         onPlayManually = onContinueWatchingPlayManually,
                         onDetailsClick = { item ->
+                            com.nuvio.tv.ui.screens.detail.CinemaShelf.setWatching(uiState.upcomingItems)
                             onNavigateToDetail(
                                 when (item) {
                                     is ContinueWatchingItem.InProgress -> item.progress.contentId

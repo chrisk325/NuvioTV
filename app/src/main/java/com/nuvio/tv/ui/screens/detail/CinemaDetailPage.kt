@@ -120,8 +120,14 @@ internal val CinemaSlide = tween<Float>(500, easing = CubicBezierEasing(0.32f, 0
 internal val FrameSide = 60.dp
 internal val FrameTop = 20.dp
 internal val FrameRadius = 18.dp
-/** From the middle of one card to the middle of the next. */
-internal val FramePitch = 860.dp
+/** The space between two cards. */
+private val FrameGap = 20.dp
+
+/**
+ * From the middle of one card to the middle of the next, on a screen [width] pixels wide. It follows the
+ * screen, so the same strip of the cards either side shows whatever its size.
+ */
+internal fun Density.framePitch(width: Float): Float = width - 2f * FrameSide.toPx() + FrameGap.toPx()
 
 /** The heights the page is laid out on, for a 540 dp tall screen. */
 internal object CinemaDetailSize {
@@ -173,8 +179,8 @@ internal fun Modifier.cinemaFrame(motion: CinemaPageMotion, step: Int = 0): Modi
     val neighbourOffset = com.nuvio.tv.ui.navigation.LocalNeighbourOffset.current
     return graphicsLayer {
         val wide = motion.wide.value
-        val resting = step * (FramePitch.toPx() + (neighbourOffset?.value ?: 0f).dp.toPx())
-        translationX = resting - motion.paging.value * FramePitch.toPx() + step * 50.dp.toPx() * wide
+        val resting = step * (framePitch(size.width) + (neighbourOffset?.value ?: 0f).dp.toPx())
+        translationX = resting - motion.paging.value * framePitch(size.width) + step * 50.dp.toPx() * wide
         // Reading the value here makes the outline follow it frame by frame.
         this.shape = shape
         clip = wide < 1f
@@ -184,12 +190,12 @@ internal fun Modifier.cinemaFrame(motion: CinemaPageMotion, step: Int = 0): Modi
 /** Artwork slides inside its card at under half the card's own speed, by where the card sits on screen. */
 internal fun Modifier.cinemaParallax(motion: CinemaPageMotion, step: Int = 0): Modifier = drawWithContent {
     // The reference moves the picture by the card's offset in screens times half the card's width.
-    val shift = (motion.paging.value - step) * FramePitch.toPx() * (840f / 1920f)
+    val shift = (motion.paging.value - step) * framePitch(size.width) * (840f / 1920f)
     translate(left = shift) { this@drawWithContent.drawContent() }
 }
 
 /** How much a card is dimmed while another one has the middle of the screen. */
-private const val ASIDE_DIM = 0.6f
+private const val ASIDE_DIM = 0.3f
 
 /**
  * What lies over a card's picture. In the middle it has the shade the words sit on; to the side it is
@@ -392,7 +398,7 @@ internal fun CinemaBlurredSurround(artworkUrl: String?, motion: CinemaPageMotion
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinemaCardEdge(wide: Float) {
     val rest = 1f - wide
     if (rest <= 0f) return
-    val line = 0.5.dp.toPx()
+    val line = 1.dp.toPx()
     val side = FrameSide.toPx() * rest + line / 2f
     val top = FrameTop.toPx() * rest + line / 2f
     val radius = FrameRadius.toPx() * rest
@@ -401,7 +407,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinemaCardEdge
         topLeft = androidx.compose.ui.geometry.Offset(side, top),
         size = androidx.compose.ui.geometry.Size(size.width - 2f * side, size.height + radius),
         cornerRadius = CornerRadius(radius),
-        alpha = 0.08f,
+        alpha = 0.28f * rest,
         style = androidx.compose.ui.graphics.drawscope.Stroke(line)
     )
 }

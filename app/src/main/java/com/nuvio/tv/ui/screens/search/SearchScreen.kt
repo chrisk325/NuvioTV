@@ -612,7 +612,12 @@ fun SearchScreen(
             Unit
         }
         fun open(item: com.nuvio.tv.domain.model.MetaPreview, source: String) {
-            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(listOf(item), source)
+            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                uiState.catalogRows
+                    .flatMap { row -> row.items.map { it.copy(sourceAddonBaseUrl = it.sourceAddonBaseUrl ?: row.addonBaseUrl) } }
+                    .takeIf { row -> row.any { it.id == item.id } } ?: listOf(item),
+                source
+            )
             HeroBackdropState.update(viewModel.getCachedBackdrop(item.id, item.apiType) ?: item.backdropUrl)
             onNavigateToDetail(item.id, item.apiType, source)
         }

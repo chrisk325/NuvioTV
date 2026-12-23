@@ -782,7 +782,8 @@ internal fun MetaDetailsScreen(
                         KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                             // Nothing to play yet.
                             if (showLoading) return@onPreviewKeyEvent true
-                            if (down) framed = false
+                            // The press that opened the page, still held, must not open the card out.
+                            if (down && keyEvent.nativeKeyEvent.repeatCount == 0) framed = false
                         }
                         KeyEvent.KEYCODE_DPAD_UP -> {
                             if (down && uiState.isBackgroundTrailerPlaying) {
