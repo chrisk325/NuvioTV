@@ -2,9 +2,9 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-/// Plays a title's theme once while its details page is open (Settings > Home > Theme music), as
-/// the Android app does: at half volume, fading in, and fading out when the page is covered. It
-/// carries on when the page is back, and ends for this visit once it finishes or a video starts.
+/// Plays a title's theme over and over while its details page is open (Settings > Home > Theme
+/// music): at half volume, fading in, and fading out while something else is on. It carries on
+/// where it was once nothing holds it any more.
 @MainActor
 final class ThemeMusicPlayer: ObservableObject {
     private static let volume: Float = 0.5
@@ -15,50 +15,74 @@ final class ThemeMusicPlayer: ObservableObject {
     private var player: AVPlayer?
     private var observers: Set<AnyCancellable> = []
     private var fade: Task<Void, Never>?
-    /// Finished, or something else took over: nothing plays any more on this visit.
-    private(set) var ended = false
-    /// Another page is over this one.
-    private var covered = false
+    /// The link wouldn't play: silent for this visit.
+    private var failed = false
+
+    /// What keeps the theme quiet.
+    enum Hold {
+        /// Another page is over this one (or it was left).
+        case page
+        /// The app isn't in front.
+        case scene
+        /// A video plays.
+        case playback
+        /// The page's own trailer has its sound on.
+        case trailer
+    }
+    private var holds: Set<Hold> = []
 
     func start(_ link: String) {
-        guard !ended, player == nil, let url = URL(string: link) else { return }
+        guard !failed, player == nil, let url = URL(string: link) else { return }
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         player.volume = 0
         player.allowsExternalPlayback = false
+        player.actionAtItemEnd = .none
         player.preventsDisplaySleepDuringVideoPlayback = false
-        for name in [Notification.Name.AVPlayerItemDidPlayToEndTime, .AVPlayerItemFailedToPlayToEndTime] {
-            NotificationCenter.default.publisher(for: name, object: item)
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in self?.stop() }
-                .store(in: &observers)
-        }
+        NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.startOver() }
+            .store(in: &observers)
+        NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.giveUp() }
+            .store(in: &observers)
         self.player = player
-        if !covered { resume() }
-    }
-
-    /// The page is showing again.
-    func uncover() {
-        covered = false
         resume()
     }
 
-    /// Another page covers this one (or it was left).
-    func cover() {
-        covered = true
-        fadeAway()
+    func hold(_ reason: Hold) {
+        let wasFree = holds.isEmpty
+        holds.insert(reason)
+        if wasFree { fadeAway() }
     }
 
-    /// Ends the theme for this visit.
-    func stop() {
-        ended = true
-        fadeAway()
+    func release(_ reasons: Hold...) {
+        guard !holds.isEmpty else { return }
+        holds.subtract(reasons)
+        resume()
+    }
+
+    /// Reached the end: from the beginning again, fading in like the first time.
+    private func startOver() {
+        guard let player else { return }
+        player.seek(to: .zero)
+        guard holds.isEmpty else { return }
+        fade?.cancel()
+        player.volume = 0
+        resume()
+    }
+
+    private func giveUp() {
+        failed = true
+        fade?.cancel()
+        player?.pause()
         player = nil
         observers = []
     }
 
     private func resume() {
-        guard let player, !ended else { return }
+        guard let player, holds.isEmpty else { return }
         player.play()
         ramp(player, to: Self.volume, seconds: Self.fadeIn, thenPause: false)
     }

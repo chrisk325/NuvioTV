@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import NuvioShared
 
@@ -10,7 +11,7 @@ enum DetailRow: Hashable {
 /// scroll often finds nothing on tvOS when the target is off screen, so the rows send focus to
 /// these explicitly.
 enum DetailFocus: Hashable {
-    case play, page
+    case play, page, sound
     /// One per episode card (stable: every card always carries its own value).
     case episode(String)
     /// A card of one of the other rows, by its position.
@@ -90,6 +91,8 @@ struct DetailPage: View {
     let isFramed: Bool
     /// The loaded title's artwork, drawn by DetailView.
     @Binding var artwork: String?
+    /// The trailer while it shows, drawn by DetailView in place of the artwork.
+    @Binding var trailerPicture: AVPlayer?
     let onWiden: () -> Void
     /// Back to a card; nil when the page didn't open as one.
     let onNarrow: (() -> Void)?
@@ -126,6 +129,8 @@ struct DetailPage: View {
     /// MDBList "Lists" picker (signed in to MDBList).
     @State private var showMdbLists = false
     @StateObject private var theme = ThemeMusicPlayer()
+    /// The trailer that starts by itself (Settings > Home > Auto-play trailers).
+    @StateObject private var previewTrailer = HeroTrailerModel()
     @StateObject private var comments = CommentsModel()
     /// Position of the comment being read.
     @State private var openComment: Int?
@@ -162,12 +167,32 @@ struct DetailPage: View {
                 guard !caught, !showLower, !hasOverlay, error == nil else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if !showLower { focus = .play } }
             }
-            .onAppear { theme.uncover() }
-            .onDisappear { theme.cover() }
-            .onReceive(NotificationCenter.default.publisher(for: .nuvioPlaybackWillStart)) { _ in theme.stop() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active { theme.stop() }
+            .modifier(DetailSound(theme: theme, trailer: previewTrailer, wantsTrailer: wantsTrailer,
+                                  isPaused: showLower, isWatching: trailer != nil, picture: $trailerPicture,
+                                  play: { await runTrailer() }))
+            // The sound button leaves with the trailer.
+            .onChange(of: previewTrailer.isShowing) { _, showing in
+                if !showing, focus == .sound { focus = .play }
             }
+    }
+
+    private func hasTrailer(_ meta: Meta) -> Bool {
+        app.core.hasTrailerApi && (!meta.trailerYtIds.isEmpty || !(details?.trailers.isEmpty ?? true))
+    }
+
+    /// The trailer starts by itself, unless it is being watched full screen.
+    private var wantsTrailer: Bool {
+        guard let meta, app.settings.detailTrailers else { return false }
+        return hasTrailer(meta) && trailer == nil && scenePhase != .background
+    }
+
+    private func runTrailer() async {
+        guard let meta, !previewTrailer.isDone else { return }
+        let core = app.core
+        await previewTrailer.run(core: core, delay: 3) {
+            let keys = details?.trailers.map(\.key) ?? []
+            return (try? await core.trailerUrl(meta: meta, tmdbKeys: keys)) ?? nil
+        }
     }
 
     /// The page with what it opens over itself.
@@ -308,7 +333,7 @@ struct DetailPage: View {
     /// The title's trailer, or with [key] one from the Trailers row.
     private func playTrailer(_ meta: Meta, key: String? = nil) {
         guard !isLoadingTrailer else { return }
-        theme.stop()
+        theme.hold(.playback)
         isLoadingTrailer = true
         Task { @MainActor in
             defer { isLoadingTrailer = false }
@@ -321,6 +346,7 @@ struct DetailPage: View {
             }
             guard let url = found else {
                 trailerFailed = true
+                theme.release(.playback)
                 return
             }
             var request = PlaybackRequest(url: url, headers: app.core.trailerHeaders(url: url), meta: meta, video: nil, videoId: meta.id,
@@ -687,7 +713,7 @@ struct DetailPage: View {
     private func heroButtons(_ meta: Meta) -> some View {
         HStack(spacing: 28) {
             playButton(meta)
-            if app.core.hasTrailerApi && (!meta.trailerYtIds.isEmpty || !(details?.trailers.isEmpty ?? true)) {
+            if hasTrailer(meta) {
                 Button(isLoadingTrailer ? "Loading…" : "Trailer") { playTrailer(meta) }
                     .buttonStyle(HeroPillStyle())
                     .onMoveDown { goToLower(meta) }
@@ -706,6 +732,13 @@ struct DetailPage: View {
             }
             if app.core.mdbListTracker.isConnected {
                 roundButton("MDBList lists", "list.bullet", meta) { showMdbLists = true }
+            }
+            if previewTrailer.isShowing {
+                let isMuted = previewTrailer.isMuted
+                roundButton(isMuted ? "Unmute trailer" : "Mute trailer", isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", meta) {
+                    previewTrailer.toggleSound()
+                }
+                .focused($focus, equals: .sound)
             }
         }
         .focusSection()
@@ -943,6 +976,53 @@ struct DetailPage: View {
 private struct EpisodeAction {
     let target: StreamTarget
     let label: String
+}
+
+/// When the page's trailer and its theme music play. The theme goes on under the silent trailer and
+/// steps aside while the trailer has its sound on.
+private struct DetailSound: ViewModifier {
+    @ObservedObject var theme: ThemeMusicPlayer
+    @ObservedObject var trailer: HeroTrailerModel
+    let wantsTrailer: Bool
+    /// The rows are up, over the trailer.
+    let isPaused: Bool
+    /// A trailer is being watched full screen.
+    let isWatching: Bool
+    @Binding var picture: AVPlayer?
+    let play: () async -> Void
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: wantsTrailer) {
+                if wantsTrailer { await play() } else { trailer.stop() }
+            }
+            .onAppear { theme.release(.page, .playback) }
+            .onDisappear {
+                theme.hold(.page)
+                trailer.stop()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .nuvioPlaybackWillStart)) { _ in
+                theme.hold(.playback)
+                trailer.stop()
+            }
+            .onChange(of: isWatching) { _, watching in if !watching { theme.release(.playback) } }
+            .onChange(of: isPaused, initial: true) { _, paused in trailer.setPaused(paused) }
+            .onChange(of: trailer.isShowing) { _, showing in
+                withAnimation(.easeInOut(duration: 0.6)) { picture = showing ? trailer.player : nil }
+            }
+            .onChange(of: trailer.isShowing && !trailer.isMuted && !isPaused) { _, isHeard in
+                if isHeard { theme.hold(.trailer) } else { theme.release(.trailer) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    theme.release(.scene)
+                    trailer.resume()
+                } else {
+                    theme.hold(.scene)
+                }
+            }
+    }
 }
 
 /// Play and Trailer: a tall pill of glass.

@@ -457,12 +457,13 @@ private struct HomeSettingsPane: View {
             Section {
                 Toggle("Theme music", isOn: s.bind({ $0.themeMusic }, { $0.themeMusic = $1 }))
                     .disabled(!app.core.config.hasTmdb)
+                Toggle("Auto-play trailers", isOn: s.bind({ $0.detailTrailers }, { $0.detailTrailers = $1 }))
                 Toggle("Trakt comments", isOn: s.bind({ $0.traktComments }, { $0.traktComments = $1 }))
                 Toggle("Season posters", isOn: s.bind({ $0.detailSeasonPosters }, { $0.detailSeasonPosters = $1 }))
             } header: {
                 Text("Details page")
             } footer: {
-                Text("Theme music plays a title's theme or soundtrack once when its details open. Trakt comments show while you are signed in to Trakt. Season posters show seasons as posters instead of text tabs when available (from the add-on, or from TMDB with Metadata > Season posters).")
+                Text("Theme music plays a title's theme or soundtrack over and over while its details are open. Auto-play trailers shows the trailer in place of the artwork, without sound until you unmute it; the theme music plays on until then. Trakt comments show while you are signed in to Trakt. Season posters show seasons as posters instead of text tabs when available (from the add-on, or from TMDB with Metadata > Season posters).")
             }
         }
         .padding(.horizontal, 30)

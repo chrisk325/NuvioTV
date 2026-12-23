@@ -53,20 +53,34 @@ struct HeroTrailer: View {
 
 /// Plays one hero trailer at a time with its own AVPlayer (a fresh one each time: a player that
 /// has failed once can't play again). YouTube's HLS playlist streams smoothly in AVPlayer, given
-/// the User-Agent the link was asked with.
+/// the User-Agent the link was asked with. The details page plays its trailer with this too.
 @MainActor
 final class HeroTrailerModel: ObservableObject {
     @Published private(set) var player: AVPlayer?
     @Published private(set) var isShowing = false
     let finished = PassthroughSubject<Void, Never>()
+    /// Silent until asked for.
+    @Published private(set) var isMuted = true
+    /// Played to the end.
+    private(set) var isDone = false
+    private var isPaused = false
+    /// Where it was stopped, to carry on from there.
+    private var position = 0.0
     private var endObserver: NSObjectProtocol?
 
     func run(item: MetaPreview?, core: NuvioCore, delay: Double) async {
         stop()
+        position = 0
         guard let item else { return }
+        await run(core: core, delay: delay) { (try? await core.heroTrailerUrl(preview: item)) ?? nil }
+    }
+
+    /// Plays the trailer [find] gives, from where it was last stopped.
+    func run(core: NuvioCore, delay: Double, find: @MainActor () async -> String?) async {
+        stop()
         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         guard !Task.isCancelled else { return }
-        guard let link = (try? await core.heroTrailerUrl(preview: item)) ?? nil,
+        guard let link = await find(),
               !Task.isCancelled, let url = URL(string: link) else { return }
         var options: [String: Any] = [:]
         let headers = core.trailerHeaders(url: link)
@@ -78,7 +92,7 @@ final class HeroTrailerModel: ObservableObject {
         }
         let playerItem = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
         let player = AVPlayer(playerItem: playerItem)
-        player.isMuted = true
+        player.isMuted = isMuted
         player.allowsExternalPlayback = false
         player.preventsDisplaySleepDuringVideoPlayback = false
         player.actionAtItemEnd = .pause
@@ -87,19 +101,25 @@ final class HeroTrailerModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
+                self.isDone = true
                 self.stop()
                 self.finished.send()
             }
         }
         self.player = player
-        player.play()
+        let start = position
+        if start > 0 { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+        if !isPaused { player.play() }
 
         // Shown once frames really play (up to 15 s); a link that doesn't start is dropped.
         var started = false
-        for _ in 0..<150 {
+        var waited = 0
+        while waited < 150 {
+            // Held back on purpose: that isn't the link's fault.
+            if !isPaused { waited += 1 }
             if Task.isCancelled || self.player !== player { return }
             if playerItem.status == .failed || player.status == .failed { break }
-            if player.timeControlStatus == .playing && playerItem.currentTime().seconds > 0.3 {
+            if player.timeControlStatus == .playing && playerItem.currentTime().seconds > start + 0.3 {
                 started = true
                 break
             }
@@ -125,9 +145,21 @@ final class HeroTrailerModel: ObservableObject {
         }
     }
 
-    func resume() { player?.play() }
+    func resume() { if !isPaused { player?.play() } }
+
+    /// Holds the picture where it is.
+    func setPaused(_ paused: Bool) {
+        isPaused = paused
+        if paused { player?.pause() } else { player?.play() }
+    }
+
+    func toggleSound() {
+        isMuted.toggle()
+        player?.isMuted = isMuted
+    }
 
     func stop() {
+        if isShowing, let time = player?.currentTime().seconds, time.isFinite { position = time }
         isShowing = false
         player?.pause()
         player?.replaceCurrentItem(with: nil)

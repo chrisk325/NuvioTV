@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import NuvioShared
 
@@ -57,6 +58,8 @@ struct DetailView: View {
     @State private var origin: CardExpand.Origin?
     /// The loaded title's own artwork, once known.
     @State private var artwork: String?
+    /// Its trailer, while that shows in place of the artwork.
+    @State private var trailer: AVPlayer?
 
     private var shown: MetaPreview { current ?? preview }
     /// Straight to an episode: no card.
@@ -72,6 +75,7 @@ struct DetailView: View {
                        initialEpisode: current == nil ? initialEpisode : nil,
                        isFramed: isFramed,
                        artwork: $artwork,
+                       trailerPicture: $trailer,
                        onWiden: { withAnimation(DetailFrame.widen) { isWide = true } },
                        onNarrow: opensFramed ? { withAnimation(DetailFrame.widen) { isWide = false } } : nil,
                        onPage: { slide($0) },
@@ -119,6 +123,7 @@ struct DetailView: View {
             withTransaction(still) {
                 current = title
                 artwork = nil
+                trailer = nil
                 paging = 0
                 isPaging = false
             }
@@ -163,6 +168,12 @@ struct DetailView: View {
                 .clipped()
             if card.step == 0, let artwork, artwork != card.title.backdropUrl {
                 RemoteImage(url: artwork)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .transition(.opacity)
+            }
+            if card.step == 0, let trailer {
+                PlayerLayerView(player: trailer)
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .transition(.opacity)

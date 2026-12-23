@@ -375,10 +375,15 @@ class AppSettings(private val store: KeyValueStore) {
         get() = bool("tmdb.episodes", true)
         set(value) = put("tmdb.episodes", value)
 
-    /** Details page: a title's theme or soundtrack plays once when it opens (Android detail_theme_music). */
+    /** Details page: a title's theme or soundtrack plays, over and over, while it is open (Android detail_theme_music). */
     var themeMusic: Boolean
         get() = bool("detail.themeMusic", true)
         set(value) = put("detail.themeMusic", value)
+
+    /** Details page: the title's trailer plays over its artwork, silent until unmuted (Android trailer_enabled). */
+    var detailTrailers: Boolean
+        get() = bool("detail.trailers", true)
+        set(value) = put("detail.trailers", value)
 
     /** Details page: Trakt comments, while signed in to Trakt (Android show_meta_comments). */
     var traktComments: Boolean
