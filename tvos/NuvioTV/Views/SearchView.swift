@@ -14,7 +14,7 @@ struct SearchView: View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 30) {
                 if isSearching {
-                    ProgressView().frame(maxWidth: .infinity).padding(60)
+                    GlassSpinner().frame(maxWidth: .infinity).padding(60)
                 } else if results.isEmpty && serverResults.isEmpty && !searchedQuery.isEmpty {
                     MessageView(title: "No results for “\(searchedQuery)”", systemImage: "magnifyingglass")
                 }

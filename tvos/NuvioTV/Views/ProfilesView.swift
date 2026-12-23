@@ -31,8 +31,7 @@ struct ProfilePickerView: View {
                             }
                             .frame(width: 220, height: 220)
                         }
-                        .buttonStyle(.card)
-                        .clipShape(Circle())
+                        .buttonStyle(GlassCardStyle(circle: true, scale: 1.1))
                         HStack(spacing: 8) {
                             Text(profile.name).font(.headline)
                             if profile.isLocked { Image(systemName: "lock.fill").font(.caption) }
@@ -59,6 +58,7 @@ struct ProfilePickerView: View {
                 }
             }
             .padding(80)
+            .glassPanel(cornerRadius: 48)
         }
     }
 }
@@ -98,14 +98,13 @@ struct ProfilesSettingsView: View {
                             if profile.isLocked { Image(systemName: "lock.fill").font(.caption) }
                             if profile.index == app.core.profileIndex {
                                 Text("Current").font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 12).padding(.vertical, 4)
-                                    .background(Capsule().strokeBorder(lineWidth: 1.5))
+                                    .glassBadge()
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.callout)
                         }
                     }
-                    .buttonStyle(ProfileRowStyle())
+                    .buttonStyle(GlassRowButtonStyle())
                 }
 
                 Text("Add a profile").font(.headline).foregroundStyle(.secondary).padding(.top, 30)
@@ -210,6 +209,7 @@ private struct ProfileEditor: View {
             }
         }
         .padding(70)
+        .glassPanel(cornerRadius: 48)
         .frame(maxWidth: 1100)
         .onAppear { name = profile.name; pin = profile.pin }
         .confirmationDialog("Delete \(profile.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -219,32 +219,6 @@ private struct ProfileEditor: View {
             Text(isCurrent
                  ? "Its add-ons, library, progress and settings on this Apple TV are removed, and you'll switch to the primary profile."
                  : "Its add-ons, library, progress and settings on this Apple TV are removed.")
-        }
-    }
-}
-
-/// Settings row: readable in both states (white with dark text when focused).
-private struct ProfileRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration)
-    }
-
-    private struct Row: View {
-        let configuration: ButtonStyle.Configuration
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(isFocused ? Color.black : Color.white)
-                .padding(.horizontal, 26)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(isFocused ? Color.white : Color.white.opacity(0.08))
-                )
-                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.02 : 1))
-                .animation(.easeOut(duration: 0.12), value: isFocused)
         }
     }
 }

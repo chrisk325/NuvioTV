@@ -388,6 +388,8 @@ struct PosterCard: View {
     var width: CGFloat = 220
     var onFocus: ((MetaPreview) -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
+    /// Details page: the focus value this card answers to.
+    var anchor: DetailAnchor? = nil
 
     private var height: CGFloat {
         let ratio = CGFloat(item.posterShape.aspectRatio())
@@ -397,7 +399,7 @@ struct PosterCard: View {
     var body: some View {
         // Landscape posters (Settings > Home) switch every poster card in the app, as on Android.
         if app.settings.modernLandscapePosters {
-            LandscapeCard(item: item, width: PosterGrid.landscapeWidth, onFocus: onFocus, onMoveUp: onMoveUp)
+            LandscapeCard(item: item, width: PosterGrid.landscapeWidth, onFocus: onFocus, onMoveUp: onMoveUp, anchor: anchor)
         } else {
             portrait
         }
@@ -423,7 +425,8 @@ struct PosterCard: View {
                 }
                 .background(FocusReporter { onFocus?(item) })
             }
-            .buttonStyle(.card)
+            .buttonStyle(GlassCardStyle())
+            .detailAnchor(anchor)
             .onMoveUp(onMoveUp)
             .itemContextMenu(app: app, item: item)
 
@@ -462,9 +465,7 @@ struct WatchedBadge: View {
             .font(.system(size: 18, weight: .heavy))
             .foregroundStyle(.white)
             .frame(width: 36, height: 36)
-            .background(Circle().fill(Color(white: 0.38).opacity(0.92)))
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-            .shadow(color: .black.opacity(0.4), radius: 4)
+            .liquidGlass(in: Circle(), tint: .black.opacity(0.35))
             .accessibilityLabel("Watched")
     }
 }
@@ -476,6 +477,7 @@ struct LandscapeCard: View {
     var width: CGFloat = 420
     var onFocus: ((MetaPreview) -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
+    var anchor: DetailAnchor? = nil
 
     var body: some View {
         NavigationLink(value: app.route(for: item)) {
@@ -497,7 +499,8 @@ struct LandscapeCard: View {
             }
             .background(FocusReporter { onFocus?(item) })
         }
-        .buttonStyle(.card)
+        .buttonStyle(GlassCardStyle())
+        .detailAnchor(anchor)
         .onMoveUp(onMoveUp)
         .itemContextMenu(app: app, item: item)
     }
@@ -557,26 +560,10 @@ struct MetaRowView: View {
     }
 }
 
-/// Small pill for "See all" next to a row title: white when focused.
+/// Small pill of glass for "See all" next to a row title.
 struct SeeAllButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Pill(configuration: configuration)
-    }
-
-    private struct Pill: View {
-        let configuration: ButtonStyle.Configuration
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(isFocused ? Color.black : Color.white.opacity(0.85))
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(isFocused ? Color.white : Color.white.opacity(0.14)))
-                .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.08 : 1))
-                .animation(.easeOut(duration: 0.12), value: isFocused)
-        }
+        GlassCapsuleButtonStyle(compact: true).makeBody(configuration: configuration)
     }
 }
 
@@ -587,6 +574,9 @@ struct LoadingView: View {
             ProgressView()
             Text(label).foregroundStyle(.secondary)
         }
+        .padding(.horizontal, 60)
+        .padding(.vertical, 40)
+        .glassPanel()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -608,8 +598,11 @@ struct MessageView: View {
                     .frame(maxWidth: 1000)
             }
         }
+        .padding(.horizontal, 70)
+        .padding(.vertical, 46)
+        .glassPanel()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(80)
+        .padding(40)
     }
 }
 

@@ -12,16 +12,17 @@ struct DebridSettingsView: View {
     private var debrid: DebridService { app.core.debrid }
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 Text("Debrid services turn torrent streams into direct links that play on Apple TV. Cached torrents start instantly.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .glassRow()
             }
             ForEach(DebridProviders.shared.all, id: \.id) { provider in
                 Section(provider.displayName) {
                     if debrid.isConnected(providerId: provider.id) {
-                        LabeledContent("Status", value: "Connected")
+                        LabeledContent("Status", value: "Connected").glassRow()
                         Button(debrid.preferredProviderId == provider.id ? "✓ Used for torrents" : "Use for torrents") {
                             debrid.preferredProviderId = provider.id
                             revision += 1
@@ -48,7 +49,7 @@ struct DebridSettingsView: View {
                 ))
             }
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section { Text(error).foregroundStyle(.red).glassRow() }
             }
         }
         .id(revision)
@@ -80,6 +81,7 @@ struct DebridSettingsView: View {
                 }
             }
             .padding(80)
+            .glassPanel(cornerRadius: 48)
             .frame(maxWidth: 1200)
         }
     }

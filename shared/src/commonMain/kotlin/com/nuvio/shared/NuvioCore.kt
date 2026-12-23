@@ -71,7 +71,15 @@ data class DetailContent(
     val collectionName: String?,
     val collectionParts: List<MetaPreview>,
     /** "Movie Details" / "Show Details" table at the bottom of the details page. */
-    val facts: List<DetailFact> = emptyList()
+    val facts: List<DetailFact> = emptyList(),
+    /** YouTube trailers and teasers, the add-on's own first. */
+    val trailers: List<com.nuvio.shared.tmdb.TmdbTrailer> = emptyList(),
+    /** Exact release / first air date (yyyy-MM-dd…). */
+    val releaseDate: String? = null,
+    /** TMDB's next episode, for shows whose add-on lists none ahead. */
+    val nextEpisode: com.nuvio.shared.tmdb.TmdbNextEpisode? = null,
+    /** Network and studio logos by name. */
+    val companyLogos: Map<String, String> = emptyMap()
 )
 
 /** One row of the details table, e.g. "Budget" → "$260,000,000". */
@@ -108,6 +116,9 @@ private const val UPCOMING_SEED_WINDOW_MS = 60L * 86_400_000L
 private const val MAX_UPCOMING_LOOKUPS = 60
 private const val LOCAL_SEEDS_KEY = "upcoming.seeds.local"
 private const val MAX_LOCAL_SEEDS = 300
+private const val MAX_DETAIL_TRAILERS = 20
+/** Longest wait for a title's theme music. */
+private const val THEME_MUSIC_LOOKUP_MS = 8_000L
 private const val AIR_DATE_PARALLEL = 6
 private const val AIR_DATE_RETRIES = 2
 private const val AIR_DATE_RETRY_DELAY_MS = 30_000L
@@ -512,7 +523,8 @@ class NuvioCore(
                         overview = if (s.tmdbUseEpisodes) ep.overview ?: v.overview else v.overview,
                         thumbnail = if (s.tmdbUseEpisodes) ep.thumbnail ?: v.thumbnail else v.thumbnail,
                         runtimeMinutes = if (s.tmdbUseEpisodes) ep.runtimeMinutes ?: v.runtimeMinutes else v.runtimeMinutes,
-                        seasonPoster = if (s.tmdbUseSeasonPosters) ep.seasonPoster ?: v.seasonPoster else v.seasonPoster
+                        seasonPoster = if (s.tmdbUseSeasonPosters) ep.seasonPoster ?: v.seasonPoster else v.seasonPoster,
+                        rating = ep.rating.takeIf { s.tmdbUseEpisodes }
                     )
                 })
             }
@@ -537,8 +549,39 @@ class NuvioCore(
             recommendations = related?.recommendations.orEmpty(),
             collectionName = collection?.collectionName,
             collectionParts = collection?.collectionParts.orEmpty(),
-            facts = detailFacts(m, tmdbData)
+            facts = detailFacts(m, tmdbData),
+            trailers = detailTrailers(m, tmdbData?.takeIf { e == null || s.tmdbUseTrailers }),
+            releaseDate = m.released ?: tmdbData?.releaseDate,
+            nextEpisode = tmdbData?.nextEpisode,
+            companyLogos = tmdbData?.companyLogos.orEmpty()
         )
+    }
+
+    /** The add-on's trailers, then TMDB's; one TMDB knows by name keeps that name. */
+    private fun detailTrailers(meta: Meta, t: com.nuvio.shared.tmdb.TmdbEnrichment?): List<com.nuvio.shared.tmdb.TmdbTrailer> {
+        val named = t?.trailers.orEmpty()
+        val own = meta.trailerYtIds.mapNotNull { com.nuvio.shared.trailer.YouTubeExtractor.videoId(it) }.map { key ->
+            named.firstOrNull { it.key == key } ?: com.nuvio.shared.tmdb.TmdbTrailer(key, "Trailer", null)
+        }
+        return (own + named).distinctBy { it.key }.take(MAX_DETAIL_TRAILERS)
+    }
+
+    private val themeMusic = com.nuvio.shared.thememusic.ThemeMusicService(httpClient, tmdb)
+
+    /**
+     * The link of a short piece of theme music for the details page (Settings > Home > Theme
+     * music), or null: switched off, none found, or not answered within eight seconds.
+     */
+    @Throws(Exception::class)
+    suspend fun themeMusicUrl(meta: Meta): String? {
+        if (!settings.themeMusic || !tmdb.isConfigured) return null
+        return withTimeoutOrNull(THEME_MUSIC_LOOKUP_MS) {
+            val imdb = (meta.imdbId ?: meta.id).takeIf { it.startsWith("tt") }?.substringBefore(':')
+            val tmdbId = if (meta.id.startsWith("tmdb:")) meta.id.removePrefix("tmdb:").substringBefore(':').toIntOrNull()
+                else imdb?.let { tmdb.findByImdb(it, meta.isSeriesLike) }
+            val year = meta.releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toInt() }
+            tmdbId?.let { themeMusic.findThemeUrl(it, meta.isSeriesLike, meta.name, year) }
+        }
     }
 
     /** Status, release, runtime, certification, origin, language, budget / revenue or seasons. */
@@ -1870,6 +1913,17 @@ class NuvioCore(
             val url = resolveTrailer(meta, tmdbKeys, maxKeys = 4)
             trailerCache[meta.id] = CachedTrailer(url, currentTimeMillis())
             url
+        } finally {
+            detailTrailerLookups--
+        }
+    }
+
+    /** One particular trailer of a title (the Trailers row), by its YouTube id. */
+    @Throws(Exception::class)
+    suspend fun trailerUrlForKey(meta: Meta, key: String): String? = kotlinx.coroutines.withContext(mainDispatcher) {
+        detailTrailerLookups++
+        try {
+            resolveTrailer(meta.copy(trailerYtIds = listOf(key)), emptyList(), maxKeys = 1)
         } finally {
             detailTrailerLookups--
         }

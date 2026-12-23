@@ -68,7 +68,7 @@ struct MdbListLibrarySection: View {
                     }
                 }
                 if let current {
-                    Text(kindLabel(current)).font(.callout).foregroundStyle(.secondary)
+                    Text(kindLabel(current)).font(.caption).glassBadge(vertical: 9)
                 }
             }
             .padding(.horizontal, 60)
@@ -76,7 +76,7 @@ struct MdbListLibrarySection: View {
 
             Group {
                 if isLoading && items.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity).padding(40)
+                    GlassSpinner().frame(maxWidth: .infinity).padding(40)
                 } else if let error {
                     Text(error).foregroundStyle(.secondary).padding(.horizontal, 60)
                 } else if items.isEmpty {
@@ -216,6 +216,7 @@ struct MdbListEditorSheet: View {
             }
         }
         .padding(80)
+        .glassPanel(cornerRadius: 48)
         .frame(maxWidth: 1200)
     }
 }
@@ -264,6 +265,7 @@ struct MdbListMembershipSheet: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .buttonStyle(GlassRowButtonStyle(isSelected: member.contains(list.key)))
                             .disabled(busy != nil)
                         }
                     }
@@ -282,6 +284,7 @@ struct MdbListMembershipSheet: View {
             }
         }
         .padding(80)
+        .glassPanel(cornerRadius: 48)
         .frame(maxWidth: 1200)
         .task { await load() }
         .sheet(item: $editor) { value in
@@ -330,9 +333,9 @@ struct MdbListVisibilityView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        GlassList {
             if let error {
-                Text(error).foregroundStyle(.secondary)
+                Text(error).foregroundStyle(.secondary).glassRow()
             }
             ForEach(lists.filter { $0.kind != "watchlist" }, id: \.key) { list in
                 Button {

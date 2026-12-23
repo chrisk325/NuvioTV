@@ -20,12 +20,12 @@ struct AccountsView: View {
     private var core: NuvioCore { app.core }
 
     var body: some View {
-        List {
+        GlassList {
             Section("Nuvio account") {
                 if !core.cloud.isConfigured {
-                    Text("This build has no Nuvio account configuration.").foregroundStyle(.secondary)
+                    Text("This build has no Nuvio account configuration.").foregroundStyle(.secondary).glassRow()
                 } else if core.cloud.isSignedIn {
-                    LabeledContent("Signed in", value: core.cloud.email ?? "Nuvio")
+                    LabeledContent("Signed in", value: core.cloud.email ?? "Nuvio").glassRow()
                     Button(isSyncing ? "Syncing…" : "Sync now") {
                         Task { @MainActor in
                             isSyncing = true
@@ -53,9 +53,9 @@ struct AccountsView: View {
             }
             Section("Trakt") {
                 if !core.trakt.isConfigured {
-                    Text("This build has no Trakt client id.").foregroundStyle(.secondary)
+                    Text("This build has no Trakt client id.").foregroundStyle(.secondary).glassRow()
                 } else if core.trakt.isConnected {
-                    LabeledContent("Signed in", value: core.trakt.username ?? "Trakt")
+                    LabeledContent("Signed in", value: core.trakt.username ?? "Trakt").glassRow()
                     Button(isSyncing ? "Syncing…" : "Sync now") {
                         Task { @MainActor in
                             isSyncing = true
@@ -74,9 +74,9 @@ struct AccountsView: View {
             }
             Section("Simkl") {
                 if !core.simkl.isConfigured {
-                    Text("This build has no Simkl client id.").foregroundStyle(.secondary)
+                    Text("This build has no Simkl client id.").foregroundStyle(.secondary).glassRow()
                 } else if core.simkl.isConnected {
-                    LabeledContent("Signed in", value: core.simkl.username ?? "Simkl")
+                    LabeledContent("Signed in", value: core.simkl.username ?? "Simkl").glassRow()
                     Button("Sign out", role: .destructive) { core.simkl.signOut(); revision += 1 }
                 } else {
                     Button("Sign in with Simkl") {
@@ -86,9 +86,9 @@ struct AccountsView: View {
             }
             Section("MDBList") {
                 if !core.mdbListTracker.isConfigured {
-                    Text("This build has no MDBList client id.").foregroundStyle(.secondary)
+                    Text("This build has no MDBList client id.").foregroundStyle(.secondary).glassRow()
                 } else if core.mdbListTracker.isConnected {
-                    LabeledContent("Signed in", value: core.mdbListTracker.username ?? "MDBList")
+                    LabeledContent("Signed in", value: core.mdbListTracker.username ?? "MDBList").glassRow()
                     Button(isSyncing ? "Syncing…" : "Sync now") {
                         Task { @MainActor in
                             isSyncing = true
@@ -114,16 +114,16 @@ struct AccountsView: View {
             }
             Section("AniList") {
                 if !core.aniList.isConfigured {
-                    Text("This build has no AniList client id.").foregroundStyle(.secondary)
+                    Text("This build has no AniList client id.").foregroundStyle(.secondary).glassRow()
                 } else if core.aniList.isConnected {
-                    LabeledContent("Signed in", value: core.aniList.username ?? "AniList")
+                    LabeledContent("Signed in", value: core.aniList.username ?? "AniList").glassRow()
                     Button("Sign out", role: .destructive) { core.aniList.signOut(); revision += 1 }
                 } else {
                     Button("Sign in with AniList") { showAniList = true }
                 }
             }
             if let message {
-                Section { Text(message).foregroundStyle(.secondary) }
+                Section { Text(message).foregroundStyle(.secondary).glassRow() }
             }
         }
         .id(revision)
@@ -198,6 +198,7 @@ struct AccountsView: View {
                 }
             }
             .padding(80)
+            .glassPanel(cornerRadius: 48)
             .frame(maxWidth: 1200)
         }
         .sheet(isPresented: $showAniList) {
@@ -225,6 +226,7 @@ struct AccountsView: View {
                 }
             }
             .padding(80)
+            .glassPanel(cornerRadius: 48)
         }
     }
 

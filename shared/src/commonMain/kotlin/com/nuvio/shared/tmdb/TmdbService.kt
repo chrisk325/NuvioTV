@@ -28,6 +28,14 @@ data class TmdbPerson(
     val photo: String?
 )
 
+/** A trailer or teaser on YouTube. */
+data class TmdbTrailer(val key: String, val name: String, val year: String?) {
+    val thumbnail: String get() = "https://i.ytimg.com/vi/$key/hqdefault.jpg"
+}
+
+/** The next episode to air, as TMDB names it. */
+data class TmdbNextEpisode(val season: Int, val episode: Int, val airDate: String)
+
 /** Extra metadata layered over add-on meta (port of the Android TmdbMetadataService subset). */
 data class TmdbEnrichment(
     val tmdbId: Int,
@@ -66,7 +74,11 @@ data class TmdbEnrichment(
     val poster: String? = null,
     val imdbId: String? = null,
     /** Show seasons (season 0 / specials excluded). */
-    val seasonNumbers: List<Int> = emptyList()
+    val seasonNumbers: List<Int> = emptyList(),
+    val trailers: List<TmdbTrailer> = emptyList(),
+    val nextEpisode: TmdbNextEpisode? = null,
+    /** Network and studio logos by name. */
+    val companyLogos: Map<String, String> = emptyMap()
 )
 
 /** One page of a collection source. */
@@ -80,7 +92,9 @@ data class TmdbEpisode(
     val thumbnail: String?,
     val runtimeMinutes: Int?,
     /** The season's poster (w500), the same on every episode of the season. */
-    val seasonPoster: String? = null
+    val seasonPoster: String? = null,
+    /** TMDB's score out of ten ("8.4"). */
+    val rating: String? = null
 )
 
 data class TmdbPersonDetail(
@@ -174,7 +188,7 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
             backdrop = image(body.str("backdrop_path"), "original"),
             localizedTitle = body.nonBlank(if (isShow) "name" else "title"),
             genres = body.objects("genres").mapNotNull { it.nonBlank("name") },
-            rating = body.str("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 }?.let { ((it * 10).toInt() / 10.0).toString() },
+            rating = score(body),
             runtimeMinutes = runtime?.takeIf { it > 0 },
             status = body.nonBlank("status"),
             countries = body.objects("production_countries").mapNotNull { it.nonBlank("iso_3166_1") }
@@ -205,7 +219,28 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
                 .ifEmpty { body.objects("production_countries").mapNotNull { it.nonBlank("iso_3166_1") } },
             poster = image(body.str("poster_path"), "w500"),
             imdbId = (body.obj("external_ids")?.nonBlank("imdb_id") ?: body.nonBlank("imdb_id"))?.takeIf { it.startsWith("tt") },
-            seasonNumbers = body.objects("seasons").mapNotNull { it.int("season_number") }.filter { it > 0 }.distinct().sorted()
+            seasonNumbers = body.objects("seasons").mapNotNull { it.int("season_number") }.filter { it > 0 }.distinct().sorted(),
+            trailers = body.obj("videos")?.objects("results").orEmpty()
+                .filter { it.str("site") == "YouTube" && it.str("type") in setOf("Trailer", "Teaser") }
+                .sortedBy { if (it.str("type") == "Trailer") 0 else 1 }
+                .mapNotNull { v ->
+                    TmdbTrailer(
+                        key = v.nonBlank("key") ?: return@mapNotNull null,
+                        name = v.nonBlank("name") ?: "Trailer",
+                        year = v.nonBlank("published_at")?.take(4)
+                    )
+                }.distinctBy { it.key },
+            nextEpisode = body.obj("next_episode_to_air")?.let { n ->
+                TmdbNextEpisode(
+                    season = n.int("season_number") ?: return@let null,
+                    episode = n.int("episode_number") ?: return@let null,
+                    airDate = n.nonBlank("air_date") ?: return@let null
+                )
+            },
+            companyLogos = (body.objects("networks") + body.objects("production_companies")).mapNotNull { c ->
+                val name = c.nonBlank("name") ?: return@mapNotNull null
+                image(c.str("logo_path"), "w300")?.let { name to it }
+            }.toMap()
         )
         mutex.withLock {
             cache[key] = result
@@ -213,6 +248,16 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
         }
         return result
     }
+
+    private fun score(o: JsonObject): String? =
+        o.str("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 }?.let { ((it * 10).toInt() / 10.0).toString() }
+
+    /** A show's TheTVDB id (names its theme in Plex's archive). */
+    internal suspend fun tvdbId(tmdbId: Int): Int? = get("tv/$tmdbId/external_ids")?.int("tvdb_id")?.takeIf { it > 0 }
+
+    /** The title in English, whatever language the page shows. */
+    internal suspend fun englishTitle(tmdbId: Int, isShow: Boolean): String? =
+        get("${if (isShow) "tv" else "movie"}/$tmdbId?language=en-US")?.let { it.nonBlank("title") ?: it.nonBlank("name") }
 
     /** One season's episodes (Android useEpisodes: titles, overviews, stills, runtimes). */
     @Throws(Exception::class)
@@ -228,7 +273,8 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
                 overview = e.nonBlank("overview"),
                 thumbnail = image(e.str("still_path"), "w500"),
                 runtimeMinutes = e.int("runtime"),
-                seasonPoster = seasonPoster
+                seasonPoster = seasonPoster,
+                rating = score(e)
             )
         }
     }

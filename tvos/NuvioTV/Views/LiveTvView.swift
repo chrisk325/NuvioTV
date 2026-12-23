@@ -80,7 +80,7 @@ struct LiveTvView: View {
         let groups = state.groups
         let current = groups.first { $0.name == selectedGroup } ?? groups.first ?? LiveTvGroup(name: "", channels: [])
         return HStack(alignment: .top, spacing: 0) {
-            List {
+            GlassList {
                 Section {
                     Button { showSources = true } label: { Label("Sources", systemImage: "slider.horizontal.3") }
                     Button { Task { try? await app.core.loadLiveTv(force: true) } } label: {
@@ -96,15 +96,16 @@ struct LiveTvView: View {
                             HStack {
                                 Text(group.name).lineLimit(1)
                                 Spacer()
-                                Text("\(group.channels.count)").foregroundStyle(.secondary)
+                                Text("\(group.channels.count)").font(.caption).glassBadge()
                             }
                         }
+                        .buttonStyle(GlassRowButtonStyle(isSelected: group.name == current.name))
                     }
                 }
                 if !state.errors.isEmpty {
                     Section("Problems") {
                         ForEach(Array(state.errors.enumerated()), id: \.offset) { _, message in
-                            Text(message).font(.caption).foregroundStyle(.secondary)
+                            Text(message).font(.caption).foregroundStyle(.secondary).glassRow()
                         }
                     }
                 }
@@ -112,7 +113,7 @@ struct LiveTvView: View {
             .frame(width: 560)
             .focusSection()
 
-            List {
+            GlassList {
                 Section(current.name) {
                     ForEach(Array(current.channels.enumerated()), id: \.offset) { index, channel in
                         Button {
@@ -176,6 +177,8 @@ struct ChannelRow: View {
             // Logos decoded small: thousands of channels at full size ran the Apple TV out of memory.
             RemoteImage(url: channel.logoUrl, contentMode: .fit, maxPixel: 240)
                 .frame(width: 120, height: 68)
+                .padding(8)
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(channel.name).font(.headline).lineLimit(1)
@@ -214,9 +217,9 @@ struct ChannelGuideView: View {
     var body: some View {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let programmes = app.core.liveTv.programmes(channel: channel)
-        List {
+        GlassList {
             Section(channel.name) {
-                if programmes.isEmpty { Text("No guide data for this channel").foregroundStyle(.secondary) }
+                if programmes.isEmpty { Text("No guide data for this channel").foregroundStyle(.secondary).glassRow() }
                 ForEach(Array(programmes.enumerated()), id: \.offset) { _, programme in
                     let isPast = programme.stopEpochMs < now
                     Button {
@@ -235,7 +238,7 @@ struct ChannelGuideView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(programme.title).font(.headline)
-                                    if programme.isOnAir(nowMs: now) { Text("ON NOW").font(.caption2.bold()).foregroundStyle(.red) }
+                                    if programme.isOnAir(nowMs: now) { Text("ON NOW").font(.caption2.bold()).foregroundStyle(.white).glassBadge(tint: .red.opacity(0.75), vertical: 3) }
                                     if isPast && channel.hasCatchup { Image(systemName: "play.circle").foregroundStyle(.secondary) }
                                 }
                                 if let description = programme.description_ {
@@ -266,9 +269,9 @@ struct LiveTvSourcesView: View {
     @State private var epg = ""
 
     var body: some View {
-        List {
+        GlassList {
             Section("Sources") {
-                if app.core.liveTv.sources.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+                if app.core.liveTv.sources.isEmpty { Text("None yet").foregroundStyle(.secondary).glassRow() }
                 ForEach(app.core.liveTv.sources, id: \.id) { source in
                     HStack {
                         VStack(alignment: .leading) {
@@ -280,7 +283,9 @@ struct LiveTvSourcesView: View {
                             app.core.liveTv.removeSource(id: source.id)
                             revision += 1
                         }
+                        .buttonStyle(GlassCapsuleButtonStyle())
                     }
+                    .glassRow()
                 }
             }
             Section("Add a source") {

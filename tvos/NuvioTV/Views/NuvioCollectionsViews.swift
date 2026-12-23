@@ -56,7 +56,7 @@ struct CollectionFolderTile: View {
                     .frame(width: size.width, height: size.height)
                     .clipped()
             }
-            .buttonStyle(.card)
+            .buttonStyle(GlassCardStyle())
 
             if !folder.hideTitle {
                 Text(folder.title)
@@ -191,7 +191,7 @@ struct CollectionFolderView: View {
         } else if loading.contains(index) {
             VStack(alignment: .leading) {
                 Text(title).font(.headline)
-                ProgressView().padding(30)
+                GlassSpinner().padding(30)
             }
             .padding(.horizontal, 60)
         }
@@ -255,7 +255,7 @@ struct CollectionFolderView: View {
         let indices = sourceIndices(forTab: selectedTab)
         if shown.isEmpty {
             if indices.contains(where: { loading.contains($0) || items[$0] == nil }) && indices.contains(where: { errors[$0] == nil }) {
-                ProgressView().frame(maxWidth: .infinity).padding(60)
+                GlassSpinner().frame(maxWidth: .infinity).padding(60)
             } else {
                 MessageView(title: "Nothing here",
                             message: indices.compactMap { errors[$0] }.first,
@@ -310,7 +310,7 @@ struct NuvioCollectionsSettingsView: View {
     @State private var confirmRemove = false
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 TextField("Paste collections JSON or a link to it", text: $input)
                     .autocorrectionDisabled()

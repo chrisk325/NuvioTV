@@ -14,9 +14,9 @@ struct MediaServersView: View {
     @State private var message: String?
 
     var body: some View {
-        List {
+        GlassList {
             Section("Servers") {
-                if app.core.mediaServers.servers.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+                if app.core.mediaServers.servers.isEmpty { Text("None yet").foregroundStyle(.secondary).glassRow() }
                 ForEach(app.core.mediaServers.servers, id: \.id) { server in
                     HStack {
                         VStack(alignment: .leading) {
@@ -29,7 +29,9 @@ struct MediaServersView: View {
                             app.serversChanged()
                             revision += 1
                         }
+                        .buttonStyle(GlassCapsuleButtonStyle())
                     }
+                    .glassRow()
                 }
             }
             Section("Add a server") {
@@ -55,7 +57,7 @@ struct MediaServersView: View {
                 }
                 .disabled(address.isEmpty || username.isEmpty || isSigningIn)
             }
-            if let message { Section { Text(message).foregroundStyle(.red) } }
+            if let message { Section { Text(message).foregroundStyle(.red).glassRow() } }
         }
         .id(revision)
         .navigationTitle("Media servers")
@@ -79,7 +81,7 @@ struct ServerLibraryRow: View {
                 // never ran and Home stayed blank with only a media server set up.
                 VStack(alignment: .leading) {
                     Text(title).font(.headline).padding(.horizontal, 60)
-                    ProgressView().padding(60)
+                    GlassSpinner().padding(60)
                 }
             }
         }
@@ -126,7 +128,7 @@ struct ServerLibraryGridView: View {
                 }
             }
             .padding(60)
-            if isLoading { ProgressView().padding() }
+            if isLoading { GlassSpinner().padding() }
             if !isLoading && items.isEmpty && !hasMore {
                 MessageView(title: "Nothing in this library", systemImage: "film.stack")
             }
@@ -186,7 +188,7 @@ struct ServerCollectionGridView: View {
                 }
             }
             .padding(60)
-            if isLoading { ProgressView().padding() }
+            if isLoading { GlassSpinner().padding() }
             if !isLoading && items.isEmpty && !hasMore {
                 MessageView(title: failed ? "Couldn't load this collection" : "This collection is empty",
                             systemImage: "square.stack")

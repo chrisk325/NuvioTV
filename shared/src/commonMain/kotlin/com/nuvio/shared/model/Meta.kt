@@ -165,7 +165,9 @@ data class Video(
     val runtimeMinutes: Int = 0,
     val available: Boolean? = null,
     /** Poster of this episode's season (add-on seasonPoster / season_poster_path, or TMDB). */
-    val seasonPoster: String? = null
+    val seasonPoster: String? = null,
+    /** Score out of ten ("8.4") from TMDB, when TMDB supplies the episodes. */
+    val rating: String? = null
 ) {
     val isReleased: Boolean
         get() = available != false && !isReleaseInFuture(released)

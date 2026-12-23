@@ -361,7 +361,7 @@ struct UsenetPhoneSetupSheet: View {
             if let url = server.url {
                 QRCodeView(text: url, size: 380)
             } else {
-                ProgressView().frame(width: 412, height: 412)
+                GlassSpinner().frame(width: 412, height: 412)
             }
             VStack(alignment: .leading, spacing: 24) {
                 Text("Set up from phone").font(.title2).bold()
@@ -383,6 +383,7 @@ struct UsenetPhoneSetupSheet: View {
             .frame(maxWidth: 900, alignment: .leading)
         }
         .padding(80)
+        .glassPanel(cornerRadius: 48)
         .onAppear { server.start() }
         .onDisappear {
             server.stop()

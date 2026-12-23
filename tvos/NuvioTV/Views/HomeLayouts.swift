@@ -53,7 +53,7 @@ struct HeroCarousel: View {
                         .clipped()
                     .background(FocusReporter { isFocused = true })
                 }
-                .buttonStyle(.card)
+                .buttonStyle(GlassCardStyle(cornerRadius: 36, scale: 1.015))
                 .onMoveCommand { direction in
                     switch direction {
                     case .left: step(-1)
@@ -68,6 +68,7 @@ struct HeroCarousel: View {
                             .frame(width: i == index ? 36 : 12, height: 8)
                     }
                 }
+                .glassBadge(vertical: 8)
                 .padding(.leading, 20)
             }
             .padding(.horizontal, 60)
@@ -185,6 +186,7 @@ struct FullBleedHero: View {
                                 .frame(width: i == model.index ? 36 : 10, height: 8)
                         }
                     }
+                    .glassBadge(vertical: 8)
                 }
                 .padding(.leading, 60)
                 .padding(.bottom, 20)
@@ -212,7 +214,7 @@ struct FullBleedHero: View {
     }
 }
 
-/// No card lift for the hero: focus brightens its text and shows a thin line under it instead.
+/// No card lift for the hero: focus puts a pane of glass behind its text.
 private struct FullBleedHeroStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         HeroSurface(configuration: configuration)
@@ -225,6 +227,15 @@ private struct FullBleedHeroStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .opacity(isFocused ? 1 : 0.82)
+                .background {
+                    if isFocused {
+                        Color.clear
+                            .glassPanel(tint: .black.opacity(0.15))
+                            .padding(.leading, 30)
+                            .frame(maxWidth: 940)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                 .scaleEffect(configuration.isPressed ? 0.99 : (isFocused ? 1.01 : 1), anchor: .bottomLeading)
                 .animation(.easeOut(duration: 0.2), value: isFocused)
         }
@@ -310,6 +321,7 @@ struct HeroRatings: View {
         Group {
             if !ratings.isEmpty {
                 RatingsRow(ratings: ratings, iconHeight: 28)
+                    .glassBadge(horizontal: 20, vertical: 9)
                     // Never squeezed out of a hero of fixed height.
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
@@ -521,15 +533,14 @@ private struct GridSection: View {
                             }
                             .frame(width: landscape ? PosterGrid.landscapeWidth : PosterGrid.portraitWidth,
                                    height: landscape ? PosterGrid.landscapeWidth * 9 / 16 : 326)
-                            .background(Color.white.opacity(0.08))
                         }
-                        .buttonStyle(.card)
+                        .buttonStyle(GlassCardStyle(filled: true))
                     }
                     .padding(.horizontal, 60)
                 }
                 .focusSection()
             } else if !state.loaded {
-                ProgressView().padding(60)
+                GlassSpinner().padding(60)
             }
         }
         .task(id: slot.key) { await feed.ensureLoaded(slot, core: app.core) }
@@ -701,7 +712,7 @@ struct ModernHomeView: View {
     }
 }
 
-/// Modern hero when focused: a soft frosted panel behind the title info (no rim, no animation).
+/// Modern hero when focused: a pane of glass behind the title info (no rim, no animation).
 struct ModernHeroStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Panel(configuration: configuration)
@@ -713,12 +724,9 @@ struct ModernHeroStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .background(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(Color.black.opacity(isFocused ? 0.35 : 0))
-                        .background(.ultraThinMaterial.opacity(isFocused ? 1 : 0),
-                                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                )
+                .background {
+                    if isFocused { Color.clear.glassPanel(cornerRadius: 28) }
+                }
                 .opacity(configuration.isPressed ? 0.85 : 1)
         }
     }

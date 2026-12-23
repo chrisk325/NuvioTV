@@ -14,7 +14,7 @@ struct CalendarView: View {
                                 message: "Shows in your library, Continue Watching or Trakt watchlist will appear here when new episodes air.",
                                 systemImage: "calendar")
                 } else {
-                    List {
+                    GlassList {
                         ForEach(groupedDays(entries), id: \.title) { group in
                             Section(group.title) {
                                 ForEach(Array(group.entries.enumerated()), id: \.offset) { _, entry in

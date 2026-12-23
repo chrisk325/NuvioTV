@@ -1,21 +1,39 @@
 import SwiftUI
 import NuvioShared
 
-/// Focus anchors on the details page. Moving up out of a horizontal row (cast, collection) nested
-/// in the vertical scroll often finds nothing on tvOS when the target is off screen, so those rows
-/// send focus to these explicitly.
+/// The rows under the hero, in the Android app's order (Cinema style).
+enum DetailRow: Hashable {
+    case episodes, trailers, related, collection, people, watch, about
+}
+
+/// Focus anchors on the details page. Moving up out of a horizontal row nested in the vertical
+/// scroll often finds nothing on tvOS when the target is off screen, so the rows send focus to
+/// these explicitly.
 enum DetailFocus: Hashable {
-    case play, people
+    case play, page
     /// One per episode card (stable: every card always carries its own value).
     case episode(String)
+    /// A card of one of the other rows, by its position.
+    case item(DetailRow, Int)
+}
+
+/// A focus binding with the value a card answers to.
+struct DetailAnchor {
+    let binding: FocusState<DetailFocus?>.Binding
+    let value: DetailFocus
+}
+
+/// The card last focused in each row, so Up from the row below returns to it. A plain class: a
+/// focus move must not redraw the page.
+final class DetailFocusMemory {
+    var index: [DetailRow: Int] = [:]
 }
 
 extension View {
-    /// Binds `.focused` only when a binding is given and the condition holds.
     @ViewBuilder
-    func detailFocus(_ binding: FocusState<DetailFocus?>.Binding?, _ value: DetailFocus, when condition: Bool = true) -> some View {
-        if let binding, condition {
-            self.focused(binding, equals: value)
+    func detailAnchor(_ anchor: DetailAnchor?) -> some View {
+        if let anchor {
+            self.focused(anchor.binding, equals: anchor.value)
         } else {
             self
         }
@@ -44,9 +62,23 @@ extension View {
     }
 }
 
+/// Measurements of the Android app's Cinema details page (its dp are two points here).
+private enum DetailSize {
+    static let side: CGFloat = 80
+    static let gap: CGFloat = 40
+    /// How much of the first row shows under the hero.
+    static let peek: CGFloat = 100
+    static let buttonsBottom: CGFloat = 63
+    static let button: CGFloat = 88
+    static let textWidth: CGFloat = 1240
+    static let poster: CGFloat = 260
+    static let person: CGFloat = 260
+}
+
 struct DetailView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     let preview: MetaPreview
     /// Continue Watching: open on this episode (its season, its card focused on the lower screen).
     var initialEpisode: EpisodeTarget? = nil
@@ -58,94 +90,92 @@ struct DetailView: View {
     @State private var selectedSeason: Int32 = 1
     @State private var details: DetailContent?
     @State private var ratings: [ExternalRating] = []
+    @State private var upcoming: UpcomingEpisode?
     @State private var trailer: PlaybackRequest?
     @State private var isLoadingTrailer = false
     /// No playable trailer came back (none found, or the trailer service didn't answer).
     @State private var trailerFailed = false
     @FocusState private var focus: DetailFocus?
+    @State private var memory = DetailFocusMemory()
     /// The episode card last focused; Up from the rows below returns to it.
     @State private var lastEpisodeId: String?
-    /// Two screens, as in the Apple TV app: the hero (info + buttons over sharp artwork), and below
-    /// it episodes / cast / more over blurred artwork. The logo glides between the two.
+    /// Two screens: the hero (info + buttons over sharp artwork), and below it the rows over
+    /// blurred artwork. The title glides between the two.
     @State private var showLower = false
     @Namespace private var logoSpace
-    /// Episode whose full description is shown (tap and hold on an episode card).
+    /// Episode whose full description is shown.
     @State private var episodeInfo: Video?
+    /// The whole synopsis; holds where focus goes back to.
+    @State private var popupReturn: DetailFocus?
     /// MDBList "Lists" picker (signed in to MDBList).
     @State private var showMdbLists = false
+    @StateObject private var theme = ThemeMusicPlayer()
+
+    private var hasOverlay: Bool { episodeInfo != nil || popupReturn != nil }
 
     var body: some View {
-        Group {
-            if let meta {
-                content(meta)
-            } else if let error {
-                // A focusable button keeps focus out of the tab bar, so Menu goes back.
+        page
+            // Menu closes what is open, then goes from the rows to the hero, then back.
+            .onExitCommand {
+                if episodeInfo != nil {
+                    closeEpisodeInfo()
+                } else if popupReturn != nil {
+                    closePopup()
+                } else if showLower {
+                    goToHero()
+                } else {
+                    dismiss()
+                }
+            }
+            // Full-screen details: the tab bar (Home / Search / … / Settings) is hidden here and
+            // comes back on Menu.
+            .toolbar(.hidden, for: .tabBar)
+            .task(id: preview.id) { await load() }
+            .onAppear { theme.uncover() }
+            .onDisappear { theme.cover() }
+            .onReceive(NotificationCenter.default.publisher(for: .nuvioPlaybackWillStart)) { _ in theme.stop() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { theme.stop() }
+            }
+            .alert("Trailer unavailable", isPresented: $trailerFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("No playable trailer was found for this title, or the trailer service didn't answer. Try again in a moment.")
+            }
+            .fullScreenCover(item: $trailer) { request in
+                PlayerContainer(request: request).environmentObject(app)
+            }
+            .sheet(isPresented: $showMdbLists) {
+                if let meta {
+                    MdbListMembershipSheet(meta: meta) { showMdbLists = false }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        if let meta {
+            content(meta)
+        } else if let error {
+            // A focusable button keeps focus out of the tab bar, so Menu goes back.
+            VStack(spacing: 30) {
+                MessageView(title: "Couldn't load details", message: error)
+                    .frame(maxHeight: 500)
+                Button("Back") { dismiss() }
+            }
+        } else {
+            ZStack {
+                FullScreenBackdrop(url: preview.backdropUrl, opacity: 0.3)
                 VStack(spacing: 30) {
-                    MessageView(title: "Couldn't load details", message: error)
-                        .frame(maxHeight: 500)
-                    Button("Back") { dismiss() }
-                }
-            } else {
-                ZStack {
-                    FullScreenBackdrop(url: preview.backdropUrl, opacity: 0.3)
-                    VStack(spacing: 30) {
-                        LoadingView()
-                            .frame(maxHeight: 300)
-                        Button("Cancel") { dismiss() }
-                    }
+                    LoadingView()
+                        .frame(maxHeight: 300)
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
-        // Menu on the lower screen goes back to the hero first.
-        .onExitCommand {
-            if episodeInfo != nil {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { episodeInfo = nil }
-            } else if showLower {
-                goToHero()
-            } else {
-                dismiss()
-            }
-        }
-        // Full-screen details: the tab bar (Home / Search / … / Settings) is hidden here and
-        // comes back on Menu.
-        .toolbar(.hidden, for: .tabBar)
-        .task(id: preview.id) { await load() }
-        .alert("Trailer unavailable", isPresented: $trailerFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("No playable trailer was found for this title, or the trailer service didn't answer. Try again in a moment.")
-        }
-        .fullScreenCover(item: $trailer) { request in
-            PlayerContainer(request: request).environmentObject(app)
-        }
     }
 
-    private func playTrailer(_ meta: Meta) {
-        isLoadingTrailer = true
-        Task { @MainActor in
-            defer { isLoadingTrailer = false }
-            let keys: [String] = [] // TMDB trailers are already merged into meta.trailerYtIds
-            guard let url = (try? await app.core.trailerUrl(meta: meta, tmdbKeys: keys)) ?? nil else {
-                trailerFailed = true
-                return
-            }
-            var request = PlaybackRequest(url: url, headers: app.core.trailerHeaders(url: url), meta: meta, video: nil, videoId: meta.id,
-                                          title: "\(meta.name) · Trailer", startPositionMs: 0)
-            request.isTrailer = true
-            trailer = request
-        }
-    }
-
-    private func infoLine(_ meta: Meta) -> String {
-        var line = meta.infoLine
-        if let tmdbRating = details?.tmdbRating, !ratings.contains(where: { $0.source == "tmdb" }) {
-            line += "  ·  TMDB \(tmdbRating)"
-        }
-        if meta.isSeriesLike, !meta.networks.isEmpty {
-            line += "  ·  " + meta.networks.prefix(2).joined(separator: ", ")
-        }
-        return line
-    }
+    // MARK: Loading
 
     @MainActor
     private func load() async {
@@ -166,6 +196,7 @@ struct DetailView: View {
             } else {
                 selectedSeason = seasons.first ?? 1
             }
+            upcoming = UpcomingEpisode.find(in: loaded, provided: nil)
             meta = loaded
             if let target {
                 // Straight to the episodes screen with that episode's card focused.
@@ -174,10 +205,12 @@ struct DetailView: View {
                 showLower = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focus = .episode(target.id) }
             }
+            startThemeMusic(loaded)
             // Add-on meta shows immediately; the merged version (TMDB groups that are enabled,
             // add-on data for the rest) replaces it when ready. Kotlin suspend calls stay on the
             // main thread, so no `async let`.
             if let merged = try? await app.core.details(meta: loaded) {
+                upcoming = UpcomingEpisode.find(in: merged.meta, provided: merged.nextEpisode)
                 details = merged
                 meta = merged.meta
             }
@@ -186,6 +219,41 @@ struct DetailView: View {
             ratings = (try? await app.core.ratings(meta: meta ?? loaded)) ?? []
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// The title's theme, looked up once per visit.
+    private func startThemeMusic(_ meta: Meta) {
+        let player = theme
+        let core = app.core
+        Task { @MainActor in
+            guard let link = (try? await core.themeMusicUrl(meta: meta)) ?? nil else { return }
+            player.start(link)
+        }
+    }
+
+    /// The title's trailer, or with [key] one from the Trailers row.
+    private func playTrailer(_ meta: Meta, key: String? = nil) {
+        guard !isLoadingTrailer else { return }
+        theme.stop()
+        isLoadingTrailer = true
+        Task { @MainActor in
+            defer { isLoadingTrailer = false }
+            let found: String?
+            if let key {
+                found = (try? await app.core.trailerUrlForKey(meta: meta, key: key)) ?? nil
+            } else {
+                let keys = details?.trailers.map(\.key) ?? []
+                found = (try? await app.core.trailerUrl(meta: meta, tmdbKeys: keys)) ?? nil
+            }
+            guard let url = found else {
+                trailerFailed = true
+                return
+            }
+            var request = PlaybackRequest(url: url, headers: app.core.trailerHeaders(url: url), meta: meta, video: nil, videoId: meta.id,
+                                          title: "\(meta.name) · Trailer", startPositionMs: 0)
+            request.isTrailer = true
+            trailer = request
         }
     }
 
@@ -200,11 +268,39 @@ struct DetailView: View {
         }
     }
 
+    // MARK: Moving between the rows
+
     private func hasEpisodes(_ meta: Meta) -> Bool {
         meta.isSeriesLike && !meta.videos.isEmpty
     }
 
-    /// Where "up" goes from rows below the cast: the cast row, else episodes, else Play.
+    /// The rows this title has, top to bottom.
+    private func rows(_ meta: Meta) -> [DetailRow] {
+        var result: [DetailRow] = []
+        if hasEpisodes(meta) { result.append(.episodes) }
+        if let details {
+            if !details.trailers.isEmpty { result.append(.trailers) }
+            if !details.recommendations.isEmpty { result.append(.related) }
+            if !details.collectionParts.isEmpty { result.append(.collection) }
+            if !details.people.isEmpty { result.append(.people) }
+        }
+        if playTarget(meta) != nil { result.append(.watch) }
+        result.append(.about)
+        return result
+    }
+
+    private func rowTitle(_ row: DetailRow) -> String {
+        switch row {
+        case .episodes: return "Episodes"
+        case .trailers: return "Trailers"
+        case .related: return "Related"
+        case .collection: return details?.collectionName ?? "Collection"
+        case .people: return "Cast & Crew"
+        case .watch: return "How to Watch"
+        case .about: return "About"
+        }
+    }
+
     /// The last focused episode of the shown season, else its first episode.
     private func episodeAnchor(_ meta: Meta) -> DetailFocus {
         let episodes = meta.episodesForSeason(season: selectedSeason)
@@ -212,290 +308,507 @@ struct DetailView: View {
         return .episode(id)
     }
 
-    private func rowAboveTarget(_ meta: Meta) -> DetailFocus {
-        if let people = details?.people, !people.isEmpty { return .people }
-        return hasEpisodes(meta) ? episodeAnchor(meta) : .play
-    }
-
-    private func hasLowerContent(_ meta: Meta) -> Bool {
-        hasEpisodes(meta) || !(details?.people.isEmpty ?? true) || !meta.cast.isEmpty
-            || !meta.director.isEmpty || !meta.writer.isEmpty
-            || !(details?.collectionParts.isEmpty ?? true) || !(details?.recommendations.isEmpty ?? true)
-            || !(details?.facts.isEmpty ?? true)
+    private func anchor(_ row: DetailRow, _ meta: Meta) -> DetailFocus {
+        row == .episodes ? episodeAnchor(meta) : .item(row, memory.index[row] ?? 0)
     }
 
     private static let pageAnimation = Animation.spring(response: 0.55, dampingFraction: 0.9)
 
-    /// Down from the hero buttons: slide to the episodes / cast screen.
+    /// Down from the hero buttons: slide to the rows.
     private func goToLower(_ meta: Meta) {
-        guard !showLower, hasLowerContent(meta) else { return }
+        guard !showLower, let first = rows(meta).first else { return }
         withAnimation(Self.pageAnimation) { showLower = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            if hasEpisodes(meta) {
-                focus = episodeAnchor(meta)
-            } else if !(details?.people.isEmpty ?? true) {
-                focus = .people
-            }
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focus = anchor(first, meta) }
     }
 
-    /// Up from the top row of the lower screen (or Menu): back to the hero.
+    /// Up from the top row (or Menu): back to the hero.
     private func goToHero() {
         guard showLower else { return }
         withAnimation(Self.pageAnimation) { showLower = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focus = .play }
     }
 
-    /// Up from a lower row: the row above, or the hero when that row was the top one.
-    private func moveUp(from meta: Meta) {
-        let target = rowAboveTarget(meta)
-        if target == .play { goToHero() } else { focus = target }
+    /// Up from a card: the row above, or the hero from the top one.
+    private func moveUp(from row: DetailRow, _ meta: Meta) {
+        let all = rows(meta)
+        guard let index = all.firstIndex(of: row), index > 0 else { return goToHero() }
+        focus = anchor(all[index - 1], meta)
     }
 
-    /// The title logo (or name), shared between the two screens so it glides from the hero's
-    /// bottom-left to the top centre of the lower screen.
+    private static let overlayAnimation = Animation.spring(response: 0.45, dampingFraction: 0.9)
+
+    private func openPopup(from origin: DetailFocus) {
+        withAnimation(Self.overlayAnimation) { popupReturn = origin }
+    }
+
+    private func closePopup() {
+        let origin = popupReturn
+        withAnimation(Self.overlayAnimation) { popupReturn = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focus = origin }
+    }
+
+    private func closeEpisodeInfo() {
+        let id = episodeInfo?.id
+        withAnimation(Self.overlayAnimation) { episodeInfo = nil }
+        if let id { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focus = .episode(id) } }
+    }
+
+    // MARK: Layout
+
+    /// The title's lettering, shared between the two screens so it glides from the hero's bottom
+    /// left to the top centre above the rows.
     @ViewBuilder
-    private func titleLogo(_ meta: Meta, compact: Bool) -> some View {
+    private func titleLogo(_ meta: Meta, centred: Bool) -> some View {
         Group {
-            if let logo = meta.logo {
+            if let logo = meta.logo, !logo.isEmpty {
                 RemoteImage(url: logo, contentMode: .fit)
             } else {
                 Text(meta.name)
-                    .font(compact ? .title2 : .largeTitle)
-                    .bold()
+                    .font(.system(size: centred ? 96 : 108, weight: .bold))
                     .lineLimit(2)
-                    .multilineTextAlignment(compact ? .center : .leading)
+                    .minimumScaleFactor(0.5)
+                    .multilineTextAlignment(centred ? .center : .leading)
             }
         }
-        .frame(maxWidth: compact ? 460 : 600, maxHeight: compact ? 100 : 200,
-               alignment: compact ? .center : .leading)
+        .frame(maxWidth: centred ? 1280 : 840, maxHeight: centred ? 200 : 220,
+               alignment: centred ? .center : .bottomLeading)
         .matchedGeometryEffect(id: "title-logo", in: logoSpace)
+        .accessibilityLabel(meta.name)
     }
 
-    @ViewBuilder
     private func content(_ meta: Meta) -> some View {
         ZStack {
-            // Hero screen: the artwork stays bright, with shading only behind the text (bottom
-            // left). Lower screen: a separate blurred copy of the artwork crossfades in.
-            FullScreenBackdrop(url: meta.backdropUrl) {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.55), location: 0),
-                        .init(color: .black.opacity(0.12), location: 0.45),
-                        .init(color: .clear, location: 0.7)
-                    ],
-                    startPoint: .leading, endPoint: .trailing
-                )
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.45),
-                        .init(color: .black.opacity(0.65), location: 1)
-                    ],
-                    startPoint: .top, endPoint: .bottom
-                )
-            }
-            .opacity(showLower ? 0 : 1)
+            // Sharp artwork, darkest at the bottom left behind the text. With the rows up, a
+            // blurred, darkened copy fades in over it.
+            FullScreenBackdrop(url: meta.backdropUrl) { heroShade }
+                .opacity(showLower ? 0 : 1)
             BlurredBackdrop(url: meta.backdropUrl)
                 .opacity(showLower ? 1 : 0)
 
-            if showLower {
-                lowerScreen(meta)
-                    .disabled(episodeInfo != nil)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
-                heroScreen(meta)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            Group {
+                if showLower {
+                    lowerScreen(meta)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    heroScreen(meta)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .disabled(hasOverlay)
 
             if let video = episodeInfo {
-                EpisodeInfoOverlay(meta: meta, video: video, isWatched: app.isWatched(meta, video)) {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { episodeInfo = nil }
-                }
-                .transition(.opacity)
-                .zIndex(10)
+                EpisodeInfoOverlay(meta: meta, video: video, isWatched: app.isWatched(meta, video)) { closeEpisodeInfo() }
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
+            if popupReturn != nil {
+                DetailsPopup(meta: meta, facts: details?.facts ?? []) { closePopup() }
+                    .transition(.opacity)
+                    .zIndex(11)
             }
         }
     }
 
-    /// First screen: title info and buttons at the bottom left over the sharp artwork.
+    @ViewBuilder
+    private var heroShade: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0.7), location: 0),
+                .init(color: .black.opacity(0.35), location: 0.4),
+                .init(color: .clear, location: 0.72)
+            ],
+            startPoint: .bottomLeading, endPoint: .topTrailing
+        )
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0.5),
+                .init(color: .black.opacity(0.6), location: 1)
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
+
+    // MARK: Hero
+
+    /// First screen: title, facts, synopsis and buttons at the bottom left over the sharp
+    /// artwork, with the top of the first row showing at the edge of the screen.
     private func heroScreen(_ meta: Meta) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            hero(meta)
-            if hasLowerContent(meta) {
-                HStack(spacing: 10) {
-                    Text(hasEpisodes(meta) ? "Episodes" : "More")
-                    Image(systemName: "chevron.down")
-                }
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 80)
-                .padding(.top, 28)
+            titleLogo(meta, centred: false)
+                .padding(.bottom, 28)
+            heroFacts(meta)
+            heroText(meta)
+            HStack(alignment: .bottom, spacing: 40) {
+                heroButtons(meta)
+                Spacer(minLength: 0)
+                starring(meta)
             }
+            .padding(.top, 33)
+            .padding(.bottom, DetailSize.buttonsBottom)
+            peek(meta)
+                .frame(height: DetailSize.peek, alignment: .top)
         }
-        .padding(.bottom, 60)
+        .padding(.horizontal, DetailSize.side)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .ignoresSafeArea()
+        .defaultFocus($focus, .play)
     }
 
-    /// Second screen: logo on top, then episodes, cast and the rest, over blurred artwork.
-    private func lowerScreen(_ meta: Meta) -> some View {
-        ScrollViewReader { proxy in
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 40) {
-                titleLogo(meta, compact: true)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 20)
-                if hasEpisodes(meta) {
-                    EpisodesSection(meta: meta, selectedSeason: $selectedSeason, focus: $focus,
-                                    scrollTarget: scrollToEpisode,
-                                    onShowInfo: { video in
-                                        withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { episodeInfo = video }
-                                    },
-                                    lastFocusedId: $lastEpisodeId, onMoveUpFromTop: { goToHero() })
-                }
-                if let people = details?.people, !people.isEmpty {
-                    PeopleRow(title: "Cast", people: people, linksToTmdb: app.core.tmdb.isConfigured, focus: $focus,
-                              onMoveUp: { if hasEpisodes(meta) { focus = episodeAnchor(meta) } else { goToHero() } })
-                } else if !meta.cast.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Cast").font(.headline)
-                        Text(meta.cast.prefix(12).joined(separator: ", "))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 80)
-                }
-                if !meta.director.isEmpty || !meta.writer.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !meta.director.isEmpty {
-                            Text("Director: \(meta.director.joined(separator: ", "))")
-                        }
-                        if !meta.writer.isEmpty {
-                            Text("Writer: \(meta.writer.prefix(4).joined(separator: ", "))")
-                        }
-                        if !meta.productionCompanies.isEmpty {
-                            Text("Production: \(meta.productionCompanies.prefix(3).joined(separator: ", "))")
-                        }
-                    }
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 80)
-                }
-                // Details table + related titles form their own "page": landing on it (the table
-                // or the tabs) scrolls its top into view, so the table is never cut in half.
-                if let details, !details.facts.isEmpty || !details.recommendations.isEmpty || !details.collectionParts.isEmpty {
-                    let hasRelated = !details.recommendations.isEmpty || !details.collectionParts.isEmpty
-                    let showPage = {
-                        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(Self.bottomPageId, anchor: .top) }
-                    }
-                    VStack(alignment: .leading, spacing: 40) {
-                        if !details.facts.isEmpty {
-                            DetailFactsTable(title: meta.isSeriesLike ? "Show Details" : "Movie Details", facts: details.facts,
-                                             focusable: !hasRelated, onFocus: showPage, onMoveUp: { moveUp(from: meta) })
-                        }
-                        if hasRelated {
-                            RelatedTitlesSection(details: details, onMoveUp: { moveUp(from: meta) }, onTabFocus: showPage)
-                        }
-                    }
-                    .padding(.top, 40)
-                    .id(Self.bottomPageId)
+    /// The first row's heading (or the season tabs), as the start of the page below.
+    @ViewBuilder
+    private func peek(_ meta: Meta) -> some View {
+        let first = rows(meta).first ?? .about
+        if first == .episodes {
+            HStack(spacing: 16) {
+                ForEach(meta.seasons().prefix(8).map { $0.int32Value }, id: \.self) { season in
+                    Text(season == 0 ? "Specials" : "Season \(season)")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 14)
+                        .glassControl(in: Capsule(), focused: false, selected: season == selectedSeason)
                 }
             }
-            .padding(.bottom, 80)
-        }
+            .opacity(0.85)
+        } else {
+            Text(rowTitle(first)).font(.system(size: 38, weight: .bold)).opacity(0.85)
         }
     }
 
-    private static let bottomPageId = "detailsBottomPage"
+    /// "TV Show · Drama · Crime" with the IMDb and TMDB scores.
+    private func heroFacts(_ meta: Meta) -> some View {
+        let kind = meta.isSeriesLike ? "TV Show" : "Movie"
+        let hasImdb = ratings.contains { $0.source == "imdb" }
+        let hasTmdb = ratings.contains { $0.source == "tmdb" }
+        return HStack(spacing: 16) {
+            Text(([kind] + meta.genres.prefix(2)).joined(separator: " · "))
+                .font(.system(size: 32, weight: .semibold))
+                .lineLimit(1)
+            if !hasImdb, let score = meta.imdbRating, !score.isEmpty {
+                factBadge(meta.ratingSource == "tmdb" ? "TMDB \(Self.percent(score))" : "IMDb \(score)")
+            }
+            if !hasTmdb, meta.ratingSource != "tmdb", let score = details?.tmdbRating {
+                factBadge("TMDB \(Self.percent(score))")
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.7), radius: 6, y: 1)
+        .padding(.bottom, 20)
+    }
+
+    private func factBadge(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 24, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .glassBadge()
+    }
+
+    /// "8.1" → "81".
+    private static func percent(_ score: String) -> String {
+        Double(score).map { String(Int(($0 * 10).rounded())) } ?? score
+    }
 
     @ViewBuilder
-    private func hero(_ meta: Meta) -> some View {
-        VStack(alignment: .leading, spacing: 24) {
-            titleLogo(meta, compact: false)
-            // White with a soft shadow so it reads on bright artwork (was the dim secondary grey).
-            Text(infoLine(meta))
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.85), radius: 6, x: 0, y: 1)
-            if !ratings.isEmpty {
-                RatingsRow(ratings: ratings)
-                    .shadow(color: .black.opacity(0.85), radius: 6, x: 0, y: 1)
+    private func heroText(_ meta: Meta) -> some View {
+        // With the ratings shown, the tagline and synopsis give up a line each so the buttons
+        // stay on screen.
+        let roomy = ratings.isEmpty
+        VStack(alignment: .leading, spacing: 0) {
+            if !roomy {
+                RatingsRow(ratings: ratings, iconHeight: 48, textSize: 30)
+                    .padding(.bottom, 26)
             }
-            if let tagline = details?.tagline {
-                Text(tagline).font(.callout).italic()
-                    .foregroundStyle(.white.opacity(0.9))
-                    .shadow(color: .black.opacity(0.85), radius: 6, x: 0, y: 1)
+            if let tagline = details?.tagline, !tagline.isEmpty {
+                Text(tagline)
+                    .font(.system(size: 42, weight: .bold))
+                    .italic()
+                    .lineLimit(roomy ? 2 : 1)
+                    .padding(.bottom, 16)
             }
             if let description = meta.description_, !description.isEmpty {
-                ExpandableDescription(text: description)
+                Text(description)
+                    .font(.system(size: 34, weight: .medium))
+                    .lineSpacing(6)
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(roomy ? 3 : 2)
             }
-            // Down from any button slides to the episodes / cast screen (handled on each button:
-            // move commands only reach the focused control).
-            HStack(spacing: 30) {
-                playButton(meta)
-                    .onMoveDown { goToLower(meta) }
-                if !meta.isSeriesLike {
-                    let watched = app.isWatched(meta, nil)
-                    Button {
-                        app.core.setWatched(meta: meta, video: nil, isWatched: !watched)
-                    } label: {
-                        Label(watched ? "Watched" : "Mark watched", systemImage: watched ? "eye.fill" : "eye")
-                    }
-                    .onMoveDown { goToLower(meta) }
-                }
-                if app.core.hasTrailerApi && !meta.trailerYtIds.isEmpty {
-                    Button {
-                        playTrailer(meta)
-                    } label: {
-                        Label(isLoadingTrailer ? "Loading…" : "Trailer", systemImage: "film")
-                    }
-                    .disabled(isLoadingTrailer)
-                    .onMoveDown { goToLower(meta) }
-                }
-                Button {
-                    app.toggleLibrary(meta)
-                } label: {
-                    Label(
-                        app.isInLibrary(meta.id) ? "In Library" : "Add to Library",
-                        systemImage: app.isInLibrary(meta.id) ? "checkmark" : "plus"
-                    )
-                }
-                .onMoveDown { goToLower(meta) }
-                if app.core.mdbListTracker.isConnected {
-                    Button {
-                        showMdbLists = true
-                    } label: {
-                        Label("Lists", systemImage: "list.bullet")
-                    }
-                    .onMoveDown { goToLower(meta) }
-                    .sheet(isPresented: $showMdbLists) {
-                        MdbListMembershipSheet(meta: meta) { showMdbLists = false }
-                    }
-                }
+            dateLine(meta)
+            if let upcoming {
+                NextEpisodePill(episode: upcoming).padding(.top, 24)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusSection()
         }
-        .padding(.horizontal, 80)
-        // Play first, not the "Show more" pill above it.
-        .defaultFocus($focus, .play)
+        .foregroundStyle(.white)
+        .frame(maxWidth: DetailSize.textWidth, alignment: .leading)
+        .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
+    }
+
+    /// "2022 · 46m · Returning", the age rating and the original language.
+    @ViewBuilder
+    private func dateLine(_ meta: Meta) -> some View {
+        let parts = dateParts(meta)
+        let labels = badges(meta)
+        if !parts.isEmpty || !labels.isEmpty {
+            HStack(spacing: 14) {
+                if !parts.isEmpty {
+                    Text(parts.joined(separator: " · "))
+                        .font(.system(size: 30))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                }
+                ForEach(labels, id: \.self) { factBadge($0) }
+            }
+            .padding(.top, 18)
+        }
+    }
+
+    private func dateParts(_ meta: Meta) -> [String] {
+        var parts: [String] = []
+        let exact = meta.isSeriesLike ? nil : EpisodeFormat.date(details?.releaseDate ?? meta.released)
+        if let date = exact ?? meta.releaseInfo, !date.isEmpty { parts.append(date) }
+        if let runtime = meta.runtime, !runtime.isEmpty { parts.append(RuntimeText.pretty(runtime)) }
+        if let status = meta.status?.lowercased(), ["continuing", "returning series"].contains(status) { parts.append("Returning") }
+        return parts
+    }
+
+    private func badges(_ meta: Meta) -> [String] {
+        var result: [String] = []
+        if let age = meta.ageRating?.trimmingCharacters(in: .whitespaces), !age.isEmpty { result.append(age) }
+        if let language = meta.language?.trimmingCharacters(in: .whitespaces), (2...3).contains(language.count) {
+            result.append(language.uppercased())
+        }
+        return result
+    }
+
+    /// "Starring …" and "Director …" at the bottom right.
+    @ViewBuilder
+    private func starring(_ meta: Meta) -> some View {
+        let crew: Set<String> = ["Creator", "Director", "Writer", "Screenplay"]
+        let people = (details?.people ?? []).filter { !crew.contains($0.role ?? "") }.map(\.name)
+        let names = (people.isEmpty ? meta.cast : people).prefix(3).joined(separator: ", ")
+        let directors = meta.director.prefix(2).joined(separator: ", ")
+        VStack(alignment: .leading, spacing: 6) {
+            if !names.isEmpty { credit("Starring", names) }
+            if !directors.isEmpty { credit("Director", directors) }
+        }
+        .font(.system(size: 28, weight: .medium))
+        .frame(width: 520, alignment: .leading)
+        .shadow(color: .black.opacity(0.7), radius: 6, y: 1)
+    }
+
+    private func credit(_ label: String, _ names: String) -> some View {
+        (Text(label + " ").foregroundColor(.white.opacity(0.6)) + Text(names).foregroundColor(.white))
+            .lineLimit(2)
+    }
+
+    /// Down from any button slides to the rows (handled on each button: move commands only reach
+    /// the focused control).
+    private func heroButtons(_ meta: Meta) -> some View {
+        HStack(spacing: 28) {
+            playButton(meta)
+            if app.core.hasTrailerApi && (!meta.trailerYtIds.isEmpty || !(details?.trailers.isEmpty ?? true)) {
+                Button(isLoadingTrailer ? "Loading…" : "Trailer") { playTrailer(meta) }
+                    .buttonStyle(HeroPillStyle())
+                    .onMoveDown { goToLower(meta) }
+            }
+            let inLibrary = app.isInLibrary(meta.id)
+            roundButton(inLibrary ? "Remove from library" : "Add to library", inLibrary ? "checkmark" : "plus", meta) {
+                app.toggleLibrary(meta)
+            }
+            roundButton("Read more", "text.alignleft", meta) { openPopup(from: .page) }
+                .focused($focus, equals: .page)
+            if !meta.isSeriesLike {
+                let watched = app.isWatched(meta, nil)
+                roundButton(watched ? "Mark as unwatched" : "Mark as watched", watched ? "eye.fill" : "eye", meta, selected: watched) {
+                    app.core.setWatched(meta: meta, video: nil, isWatched: !watched)
+                }
+            }
+            if app.core.mdbListTracker.isConnected {
+                roundButton("MDBList lists", "list.bullet", meta) { showMdbLists = true }
+            }
+        }
+        .focusSection()
+    }
+
+    private func roundButton(_ title: String, _ icon: String, _ meta: Meta, selected: Bool = false,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: icon) }
+            .buttonStyle(GlassCircleButtonStyle(size: DetailSize.button, isSelected: selected))
+            .onMoveDown { goToLower(meta) }
+    }
+
+    /// What Play and How to Watch open.
+    private func playTarget(_ meta: Meta) -> EpisodeAction? {
+        if hasEpisodes(meta) { return nextEpisodeAction(meta) }
+        let target = StreamTarget(meta: meta, video: nil)
+        let progress = app.core.progressFor(videoId: target.videoId)
+        return EpisodeAction(target: target, label: progress?.isResumable == true ? "Resume" : "Play")
     }
 
     @ViewBuilder
     private func playButton(_ meta: Meta) -> some View {
-        if meta.isSeriesLike && !meta.videos.isEmpty {
-            if let action = nextEpisodeAction(meta) {
-                NavigationLink(value: Route.streams(action.target)) {
-                    Label(action.label, systemImage: "play.fill")
-                }
-                .focused($focus, equals: .play)
+        if let action = playTarget(meta) {
+            NavigationLink(value: Route.streams(action.target)) {
+                Label(action.label, systemImage: "play.fill")
             }
-        } else {
-            let target = StreamTarget(meta: meta, video: nil)
-            let progress = app.core.progressFor(videoId: target.videoId)
-            NavigationLink(value: Route.streams(target)) {
-                Label(progress?.isResumable == true ? "Resume" : "Play", systemImage: "play.fill")
-            }
+            .buttonStyle(HeroPillStyle())
             .focused($focus, equals: .play)
+            .onMoveDown { goToLower(meta) }
+        }
+    }
+
+    // MARK: Rows
+
+    /// Second screen: the title on top, then the rows, over blurred artwork.
+    private func lowerScreen(_ meta: Meta) -> some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 44) {
+                titleLogo(meta, centred: true)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 220)
+                ForEach(rows(meta), id: \.self) { row in
+                    if row == .about { companies(meta) }
+                    lowerRow(row, meta)
+                }
+            }
+        }
+        // Same side margins as the hero: from the edge of the screen.
+        .ignoresSafeArea(edges: .horizontal)
+    }
+
+    @ViewBuilder
+    private func lowerRow(_ row: DetailRow, _ meta: Meta) -> some View {
+        switch row {
+        case .episodes:
+            EpisodesSection(meta: meta, selectedSeason: $selectedSeason, focus: $focus,
+                            scrollTarget: scrollToEpisode,
+                            onShowInfo: { video in
+                                withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { episodeInfo = video }
+                            },
+                            lastFocusedId: $lastEpisodeId, onMoveUpFromTop: { goToHero() })
+        case .trailers:
+            DetailShelf(title: rowTitle(row)) {
+                ForEach(Array((details?.trailers ?? []).enumerated()), id: \.offset) { index, item in
+                    TrailerCard(trailer: item, onFocus: { memory.index[row] = index }) { playTrailer(meta, key: item.key) }
+                        .focused($focus, equals: .item(row, index))
+                        .onMoveUp { moveUp(from: row, meta) }
+                }
+            }
+        case .related:
+            posters(row, details?.recommendations ?? [], meta)
+        case .collection:
+            posters(row, details?.collectionParts ?? [], meta)
+        case .people:
+            DetailShelf(title: rowTitle(row), spacing: 48) {
+                ForEach(Array((details?.people ?? []).enumerated()), id: \.offset) { index, person in
+                    PersonCard(person: person, linksToTmdb: app.core.tmdb.isConfigured,
+                               anchor: DetailAnchor(binding: $focus, value: .item(row, index)),
+                               onFocus: { memory.index[row] = index },
+                               onMoveUp: { moveUp(from: row, meta) })
+                }
+            }
+        case .watch:
+            howToWatch(meta)
+        case .about:
+            about(meta)
+        }
+    }
+
+    private func posters(_ row: DetailRow, _ items: [MetaPreview], _ meta: Meta) -> some View {
+        DetailShelf(title: rowTitle(row)) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                PosterCard(item: item, width: DetailSize.poster,
+                           onFocus: { _ in memory.index[row] = index },
+                           onMoveUp: { moveUp(from: row, meta) },
+                           anchor: DetailAnchor(binding: $focus, value: .item(row, index)))
+            }
+        }
+    }
+
+    /// Where the picture comes from: opens the list of sources.
+    @ViewBuilder
+    private func howToWatch(_ meta: Meta) -> some View {
+        if let action = playTarget(meta) {
+            DetailShelf(title: rowTitle(.watch)) {
+                NavigationLink(value: Route.streams(action.target)) {
+                    HStack(spacing: 22) {
+                        RemoteImage(url: meta.backdropUrl, maxPixel: ImageLoader.cardSize)
+                            .frame(width: 214, height: 118)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Your add-ons").font(.system(size: 28, weight: .semibold))
+                            Text("Choose a source").font(.system(size: 23)).opacity(0.65)
+                            Text(action.target.video?.episodeLabel ?? "Movie").font(.system(size: 23)).opacity(0.65)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(20)
+                    .frame(width: 580, height: 158)
+                }
+                .buttonStyle(GlassCardStyle(cornerRadius: 30, filled: true, scale: 1.05))
+                .focused($focus, equals: .item(.watch, 0))
+                .onMoveUp { moveUp(from: .watch, meta) }
+            }
+        }
+    }
+
+    /// Networks and studios as logos on glass.
+    @ViewBuilder
+    private func companies(_ meta: Meta) -> some View {
+        let logos = details?.companyLogos ?? [:]
+        if !meta.networks.isEmpty { companyShelf("Network", meta.networks, logos) }
+        if !meta.productionCompanies.isEmpty { companyShelf("Production", meta.productionCompanies, logos) }
+    }
+
+    private func companyShelf(_ title: String, _ names: [String], _ logos: [String: String]) -> some View {
+        DetailShelf(title: title) {
+            ForEach(Array(names.prefix(5).enumerated()), id: \.offset) { _, name in
+                Group {
+                    if let logo = logos[name] {
+                        RemoteImage(url: logo, contentMode: .fit, maxPixel: ImageLoader.cardSize)
+                            .padding(26)
+                    } else {
+                        Text(name)
+                            .font(.system(size: 26, weight: .semibold))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .padding(18)
+                    }
+                }
+                .frame(width: 300, height: 140)
+                // Studio logos are mostly dark lettering: a light glass keeps them readable.
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous),
+                             tint: .white.opacity(logos[name] == nil ? 0.08 : 0.75))
+                .accessibilityLabel(name)
+            }
+        }
+    }
+
+    /// The synopsis card (opens in full), then the facts. Ends the page.
+    private func about(_ meta: Meta) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            DetailShelf(title: rowTitle(.about)) {
+                Button { openPopup(from: .item(.about, 0)) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(meta.name).font(.system(size: 31, weight: .semibold)).lineLimit(1)
+                        Text(meta.genres.prefix(3).joined(separator: ", ")).font(.system(size: 23)).opacity(0.6).lineLimit(1)
+                        Text(meta.description_ ?? "")
+                            .font(.system(size: 24))
+                            .lineLimit(5)
+                            .multilineTextAlignment(.leading)
+                            .padding(.top, 18)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(24)
+                    .frame(width: 600, height: 300, alignment: .topLeading)
+                }
+                .buttonStyle(GlassCardStyle(cornerRadius: 30, filled: true, scale: 1.05))
+                .focused($focus, equals: .item(.about, 0))
+                .onMoveUp { moveUp(from: .about, meta) }
+            }
+            AboutFacts(meta: meta, releaseDate: details?.releaseDate)
         }
     }
 
@@ -540,10 +853,380 @@ struct DetailView: View {
     }
 }
 
+private struct EpisodeAction {
+    let target: StreamTarget
+    let label: String
+}
+
+/// Play and Trailer: a tall pill of glass.
+private struct HeroPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Pill(configuration: configuration)
+    }
+
+    private struct Pill: View {
+        let configuration: ButtonStyle.Configuration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 32, weight: .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 48)
+                .frame(height: DetailSize.button)
+                .glassControl(in: Capsule(), focused: isFocused)
+                .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.06 : 1))
+                .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 16, y: 7)
+                .animation(.easeOut(duration: 0.15), value: isFocused)
+        }
+    }
+}
+
+// MARK: - Next episode
+
+/// The next episode still to air.
+struct UpcomingEpisode {
+    let season: Int
+    let episode: Int
+    let date: Date
+    /// Whole days from today; 0 is today.
+    let days: Int
+
+    /// The earliest future episode the add-on lists, else the one TMDB names. Specials only when
+    /// nothing regular is scheduled.
+    static func find(in meta: Meta, provided: TmdbNextEpisode?) -> UpcomingEpisode? {
+        guard meta.isSeriesLike else { return nil }
+        let listed = meta.videos.compactMap { video -> UpcomingEpisode? in
+            guard let season = video.season?.int32Value, let episode = video.episode?.int32Value else { return nil }
+            return make(Int(season), Int(episode), video.released)
+        }
+        let earliest = listed.min { a, b in
+            if (a.season == 0) != (b.season == 0) { return b.season == 0 }
+            return (a.days, a.season, a.episode) < (b.days, b.season, b.episode)
+        }
+        if let earliest { return earliest }
+        guard let provided else { return nil }
+        return make(Int(provided.season), Int(provided.episode), provided.airDate)
+    }
+
+    private static func make(_ season: Int, _ episode: Int, _ raw: String?) -> UpcomingEpisode? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespaces), raw.count >= 10 else { return nil }
+        // A timestamp counts as aired from its exact instant; a plain date from that whole day.
+        let instant = raw.count > 10 ? (precise.date(from: raw) ?? plain.date(from: raw)) : nil
+        guard let date = instant ?? day.date(from: String(raw.prefix(10))) else { return nil }
+        if let instant, instant <= Date() { return nil }
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: date)).day ?? -1
+        return days < 0 ? nil : UpcomingEpisode(season: season, episode: episode, date: date, days: days)
+    }
+
+    private static let plain = ISO8601DateFormatter()
+    private static let precise: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let day: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    var code: String { String(format: "S%02dE%02d", season, episode) }
+
+    var airs: String {
+        func unit(_ count: Int, _ name: String) -> String { "Airs in \(count) \(name)\(count == 1 ? "" : "s")" }
+        switch days {
+        case ...0: return "Airs Today"
+        case 1: return "Airs Tomorrow"
+        case ..<14: return unit(days, "Day")
+        case ..<60: return unit(days / 7, "Week")
+        default: return unit(days / 30, "Month")
+        }
+    }
+
+    /// "Tue, Jan 5", with the year when it isn't this one.
+    var dateText: String {
+        let formatter = DateFormatter()
+        let sameYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
+        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "EEEdMMM" : "EEEdMMMy")
+        return formatter.string(from: date)
+    }
+}
+
+/// "S02E05 · Airs in 3 Days · Tue, Jan 5" on a pill of glass. It only informs: no focus.
+private struct NextEpisodePill: View {
+    let episode: UpcomingEpisode
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "calendar").foregroundStyle(.white.opacity(0.7))
+            Text(episode.code).bold()
+            Text("·").opacity(0.6)
+            Text(episode.airs)
+            Text("·").opacity(0.6)
+            Text(episode.dateText).foregroundStyle(.white.opacity(0.7))
+        }
+        .font(.system(size: 28, weight: .semibold))
+        .lineLimit(1)
+        .glassBadge(tint: episode.days <= 1 ? Color.white.opacity(0.14) : nil, horizontal: 28, vertical: 12)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Row pieces
+
+/// A titled horizontal row of the details page. Not lazy: Up must find a card scrolled off screen.
+private struct DetailShelf<Content: View>: View {
+    let title: String
+    var spacing: CGFloat = DetailSize.gap
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 38, weight: .bold))
+                .padding(.horizontal, DetailSize.side)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: spacing) { content() }
+                    .padding(.horizontal, DetailSize.side)
+                    .padding(.vertical, 34)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
+    }
+}
+
+/// A trailer: its picture with the name and year on it.
+private struct TrailerCard: View {
+    let trailer: TmdbTrailer
+    let onFocus: () -> Void
+    let onPlay: () -> Void
+
+    var body: some View {
+        Button(action: onPlay) {
+            ZStack(alignment: .bottomLeading) {
+                RemoteImage(url: trailer.thumbnail, maxPixel: ImageLoader.cardSize)
+                    // YouTube's still has black bars above and below: cropped away.
+                    .scaleEffect(1.3)
+                    .frame(width: 410, height: 278)
+                    .clipped()
+                LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(trailer.name)
+                        .font(.system(size: 26, weight: .semibold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    TimeLabel(text: trailer.year ?? "")
+                }
+                .padding(18)
+            }
+            .frame(width: 410, height: 278)
+            .background(FocusReporter(onFocus: onFocus))
+        }
+        .buttonStyle(GlassCardStyle())
+    }
+}
+
+/// The small play mark with a time (or year) at the bottom of a picture.
+private struct TimeLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "play.fill").font(.system(size: 15))
+            if !text.isEmpty { Text(text).font(.system(size: 21, weight: .medium)) }
+        }
+        .foregroundStyle(.white)
+        .glassBadge(horizontal: 14, vertical: 6)
+    }
+}
+
+/// Someone in the cast or crew: a round picture with the name and role under it.
+private struct PersonCard: View {
+    let person: TmdbPerson
+    /// Add-on cast without a TMDB id (or builds without a TMDB key) can't open a person page.
+    let linksToTmdb: Bool
+    let anchor: DetailAnchor
+    let onFocus: () -> Void
+    let onMoveUp: () -> Void
+
+    var body: some View {
+        VStack(spacing: 30) {
+            Group {
+                if linksToTmdb && person.id > 0 {
+                    NavigationLink(value: Route.person(person.id)) { picture }
+                } else {
+                    Button {} label: { picture }
+                }
+            }
+            .buttonStyle(GlassCardStyle(circle: true, scale: 1.1))
+            .detailAnchor(anchor)
+            .onMoveUp(onMoveUp)
+            .accessibilityLabel([person.name, person.role].compactMap { $0 }.joined(separator: ", "))
+            VStack(spacing: 4) {
+                Text(person.name).font(.system(size: 28)).lineLimit(1)
+                if let role = person.role, !role.isEmpty {
+                    Text(role).font(.system(size: 24)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+            }
+            .frame(width: DetailSize.person)
+        }
+    }
+
+    private var picture: some View {
+        ZStack {
+            Circle().fill(Color.white.opacity(0.14))
+            if person.photo != nil {
+                RemoteImage(url: person.photo, maxPixel: ImageLoader.cardSize)
+            } else {
+                Text(initials).font(.system(size: 72, weight: .semibold))
+            }
+        }
+        .frame(width: DetailSize.person, height: DetailSize.person)
+        .background(FocusReporter(onFocus: onFocus))
+    }
+
+    private var initials: String {
+        let parts = person.name.split(separator: " ")
+        let letters = [parts.first, parts.count > 1 ? parts.last : nil].compactMap { $0?.first }
+        return String(letters).uppercased()
+    }
+}
+
+/// Information, Languages and Credits, side by side on glass.
+private struct AboutFacts: View {
+    let meta: Meta
+    let releaseDate: String?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 40) {
+            column("Information", [
+                ("Released", EpisodeFormat.date(releaseDate ?? meta.released) ?? meta.releaseInfo),
+                ("Run Time", meta.runtime.map(RuntimeText.pretty)),
+                ("Rated", meta.ageRating),
+                ("Region of Origin", meta.country)
+            ])
+            column("Languages", [
+                ("Original Audio", language),
+                ("Audio", "Depends on the source you pick"),
+                ("Subtitles", "From the source and your subtitle add-ons")
+            ])
+            column("Credits", [
+                ("Director", meta.director.prefix(3).joined(separator: ", ")),
+                ("Writer", meta.writer.prefix(3).joined(separator: ", ")),
+                ("Studio", (meta.networks + meta.productionCompanies).prefix(3).joined(separator: ", "))
+            ])
+        }
+        .padding(.horizontal, 48)
+        .padding(.vertical, 38)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .glassPanel(tint: .black.opacity(0.22))
+        .padding(.horizontal, DetailSize.side)
+        .padding(.bottom, 80)
+    }
+
+    private var language: String? {
+        guard let code = meta.language, (2...3).contains(code.count) else { return meta.language }
+        return Locale.current.localizedString(forLanguageCode: code) ?? code
+    }
+
+    private func column(_ heading: String, _ lines: [(String, String?)]) -> some View {
+        let shown = lines.compactMap { line -> (label: String, value: String)? in
+            guard let value = line.1, !value.isEmpty else { return nil }
+            return (line.0, value)
+        }
+        return VStack(alignment: .leading, spacing: 26) {
+            if !shown.isEmpty {
+                Text(heading).font(.system(size: 36, weight: .bold)).foregroundStyle(.white.opacity(0.65))
+                ForEach(shown, id: \.label) { line in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(line.label).foregroundStyle(.white.opacity(0.5))
+                        Text(line.value).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
+                    }
+                    .font(.system(size: 24))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The whole synopsis and every fact on a sheet of glass. Up / Down scroll; Select or Menu closes.
+private struct DetailsPopup: View {
+    let meta: Meta
+    let facts: [DetailFact]
+    let onClose: () -> Void
+    @FocusState private var isFocused: Bool
+    @State private var scroll: CGFloat = 0
+    @State private var textHeight: CGFloat = 0
+
+    private let width: CGFloat = 740
+    private let viewport: CGFloat = 760
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            Button(action: onClose) {
+                text
+                    .offset(y: -scroll)
+                    .frame(width: width, height: viewport, alignment: .top)
+                    .clipped()
+                    .padding(80)
+                    .glassPanel(cornerRadius: 60, tint: .black.opacity(0.4))
+            }
+            .buttonStyle(InvisibleButtonStyle())
+            .focused($isFocused)
+            .onMoveCommand { direction in
+                let end = max(0, textHeight - viewport)
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if direction == .down { scroll = min(end, scroll + 200) }
+                    if direction == .up { scroll = max(0, scroll - 200) }
+                }
+            }
+        }
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { isFocused = true } }
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(meta.name).font(.system(size: 36, weight: .bold))
+            if !meta.genres.isEmpty {
+                Text(meta.genres.prefix(3).joined(separator: ", ")).font(.system(size: 26)).foregroundStyle(.white.opacity(0.6))
+            }
+            Text(meta.description_ ?? "No description.")
+                .font(.system(size: 29))
+                .lineSpacing(6)
+                .padding(.vertical, 22)
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(fact.label).foregroundStyle(.white.opacity(0.5))
+                    Text(fact.value)
+                }
+                .font(.system(size: 25))
+                .padding(.bottom, 10)
+            }
+        }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.leading)
+        .frame(width: width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { textHeight = geo.size.height }
+                .onChange(of: geo.size.height) { _, height in textHeight = height }
+        })
+    }
+}
+
 /// MDBList ratings as logos with scores (Android MDBListRatingsRow).
 struct RatingsRow: View {
     let ratings: [ExternalRating]
     var iconHeight: CGFloat = 32
+    /// nil: the callout size.
+    var textSize: CGFloat? = nil
 
     var body: some View {
         // Narrow columns (the Classic hero) used to wrap "96%" so the % dropped
@@ -569,7 +1252,7 @@ struct RatingsRow: View {
                         .frame(height: iconHeight)
                         .accessibilityLabel(rating.label)
                     Text(rating.value)
-                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .font((textSize.map { Font.system(size: $0) } ?? .callout).weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .fixedSize()
@@ -580,13 +1263,8 @@ struct RatingsRow: View {
     }
 }
 
-private struct EpisodeAction {
-    let target: StreamTarget
-    let label: String
-}
-
 /// Episodes on the details page: season tabs, then a horizontal row of large
-/// episode cards (watched circle, "Episode N", title, synopsis, runtime · air date).
+/// episode cards, each with its text under it.
 struct EpisodesSection: View {
     @EnvironmentObject private var app: AppModel
     let meta: Meta
@@ -594,7 +1272,7 @@ struct EpisodesSection: View {
     var focus: FocusState<DetailFocus?>.Binding? = nil
     /// Episode card to scroll into view (Continue Watching opens the page on it).
     var scrollTarget: String? = nil
-    /// Tap and hold on an episode: show its full description.
+    /// The text under an episode (or tap and hold): show its full description.
     var onShowInfo: ((Video) -> Void)? = nil
     /// The episode card last focused (Up from the rows below returns to it).
     @Binding var lastFocusedId: String?
@@ -654,13 +1332,13 @@ struct EpisodesSection: View {
                             video: video,
                             progress: app.core.progressFor(videoId: video.id),
                             isWatched: app.isWatched(meta, video),
+                            // On every card, always: a focus binding that moves between cards
+                            // rebuilt the focused card and threw focus back to episode 1.
+                            anchor: focus.map { DetailAnchor(binding: $0, value: .episode(video.id)) },
+                            onMoveUp: showsTabs ? nil : onMoveUpFromTop,
                             onFocus: { if lastFocusedId != video.id { lastFocusedId = video.id } },
-                            onLongPress: { onShowInfo?(video) }
+                            onShowInfo: { onShowInfo?(video) }
                         )
-                        // Same modifier on every card, always: a focus binding that moves between
-                        // cards rebuilt the focused card and threw focus back to episode 1.
-                        .detailFocus(focus, .episode(video.id))
-                        .onMoveUp(showsTabs ? nil : onMoveUpFromTop)
                         .id(video.id)
                     }
                 }
@@ -714,7 +1392,7 @@ struct SeasonTabButtonStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
             VStack(spacing: 14) {
                 ZStack {
-                    shape.fill(Color.white.opacity(0.08))
+                    Color.clear.liquidGlass(in: shape)
                     if url.isEmpty {
                         Image(systemName: "photo").font(.title).foregroundStyle(.white.opacity(0.3))
                     } else {
@@ -725,7 +1403,7 @@ struct SeasonTabButtonStyle: ButtonStyle {
                 .clipShape(shape)
                 .overlay {
                     if isFocused {
-                        shape.strokeBorder(Color.white, lineWidth: 5)
+                        shape.strokeBorder(GlassPalette.focused, lineWidth: 5)
                     } else if isSelected && !rowHasFocus {
                         shape.strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5)
                     }
@@ -743,7 +1421,7 @@ struct SeasonTabButtonStyle: ButtonStyle {
     }
 }
 
-/// Season tab: plain text, a soft tile when selected, white when focused.
+/// Season tab: a capsule of glass, brighter when selected, light when focused.
 struct SeasonTabStyle: ButtonStyle {
     let isSelected: Bool
 
@@ -759,110 +1437,140 @@ struct SeasonTabStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.headline.weight(isSelected || isFocused ? .bold : .medium))
-                .foregroundStyle(isFocused ? Color.black : Color.white.opacity(isSelected ? 1 : 0.8))
                 .padding(.horizontal, 28)
                 .padding(.vertical, 14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(isFocused ? Color.white : (isSelected ? Color.white.opacity(0.16) : Color.clear))
-                )
+                .glassControl(in: Capsule(), focused: isFocused, selected: isSelected)
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.06 : 1))
                 .animation(.easeOut(duration: 0.12), value: isFocused)
         }
     }
 }
 
-/// Large 16:9 episode card with its details underneath.
+/// An episode: its picture, which plays it, and below it what happens, which opens in full.
 struct EpisodeCard: View {
     @EnvironmentObject private var app: AppModel
     let meta: Meta
     let video: Video
     let progress: WatchProgress?
     var isWatched = false
+    var anchor: DetailAnchor? = nil
+    var onMoveUp: (() -> Void)? = nil
     var onFocus: (() -> Void)? = nil
-    /// Tap and hold: full description card (Mark watched lives there).
-    var onLongPress: (() -> Void)? = nil
+    /// The full description (Mark watched lives there too).
+    var onShowInfo: (() -> Void)? = nil
 
-    private let width: CGFloat = 560
+    private let width: CGFloat = 640
+    private let height: CGFloat = 360
+
+    private var seen: Bool { isWatched || progress?.isCompleted == true }
 
     var body: some View {
-        // Room for the focused card's lift (it grows ~10% and would touch the text).
-        VStack(alignment: .leading, spacing: 30) {
-            NavigationLink(value: Route.streams(StreamTarget(meta: meta, video: video))) {
-                ZStack(alignment: .topLeading) {
-                    RemoteImage(url: video.thumbnail ?? meta.backdropUrl, maxPixel: ImageLoader.wideCardSize)
-                    // Watched state: empty ring, or a filled check.
-                    Group {
-                        if isWatched {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 34))
-                                .foregroundStyle(.white, Color(white: 0.38))
-                        } else {
-                            Circle()
-                                .strokeBorder(Color.white.opacity(0.85), lineWidth: 3)
-                                .frame(width: 34, height: 34)
-                        }
-                    }
-                    .shadow(color: .black.opacity(0.5), radius: 4)
-                    .padding(16)
-                    if let progress, progress.fraction > 0, !isWatched {
-                        VStack {
-                            Spacer()
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Rectangle().fill(Color.white.opacity(0.25))
-                                    Rectangle().fill(Color.accentColor).frame(width: geo.size.width * progress.fraction)
-                                }
-                            }
-                            .frame(height: 6)
-                        }
-                    }
-                }
-                .frame(width: width, height: width * 9 / 16)
-                .clipped()
-                .background(FocusReporter { onFocus?() })
-            }
-            .buttonStyle(.card)
-            // A long-press gesture never fires on a tvOS button (the button keeps the press), so
-            // tap and hold opens the system context menu instead.
-            .contextMenu {
-                if let onLongPress {
-                    Button {
-                        // Let the menu close before the overlay animates in.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { onLongPress() }
-                    } label: {
-                        Label("Full description", systemImage: "text.alignleft")
-                    }
-                }
-                Button {
-                    app.core.setWatched(meta: meta, video: video, isWatched: !isWatched)
-                } label: {
-                    Label(isWatched ? "Mark as unwatched" : "Mark as watched",
-                          systemImage: isWatched ? "eye.slash" : "eye")
-                }
-            }
+        VStack(alignment: .leading, spacing: 24) {
+            NavigationLink(value: Route.streams(StreamTarget(meta: meta, video: video))) { picture }
+                .buttonStyle(GlassCardStyle(scale: 1.05))
+                .detailAnchor(anchor)
+                .onMoveUp(onMoveUp)
+                // A long-press gesture never fires on a tvOS button (the button keeps the press),
+                // so tap and hold opens the system context menu instead.
+                .contextMenu { menu }
+            Button { onShowInfo?() } label: { text }
+                .buttonStyle(EpisodeTextStyle())
+        }
+        .frame(width: width)
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Episode \(video.episode?.int32Value ?? 0)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(video.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                if let overview = video.overview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                let info = EpisodeFormat.info(runtimeMinutes: Int(video.runtimeMinutes), released: video.released, isReleased: video.isReleased)
-                if !info.isEmpty {
-                    Text(info)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    private var picture: some View {
+        ZStack(alignment: .bottomLeading) {
+            RemoteImage(url: video.thumbnail ?? meta.backdropUrl, maxPixel: ImageLoader.wideCardSize)
+                .frame(width: width, height: height)
+                .clipped()
+            LinearGradient(stops: [.init(color: .clear, location: 0.55), .init(color: .black.opacity(0.6), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 10) {
+                TimeLabel(text: time)
+                if let progress, progress.fraction > 0, !seen {
+                    GlassProgressBar(fraction: progress.fraction)
                 }
             }
-            .frame(width: width, alignment: .leading)
+            .padding(18)
+        }
+        .frame(width: width, height: height)
+        .overlay(alignment: .topTrailing) {
+            if seen { WatchedBadge().padding(14) }
+        }
+        .background(FocusReporter { onFocus?() })
+    }
+
+    /// Time left, else the runtime.
+    private var time: String {
+        if !video.isReleased { return "Upcoming" }
+        if let progress, progress.fraction > 0, !seen, progress.durationMs > progress.positionMs {
+            return EpisodeFormat.minutes(Int((progress.durationMs - progress.positionMs) / 60_000)) + " left"
+        }
+        return video.runtimeMinutes > 0 ? EpisodeFormat.minutes(Int(video.runtimeMinutes)) : ""
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(video.episode.map { "EPISODE \($0.int32Value)" } ?? "EPISODE")
+                .font(.system(size: 23))
+                .opacity(0.6)
+            Text(video.title)
+                .font(.system(size: 31, weight: .semibold))
+                .lineLimit(1)
+            Text(video.overview ?? "")
+                .font(.system(size: 25))
+                .opacity(0.7)
+                .lineLimit(4)
+                .multilineTextAlignment(.leading)
+            let facts = [EpisodeFormat.date(video.released), video.rating.map { "TMDB \($0)" }].compactMap { $0 }
+            if !facts.isEmpty {
+                Text(facts.joined(separator: "  ·  ")).font(.system(size: 25, weight: .semibold))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 18)
+        .frame(width: width, height: 258, alignment: .topLeading)
+        .background(FocusReporter { onFocus?() })
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        if let onShowInfo {
+            Button {
+                // Let the menu close before the overlay animates in.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { onShowInfo() }
+            } label: {
+                Label("Full description", systemImage: "text.alignleft")
+            }
+        }
+        Button {
+            app.core.setWatched(meta: meta, video: video, isWatched: !isWatched)
+        } label: {
+            Label(isWatched ? "Mark as unwatched" : "Mark as watched", systemImage: isWatched ? "eye.slash" : "eye")
+        }
+    }
+}
+
+/// The text under an episode: a pane of glass appears behind it when focused.
+private struct EpisodeTextStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Pane(configuration: configuration)
+    }
+
+    private struct Pane: View {
+        let configuration: ButtonStyle.Configuration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(.white)
+                .background {
+                    if isFocused { Color.clear.glassPanel(cornerRadius: 24, tint: .white.opacity(0.18)) }
+                }
+                .scaleEffect(configuration.isPressed ? 0.99 : (isFocused ? 1.03 : 1))
+                .animation(.easeOut(duration: 0.18), value: isFocused)
         }
     }
 }
@@ -878,19 +1586,31 @@ enum EpisodeFormat {
 
     private static let output: DateFormatter = {
         let f = DateFormatter()
+        // Same zone as the input: a plain date would otherwise show as the day before in the Americas.
+        f.timeZone = TimeZone(identifier: "UTC")
         f.setLocalizedDateFormatFromTemplate("d MMM yyyy")
         return f
     }()
+
+    /// "1 Sep 2022", or nil when [raw] holds no full date.
+    static func date(_ raw: String?) -> String? {
+        guard let raw, let date = input.date(from: String(raw.prefix(10))) else { return nil }
+        return output.string(from: date)
+    }
+
+    /// "1h 6m", "2h", "45m".
+    static func minutes(_ total: Int) -> String {
+        if total >= 60 { return total % 60 == 0 ? "\(total / 60)h" : "\(total / 60)h \(total % 60)m" }
+        return "\(max(1, total))m"
+    }
 
     /// "1h 6m · 1 Sep 2022"; "Upcoming" when not yet released.
     static func info(runtimeMinutes: Int, released: String?, isReleased: Bool) -> String {
         var parts: [String] = []
         if runtimeMinutes > 0 {
-            parts.append(runtimeMinutes >= 60 ? "\(runtimeMinutes / 60)h \(runtimeMinutes % 60)m" : "\(runtimeMinutes)m")
+            parts.append(minutes(runtimeMinutes))
         }
-        if let released, let date = input.date(from: String(released.prefix(10))) {
-            parts.append(output.string(from: date))
-        }
+        if let released = date(released) { parts.append(released) }
         if !isReleased { parts.append("Upcoming") }
         return parts.joined(separator: " · ")
     }
@@ -983,11 +1703,7 @@ struct EpisodeInfoOverlay: View {
                 .frame(maxWidth: 820, alignment: .leading)
             }
             .padding(50)
-            .background(
-                RoundedRectangle(cornerRadius: 36, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 36, style: .continuous).fill(Color.black.opacity(0.25)))
-            )
+            .glassPanel(cornerRadius: 48, tint: .black.opacity(0.25))
             .scaleEffect(appeared ? 1 : 0.88)
             .opacity(appeared ? 1 : 0)
             .focusSection()
@@ -1003,189 +1719,5 @@ struct EpisodeInfoOverlay: View {
         if let e = video.episode?.int32Value { parts.append("Episode \(e)") }
         if let s = video.season?.int32Value { parts.append(s == 0 ? "Specials" : "Season \(s)") }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// Details description folded to three lines, with a "Show more" pill (only when the text is
-/// actually cut off) that unfolds the full text; "Show less" folds it again.
-struct ExpandableDescription: View {
-    let text: String
-    var lines = 3
-    @State private var expanded = false
-    @State private var truncated = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(text)
-                .font(.body)
-                .foregroundStyle(.white)
-                .lineLimit(expanded ? nil : lines)
-                .fixedSize(horizontal: false, vertical: expanded)
-                .frame(maxWidth: 1200, alignment: .leading)
-                .shadow(color: .black.opacity(0.85), radius: 6, x: 0, y: 1)
-                .background(
-                    // The full text, laid out at the same width: taller than the folded text means it's cut off.
-                    GeometryReader { folded in
-                        Text(text)
-                            .font(.body)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: folded.size.width, alignment: .leading)
-                            .hidden()
-                            .background(GeometryReader { full in
-                                Color.clear
-                                    .onAppear { measure(full: full.size.height, folded: folded.size.height) }
-                                    .onChange(of: full.size.height) { _, height in measure(full: height, folded: folded.size.height) }
-                            })
-                    }
-                    .hidden()
-                )
-            if truncated || expanded {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.3)) { expanded.toggle() }
-                } label: {
-                    Label(expanded ? "Show less" : "Show more", systemImage: expanded ? "chevron.up" : "chevron.down")
-                }
-                .buttonStyle(SeeAllButtonStyle())
-            }
-        }
-    }
-
-    private func measure(full: CGFloat, folded: CGFloat) {
-        guard !expanded else { return }
-        let cut = full > folded + 2
-        if truncated != cut { truncated = cut }
-    }
-}
-
-/// "Movie Details" / "Show Details": label on the left, value on the right, hairlines between rows.
-struct DetailFactsTable: View {
-    let title: String
-    let facts: [DetailFact]
-    /// Focusable when nothing focusable follows it (no related titles), so it can be reached.
-    var focusable = false
-    var onFocus: (() -> Void)? = nil
-    var onMoveUp: (() -> Void)? = nil
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        if focusable {
-            table
-                .focusable()
-                .focused($focused)
-                .onChange(of: focused) { _, isFocused in if isFocused { onFocus?() } }
-                .onMoveUp(onMoveUp)
-        } else {
-            table
-        }
-    }
-
-    private var table: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.title3.weight(.bold)).padding(.bottom, 18)
-            ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
-                HStack(alignment: .firstTextBaseline, spacing: 40) {
-                    Text(fact.label)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                    Spacer(minLength: 20)
-                    Text(fact.value)
-                        .font(.callout)
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.trailing)
-                        .lineLimit(2)
-                }
-                .padding(.vertical, 16)
-                if index < facts.count - 1 {
-                    Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
-                }
-            }
-        }
-        .frame(maxWidth: 1100, alignment: .leading)
-        .padding(.horizontal, 80)
-        .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
-    }
-}
-
-/// "Collection | More Like This": tabs that switch the poster row below (moving onto a tab
-/// selects it, as with the season tabs).
-struct RelatedTitlesSection: View {
-    let details: DetailContent
-    var onMoveUp: (() -> Void)? = nil
-    /// A tab got focus (scrolls the details table above into view with it).
-    var onTabFocus: (() -> Void)? = nil
-    @State private var tab: Tab?
-
-    enum Tab: Hashable { case collection, related }
-
-    private var tabs: [Tab] {
-        var result: [Tab] = []
-        if !details.collectionParts.isEmpty { result.append(.collection) }
-        if !details.recommendations.isEmpty { result.append(.related) }
-        return result
-    }
-
-    private func label(_ tab: Tab) -> String {
-        switch tab {
-        case .collection: return "Collection"
-        case .related: return "More Like This"
-        }
-    }
-
-    var body: some View {
-        let current = tab ?? tabs.first ?? .related
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                ForEach(Array(tabs.enumerated()), id: \.element) { index, item in
-                    if index > 0 {
-                        Text("|").font(.title3).foregroundStyle(.white.opacity(0.4))
-                    }
-                    Button { tab = item } label: {
-                        Text(label(item))
-                            .background(FocusReporter {
-                                if tab != item { tab = item }
-                                onTabFocus?()
-                            })
-                    }
-                    .buttonStyle(RelatedTabStyle(isSelected: item == current))
-                    .onMoveUp(onMoveUp)
-                }
-            }
-            .padding(.horizontal, 64)
-            .focusSection()
-            if current == .collection, let name = details.collectionName {
-                Text(name).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 80)
-            }
-            MetaRowView(title: "", items: current == .collection ? details.collectionParts : details.recommendations)
-                .id(current)
-        }
-    }
-}
-
-/// Tab title: big and bold; dimmed when not selected, a soft tile when focused.
-struct RelatedTabStyle: ButtonStyle {
-    let isSelected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        TabLabel(configuration: configuration, isSelected: isSelected)
-    }
-
-    private struct TabLabel: View {
-        let configuration: ButtonStyle.Configuration
-        let isSelected: Bool
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .font(.title2.weight(.bold))
-                .foregroundStyle(isFocused ? Color.black : Color.white.opacity(isSelected ? 1 : 0.5))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(isFocused ? Color.white : Color.clear)
-                )
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(.easeOut(duration: 0.12), value: isFocused)
-        }
     }
 }

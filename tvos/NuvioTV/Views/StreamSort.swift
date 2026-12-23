@@ -122,7 +122,7 @@ struct StreamSortSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GlassList {
                 Section("Sort streams") {
                     ForEach(StreamSortMode.allCases) { option in
                         Button {

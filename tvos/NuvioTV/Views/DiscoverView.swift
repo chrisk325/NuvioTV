@@ -159,7 +159,7 @@ struct DiscoverView: View {
                         }
                     }
                     .padding(60)
-                    if isLoading { ProgressView().frame(maxWidth: .infinity).padding() }
+                    if isLoading { GlassSpinner().frame(maxWidth: .infinity).padding() }
                 }
             }
         }
@@ -210,6 +210,7 @@ struct DiscoverView: View {
                 }
                 .fixedSize()
             }
+            .glassMenu()
             .disabled(values.isEmpty)
         }
     }

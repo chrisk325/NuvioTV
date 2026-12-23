@@ -349,6 +349,11 @@ class AppSettings(private val store: KeyValueStore) {
         get() = bool("tmdb.episodes", true)
         set(value) = put("tmdb.episodes", value)
 
+    /** Details page: a title's theme or soundtrack plays once when it opens (Android detail_theme_music). */
+    var themeMusic: Boolean
+        get() = bool("detail.themeMusic", true)
+        set(value) = put("detail.themeMusic", value)
+
     /** Season posters from TMDB for the season tabs on the details page (Android useSeasonPosters, default off). */
     var tmdbUseSeasonPosters: Boolean
         get() = bool("tmdb.seasonPosters", false)

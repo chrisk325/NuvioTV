@@ -82,7 +82,9 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
                 .frame(width: 600)
-                .background(Color.white.opacity(0.04))
+                .glassPanel(cornerRadius: 44, tint: nil)
+                .padding(.vertical, 30)
+                .padding(.leading, 30)
             VStack(alignment: .leading, spacing: 0) {
                 paneHeader
                 pane(binder)
@@ -122,7 +124,7 @@ struct SettingsView: View {
                         // Like the tvOS Settings app, focusing a category shows it.
                         .background(FocusReporter { selected = category })
                     }
-                    .buttonStyle(SidebarCategoryStyle(isSelected: selected == category))
+                    .buttonStyle(GlassRowButtonStyle(isSelected: selected == category))
                 }
             }
             .padding(.horizontal, 40)
@@ -136,7 +138,7 @@ struct SettingsView: View {
             Image(systemName: selected.icon)
                 .font(.system(size: 40))
                 .frame(width: 84, height: 84)
-                .background(Color.accentColor.opacity(0.35), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), tint: .accentColor.opacity(0.45))
             VStack(alignment: .leading, spacing: 6) {
                 Text(selected.title).font(.title2.bold())
                 Text(selected.summary).font(.callout).foregroundStyle(.secondary)
@@ -161,35 +163,6 @@ struct SettingsView: View {
         case .usenet: UsenetSettingsView()
         case .servers: MediaServersView()
         case .about: AboutSettingsPane()
-        }
-    }
-}
-
-/// Sidebar row: white when focused, tinted when it is the category being shown.
-struct SidebarCategoryStyle: ButtonStyle {
-    let isSelected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration, isSelected: isSelected)
-    }
-
-    private struct Row: View {
-        let configuration: ButtonStyle.Configuration
-        let isSelected: Bool
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(isFocused ? Color.black : Color.white)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(isFocused ? Color.white : (isSelected ? Color.white.opacity(0.14) : Color.clear))
-                )
-                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.04 : 1))
-                .animation(.easeOut(duration: 0.12), value: isFocused)
         }
     }
 }
@@ -225,7 +198,7 @@ private struct PlayerSettingsPane: View {
 
     var body: some View {
         let s = binder
-        List {
+        GlassList {
             Section {
                 ChoiceRow(title: "Video engine",
                           options: [(AppSettings.companion.ENGINE_MPV, "mpv (MKV, ASS, all codecs)"),
@@ -355,7 +328,7 @@ private struct SubtitleSettingsPane: View {
 
     var body: some View {
         let s = binder
-        List {
+        GlassList {
             Section {
                 Toggle("Show subtitles", isOn: s.bind({ $0.subtitlesEnabled }, { $0.subtitlesEnabled = $1 }))
                 ChoiceRow(title: "Preferred subtitle language", options: languageOptions,
@@ -413,7 +386,7 @@ private struct AppearanceSettingsPane: View {
 
     var body: some View {
         let s = binder
-        List {
+        GlassList {
             Section {
                 ForEach(TopBarTab.allCases) { tab in
                     Toggle(isOn: s.bind(
@@ -439,7 +412,7 @@ private struct HomeSettingsPane: View {
 
     var body: some View {
         let s = binder
-        List {
+        GlassList {
             Section {
                 ChoiceRow(title: "Home layout",
                           options: [(AppSettings.companion.LAYOUT_MODERN, "Modern"),
@@ -479,11 +452,13 @@ private struct HomeSettingsPane: View {
             }
 
             Section {
+                Toggle("Theme music", isOn: s.bind({ $0.themeMusic }, { $0.themeMusic = $1 }))
+                    .disabled(!app.core.config.hasTmdb)
                 Toggle("Season posters", isOn: s.bind({ $0.detailSeasonPosters }, { $0.detailSeasonPosters = $1 }))
             } header: {
                 Text("Details page")
             } footer: {
-                Text("Show seasons as posters instead of text tabs when available (from the add-on, or from TMDB with Metadata > Season posters).")
+                Text("Theme music plays a title's theme or soundtrack once when its details open. Season posters show seasons as posters instead of text tabs when available (from the add-on, or from TMDB with Metadata > Season posters).")
             }
         }
         .padding(.horizontal, 30)
@@ -496,7 +471,7 @@ private struct MetadataSettingsPane: View {
 
     var body: some View {
         let s = binder
-        List {
+        GlassList {
             Section {
                 Toggle("TMDB enrichment", isOn: s.bind({ $0.tmdbEnrichment }, { $0.tmdbEnrichment = $1 }))
                     .disabled(!app.core.config.hasTmdb)
@@ -555,10 +530,10 @@ private struct AboutSettingsPane: View {
     @State private var userAgent = AppUserAgent.shared.userAgent
 
     var body: some View {
-        List {
+        GlassList {
             Section("Nuvio for Apple TV") {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "").glassRow()
+                LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "").glassRow()
             }
             Section {
                 Button {
@@ -584,10 +559,10 @@ private struct AboutSettingsPane: View {
                 Text("How Nuvio names itself to add-ons, artwork servers and stream hosts.")
             }
             Section("Built with") {
-                LabeledContent("Player", value: "mpv via MPVKit · AetherEngine 7.84 (LGPL-3.0)")
-                LabeledContent("Subtitles", value: "libass")
-                LabeledContent("Decoding", value: "FFmpeg, VideoToolbox")
-                LabeledContent("Shared core", value: "Kotlin Multiplatform")
+                LabeledContent("Player", value: "mpv via MPVKit · AetherEngine 7.84 (LGPL-3.0)").glassRow()
+                LabeledContent("Subtitles", value: "libass").glassRow()
+                LabeledContent("Decoding", value: "FFmpeg, VideoToolbox").glassRow()
+                LabeledContent("Shared core", value: "Kotlin Multiplatform").glassRow()
             }
         }
         .padding(.horizontal, 30)
@@ -647,7 +622,7 @@ struct NumberRow: View {
             .buttonStyle(StepButtonStyle())
             .disabled(value >= range.upperBound)
         }
-        .padding(.vertical, 6)
+        .glassRow()
     }
 
     private var formatted: String {
@@ -656,27 +631,10 @@ struct NumberRow: View {
     }
 }
 
-/// Round − / + button: white when focused.
+/// Round − / + button of glass.
 struct StepButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        StepCircle(configuration: configuration)
-    }
-
-    private struct StepCircle: View {
-        let configuration: ButtonStyle.Configuration
-        @Environment(\.isFocused) private var isFocused
-        @Environment(\.isEnabled) private var isEnabled
-
-        var body: some View {
-            configuration.label
-                .font(.headline)
-                .foregroundStyle(isFocused ? Color.black : Color.white)
-                .frame(width: 72, height: 72)
-                .background(Circle().fill(isFocused ? Color.white : Color.white.opacity(0.12)))
-                .opacity(isEnabled ? 1 : 0.35)
-                .scaleEffect(configuration.isPressed ? 0.92 : (isFocused ? 1.1 : 1))
-                .animation(.easeOut(duration: 0.12), value: isFocused)
-        }
+        GlassCircleButtonStyle().makeBody(configuration: configuration)
     }
 }
 
@@ -709,7 +667,7 @@ private struct ChoiceList: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
+        GlassList {
             Section(title) {
                 ForEach(options, id: \.0) { option in
                     Button {
@@ -736,7 +694,7 @@ private struct HomeCatalogsSettings: View {
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
-        List {
+        GlassList {
             Section("Shown on Home") {
             ForEach(app.core.allHomeSlots(), id: \.key) { slot in
                 Toggle(isOn: Binding(
@@ -784,7 +742,7 @@ struct AppUserAgentSettingsView: View {
     @State private var invalid = false
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 TextField(NuvioUserAgent.default, text: $value)
                     .autocorrectionDisabled()
@@ -794,6 +752,7 @@ struct AppUserAgentSettingsView: View {
                     Text("Use printable ASCII characters only, on one line, up to 256 characters.")
                         .font(.callout)
                         .foregroundStyle(.red)
+                        .glassRow()
                 }
             } header: {
                 Text("User-Agent")

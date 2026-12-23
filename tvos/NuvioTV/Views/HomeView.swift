@@ -119,7 +119,7 @@ struct CatalogRowView: View {
             } else if !state.loaded {
                 VStack(alignment: .leading) {
                     Text(slot.title).font(.headline).padding(.horizontal, 60)
-                    ProgressView().padding(60)
+                    GlassSpinner().padding(60)
                 }
             }
             // Empty or failed rows collapse, as on Android.
@@ -204,13 +204,10 @@ struct ContinueWatchingRow: View {
                             NavigationLink(value: route(for: progress)) {
                                 ZStack(alignment: .bottom) {
                                     ContinueWatchingArtwork(progress: progress)
-                                    GeometryReader { geo in
-                                        VStack {
-                                            Spacer()
-                                            Rectangle()
-                                                .fill(Color.accentColor)
-                                                .frame(width: geo.size.width * progress.fraction, height: 6)
-                                        }
+                                    if progress.fraction > 0 {
+                                        GlassProgressBar(fraction: progress.fraction)
+                                            .padding(.horizontal, 16)
+                                            .padding(.bottom, 14)
                                     }
                                 }
                                 .frame(width: 400, height: 225)
@@ -231,7 +228,7 @@ struct ContinueWatchingRow: View {
                                     }
                                 })
                             }
-                            .buttonStyle(.card)
+                            .buttonStyle(GlassCardStyle())
                             .homeFocus(focus, .continueWatching(progress.videoId))
                             .onMoveUp(onMoveUp)
                             .contextMenu { ContinueWatchingMenu(app: app, progress: progress) }
@@ -304,7 +301,7 @@ struct CatalogGridView: View {
                     HStack(spacing: 20) {
                         ForEach([""] + genres, id: \.self) { option in
                             Button(option.isEmpty ? "All" : option) { select(genre: option) }
-                                .tint(option == genre ? .accentColor : nil)
+                                .buttonStyle(SeasonTabStyle(isSelected: option == genre))
                         }
                     }
                     .padding(.horizontal, 60)
@@ -324,7 +321,7 @@ struct CatalogGridView: View {
                 }
             }
             .padding(60)
-            if isLoading { ProgressView().padding() }
+            if isLoading { GlassSpinner().padding() }
         }
         .task { if items.isEmpty { await loadMore() } }
     }

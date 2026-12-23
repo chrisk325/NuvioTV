@@ -7,7 +7,7 @@ struct AddonsView: View {
     @State private var selected: Addon?
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 Button {
                     showInstall = true
@@ -30,7 +30,7 @@ struct AddonsView: View {
             if !app.failedAddonUrls.isEmpty {
                 Section("Couldn't reach") {
                     ForEach(app.failedAddonUrls, id: \.self) { url in
-                        Text(url).font(.caption).foregroundStyle(.secondary)
+                        Text(url).font(.caption).foregroundStyle(.secondary).glassRow()
                     }
                 }
             }
@@ -75,6 +75,8 @@ struct AddonRow: View {
             RemoteImage(url: addon.logo, contentMode: .fit)
                 .frame(width: 80, height: 80)
                 .cornerRadius(12)
+                .padding(6)
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(addon.displayName).font(.headline)
@@ -87,7 +89,7 @@ struct AddonRow: View {
             }
             Spacer()
             if !addon.enabled {
-                Text("Disabled").font(.caption).foregroundStyle(.secondary)
+                Text("Disabled").font(.caption).glassBadge()
             }
         }
         .opacity(addon.enabled ? 1 : 0.5)
@@ -130,6 +132,7 @@ struct InstallAddonView: View {
             }
         }
         .padding(80)
+        .glassPanel(cornerRadius: 48)
         .frame(maxWidth: 1400)
     }
 

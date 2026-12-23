@@ -301,7 +301,7 @@ struct StreamsView: View {
                             RemoteImage(url: logo, contentMode: .fit).frame(width: 40, height: 40)
                         }
                         Text(group.addonName).font(.headline)
-                        Text("\(group.streams.count)").font(.caption).foregroundStyle(.secondary)
+                        Text("\(group.streams.count)").font(.caption).glassBadge()
                     }
                     .padding(.top, 20)
                     ForEach(Array((sortMode == .addonOrder ? sorted(group.streams) : group.streams).enumerated()), id: \.offset) { index, stream in
@@ -497,9 +497,8 @@ struct StreamRow: View {
                 ForEach(stream.badges, id: \.self) { label in
                     Text(label)
                         .font(.caption2.weight(.bold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(UsenetBadge.color(label), in: RoundedRectangle(cornerRadius: 6))
+                        .foregroundStyle(.white)
+                        .glassBadge(tint: UsenetBadge.color(label), horizontal: 12, vertical: 4)
                 }
                 Label(usenetAvailable ? "Usenet" : "Usenet · engine not in this build", systemImage: "server.rack")
                     .font(.caption).foregroundStyle(.secondary)
@@ -507,9 +506,7 @@ struct StreamRow: View {
         } else if let cache = stream.debridCache {
             Text(cache.isCached ? "⚡ Cached on \(cache.providerName)" : "\(cache.providerName) · not cached")
                 .font(.caption)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .background((cache.isCached ? Color.green : Color.gray).opacity(0.4), in: Capsule())
+                .glassBadge(tint: (cache.isCached ? Color.green : Color.gray).opacity(0.4), vertical: 4)
         } else if stream.needsDebridResolve {
             Label(debridEnabled ? "Torrent · via debrid" : "Torrent", systemImage: debridEnabled ? "bolt.circle" : "arrow.down.circle")
                 .font(.caption).foregroundStyle(.secondary)
@@ -519,37 +516,9 @@ struct StreamRow: View {
     }
 }
 
-/// Frosted glass card that lifts and brightens when focused.
+/// Card of glass for one stream; light with dark text when focused.
 struct StreamCardStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        StreamCard(configuration: configuration)
-    }
-
-    private struct StreamCard: View {
-        let configuration: ButtonStyle.Configuration
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(.white)
-                .padding(.horizontal, 30)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(Color.white.opacity(isFocused ? 0.18 : 0.02))
-                        )
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .strokeBorder(Color.white.opacity(isFocused ? 0.85 : 0.12), lineWidth: isFocused ? 3 : 1)
-                )
-                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.02 : 1))
-                .shadow(color: .black.opacity(isFocused ? 0.5 : 0), radius: 24, y: 10)
-                .animation(.easeOut(duration: 0.15), value: isFocused)
-        }
+        GlassRowButtonStyle().makeBody(configuration: configuration)
     }
 }

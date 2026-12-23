@@ -23,7 +23,7 @@ struct UsenetSettingsView: View {
     var body: some View {
         let options = usenet.options()
         let sources = usenet.sources
-        List {
+        GlassList {
             Section {
                 Toggle("Search built-in indexers", isOn: Binding(
                     get: { sources.enabled },
@@ -33,9 +33,11 @@ struct UsenetSettingsView: View {
                 ))
                 Text(statusLine(sources))
                     .font(.caption).foregroundStyle(.secondary)
+                    .glassRow()
                 if !usenet.engine.isAvailable {
                     Label("This build doesn't include the Usenet engine, so Usenet streams can't play.", systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
+                    .glassRow()
                 }
                 Button {
                     showPhone = true
@@ -247,11 +249,11 @@ struct UsenetSettingsView: View {
                 ForEach(sources.indexers, id: \.id) { indexer in
                     let counts = usenet.stats.indexerCounts(id: indexer.id)
                     LabeledContent(indexer.name, value: "\(counts.searches) searches · \(counts.requests) requests · \(counts.grabs) NZBs · \(counts.played) played · \(counts.unavailable) unavailable" +
-                                   (counts.answered > 0 ? " · \(counts.averageResponseMs) ms" : ""))
+                                   (counts.answered > 0 ? " · \(counts.averageResponseMs) ms" : "")).glassRow()
                 }
                 ForEach(sources.providers, id: \.id) { provider in
                     let counts = usenet.stats.providerCounts(id: provider.id)
-                    LabeledContent(provider.name, value: providerSummary(counts))
+                    LabeledContent(provider.name, value: providerSummary(counts)).glassRow()
                 }
                 Button("Reset statistics", role: .destructive) {
                     usenet.stats.reset()
@@ -264,7 +266,7 @@ struct UsenetSettingsView: View {
             }
 
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section { Text(error).foregroundStyle(.red).glassRow() }
             }
         }
         .id(revision)
@@ -306,9 +308,11 @@ struct UsenetSettingsView: View {
                 Label("Connect TorBox, Premiumize or Real-Debrid in Settings ▸ Debrid to play torrents. Torznab isn't searched until then.",
                       systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
+                    .glassRow()
             } else if torznab.enabled && !torznab.ready {
                 Label("Add and switch on a Torznab indexer.", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
+                    .glassRow()
             }
             ForEach(torznab.indexers, id: \.id) { indexer in
                 Button {
@@ -447,7 +451,7 @@ private struct SourceRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title).font(.headline)
-                if !enabled { Text("Off").font(.caption).foregroundStyle(.secondary) }
+                if !enabled { Text("Off").font(.caption).glassBadge() }
             }
             Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             if let status { Text(status).font(.caption2).foregroundStyle(.secondary) }
@@ -471,7 +475,7 @@ struct UsenetProviderEditor: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GlassList {
                 Section(draft.isNew ? "New provider" : draft.name) {
                     TextField("Name", text: text(\.name) { $0.name = $1 })
                     TextField("Server host (news.example.com)", text: text(\.host) { $0.host = $1 })
@@ -507,7 +511,7 @@ struct UsenetProviderEditor: View {
                     Text("Providers with the same priority share the traffic; lower priorities only fill in articles the higher ones are missing.")
                 }
                 if let message {
-                    Section { Text(message).foregroundStyle(failed ? .red : .green) }
+                    Section { Text(message).foregroundStyle(failed ? .red : .green).glassRow() }
                 }
             }
             .id(revision)
@@ -584,7 +588,7 @@ struct UsenetIndexerEditor: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GlassList {
                 Section {
                     TextField("Name", text: text(\.name) { $0.name = $1 })
                     TextField(draft.isTorznab ? "Torznab feed URL" : "URL (https://api.nzbgeek.info/)", text: text(\.apiUrl) { $0.apiUrl = $1 })
@@ -658,7 +662,7 @@ struct UsenetIndexerEditor: View {
                     Text("Test checks the capabilities and the API key with a one-result search (one API hit).")
                 }
                 if let message {
-                    Section { Text(message).foregroundStyle(failed ? .red : .green) }
+                    Section { Text(message).foregroundStyle(failed ? .red : .green).glassRow() }
                 }
             }
             .id(revision)
@@ -729,7 +733,7 @@ struct UsenetTemplateEditor: View {
     private var template: String { lines.map(\.text).joined(separator: "\n") }
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 ForEach($lines) { $line in
                     HStack(spacing: 20) {
@@ -772,7 +776,7 @@ struct UsenetTemplateEditor: View {
                 Button("Cancel", role: .cancel) { dismiss() }
             }
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section { Text(error).foregroundStyle(.red).glassRow() }
             }
         }
         .frame(maxWidth: 1400)
@@ -812,7 +816,7 @@ struct UsenetIndexerProxyView: View {
     private var usenet: UsenetManager { app.core.usenet }
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 TextField("Proxy address (socks5://host:1080 or http://host:3128)", text: $address)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -850,7 +854,7 @@ struct UsenetIndexerProxyView: View {
                 }
             }
             if let message {
-                Section { Text(message).foregroundStyle(failed ? .red : .green) }
+                Section { Text(message).foregroundStyle(failed ? .red : .green).glassRow() }
             }
         }
         .frame(maxWidth: 1300)
@@ -897,7 +901,7 @@ struct UsenetUserAgentView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 TextField("User-Agent", text: $value)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -910,7 +914,7 @@ struct UsenetUserAgentView: View {
                      ? "Identifies built-in indexer searches, capability checks and connection tests."
                      : "Identifies NZB downloads. An indexer's own NZB download User-Agent, or an add-on's, takes precedence.")
             }
-            if let error { Section { Text(error).foregroundStyle(.red) } }
+            if let error { Section { Text(error).foregroundStyle(.red).glassRow() } }
         }
         .frame(maxWidth: 1300)
         .onAppear {
@@ -941,7 +945,7 @@ struct UsenetRemuxDbUrlView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 TextField("RemuxDB URL", text: $value)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -952,7 +956,7 @@ struct UsenetRemuxDbUrlView: View {
             } footer: {
                 Text("RemuxDB tells releases' exact resolution, HDR, audio and languages, for built-in indexers and add-on Usenet streams. Lookups send the title's IMDb id to this server. Leave it as is for the public one.")
             }
-            if let error { Section { Text(error).foregroundStyle(.red) } }
+            if let error { Section { Text(error).foregroundStyle(.red).glassRow() } }
         }
         .frame(maxWidth: 1300)
         .onAppear {
@@ -1033,6 +1037,7 @@ struct UsenetTuneView: View {
             }
         }
         .padding(80)
+        .glassPanel(cornerRadius: 48)
         .frame(maxWidth: 1400, alignment: .leading)
         .onDisappear { task?.cancel() }
     }
@@ -1080,7 +1085,7 @@ struct UsenetFiltersView: View {
 
     var body: some View {
         let usenet = app.core.usenet
-        List {
+        GlassList {
             Section {
                 ForEach(UsenetCriterion.companion.filterable, id: \.name) { criterion in
                     NavigationLink {
@@ -1118,7 +1123,7 @@ struct UsenetFilterCategoryView: View {
         let usenet = app.core.usenet
         let rules = usenet.filterRules(criterion: criterion)
         let names = Dictionary(usenet.filterOptions(criterion: criterion).map { ($0.value, $0.title) }, uniquingKeysWith: { a, _ in a })
-        List {
+        GlassList {
             Section {
                 ForEach(lists, id: \.1) { list, title, hint in
                     NavigationLink {
@@ -1145,6 +1150,7 @@ struct UsenetFilterCategoryView: View {
                             Button { move(value, 1) } label: { Image(systemName: "chevron.down") }
                                 .buttonStyle(StepButtonStyle()).disabled(index == rules.preferred.count - 1)
                         }
+                        .glassRow()
                     }
                 }
             }
@@ -1179,7 +1185,7 @@ struct UsenetFilterValuesView: View {
     var body: some View {
         let usenet = app.core.usenet
         let selected = usenet.filterRules(criterion: criterion).values(list: list)
-        List {
+        GlassList {
             Section {
                 ForEach(usenet.filterOptions(criterion: criterion), id: \.value) { option in
                     Button {
@@ -1221,7 +1227,7 @@ struct UsenetSortPriorityView: View {
     var body: some View {
         let usenet = app.core.usenet
         let order = usenet.sortPriority()
-        List {
+        GlassList {
             Section {
                 if order.isEmpty {
                     Text("Nothing yet: add preferred values in Filters, or add size, age or indexer priority below.")
@@ -1237,6 +1243,7 @@ struct UsenetSortPriorityView: View {
                         Button { change { try usenet.removeFromSortPriority(criterion: criterion) } } label: { Image(systemName: "minus") }
                             .buttonStyle(StepButtonStyle())
                     }
+                    .glassRow()
                 }
             } header: {
                 Text("Order")
@@ -1295,12 +1302,12 @@ struct UsenetNameFormatView: View {
     @State private var error: String?
 
     var body: some View {
-        List {
+        GlassList {
             Section {
                 TextField(isGroupName ? "Usenet addon name (blank: by result label)" : "Result label format", text: $text)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 if !isGroupName {
-                    LabeledContent("Example", value: UsenetSourcesKt.previewUsenetAddonName(format: text))
+                    LabeledContent("Example", value: UsenetSourcesKt.previewUsenetAddonName(format: text)).glassRow()
                 }
             } header: {
                 Text(isGroupName ? "Usenet addon name" : "Result label format")
@@ -1327,7 +1334,7 @@ struct UsenetNameFormatView: View {
                 Button("Save") { save(text) }
                 Button("Reset to default") { save("") }
             }
-            if let error { Section { Text(error).foregroundStyle(.red) } }
+            if let error { Section { Text(error).foregroundStyle(.red).glassRow() } }
         }
         .frame(maxWidth: 1400)
         .onAppear {

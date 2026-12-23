@@ -14,6 +14,8 @@ struct QRCodeView: View {
                 .frame(width: size, height: size)
                 .padding(16)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+                .padding(18)
+                .glassPanel(cornerRadius: 32, tint: nil)
         }
     }
 
@@ -47,11 +49,15 @@ struct DeviceCodeSheet: View {
                 Text(url).font(.headline)
                 Text("and enter").foregroundStyle(.secondary)
                 Text(code).font(.system(size: 64, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 34)
+                    .padding(.vertical, 14)
+                    .glassPanel(cornerRadius: 28, tint: nil)
                 Text(status).foregroundStyle(.secondary)
                 Button("Cancel") { onDone(false) }
             }
         }
         .padding(80)
+        .glassPanel(cornerRadius: 48)
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(max(intervalSeconds, 3)) * 1_000_000_000)

@@ -85,6 +85,8 @@ struct PlayerScreen: View {
 
             if model.isBuffering && !model.isPaused && model.errorMessage == nil && !model.isStarting {
                 ProgressView().scaleEffect(1.6)
+                    .padding(44)
+                    .liquidGlass(in: Circle(), tint: .black.opacity(0.2))
             }
 
             if controlsVisible && panel == nil && model.errorMessage == nil {
@@ -92,7 +94,11 @@ struct PlayerScreen: View {
             } else if let scrubTarget {
                 VStack {
                     Spacer()
-                    TimelineBar(clock: model.clock, scrubTarget: scrubTarget, isFocused: false).padding(80)
+                    TimelineBar(clock: model.clock, scrubTarget: scrubTarget, isFocused: false)
+                        .padding(.horizontal, 44)
+                        .padding(.vertical, 30)
+                        .glassPanel(cornerRadius: 40)
+                        .padding(60)
                 }
             }
 
@@ -162,7 +168,7 @@ struct PlayerScreen: View {
                     Text(message).font(.headline).multilineTextAlignment(.center)
                 }
                 .padding(40)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+                .glassPanel(tint: .black.opacity(0.35))
                 .allowsHitTesting(false)
             }
 
@@ -474,7 +480,7 @@ struct PlayerScreen: View {
     }
 
     private var adjustPanel: some View {
-        List {
+        GlassList {
             Section("Subtitle delay") {
                 stepper(value: String(format: "%+.2f s", model.subtitleDelay)) {
                     model.subtitleDelay -= 0.25
@@ -505,10 +511,11 @@ struct PlayerScreen: View {
 
     private func stepper(value: String, minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
         HStack(spacing: 30) {
-            Button(action: minus) { Image(systemName: "minus") }
+            Button(action: minus) { Image(systemName: "minus") }.buttonStyle(GlassCircleButtonStyle(size: 64))
             Text(value).font(.headline.monospacedDigit()).frame(minWidth: 180)
-            Button(action: plus) { Image(systemName: "plus") }
+            Button(action: plus) { Image(systemName: "plus") }.buttonStyle(GlassCircleButtonStyle(size: 64))
         }
+        .glassRow()
     }
 
     // MARK: Next episode / errors
@@ -733,10 +740,14 @@ struct PanelRowStyle: ButtonStyle {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(isFocused ? Color.white : (isSelected ? Color.accentColor.opacity(0.4) : Color.white.opacity(0.08)))
-                )
+                .background {
+                    if isFocused {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(GlassPalette.focused.opacity(0.94))
+                    } else if isSelected {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor.opacity(0.4))
+                    }
+                }
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(Color.white.opacity(isSelected && !isFocused ? 0.6 : 0), lineWidth: 2)
@@ -764,7 +775,7 @@ struct TimelineBar: View {
                 let played = geo.size.width * min(1, position / duration)
                 let buffered = geo.size.width * min(1, (clock.position + clock.cacheSeconds) / duration)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.25)).frame(height: trackHeight)
+                    Color.clear.frame(height: trackHeight).liquidGlass(in: Capsule())
                     Capsule().fill(Color.white.opacity(0.4)).frame(width: buffered, height: trackHeight)
                     Capsule().fill(Color.accentColor).frame(width: played, height: trackHeight)
                     Circle().fill(Color.white)
@@ -900,6 +911,8 @@ private struct StartingCover: View {
                         .padding(.horizontal, 120)
                 }
                 ProgressView().scaleEffect(1.6)
+                    .padding(40)
+                    .liquidGlass(in: Circle())
             }
         }
         .ignoresSafeArea()

@@ -19,6 +19,8 @@ struct NuvioTVApp: App {
                         .task(id: session.app.core.profileIndex) { await session.app.start() }
                 }
             }
+            // Liquid Glass for every button, toggle and text field in the app.
+            .glassDefaults()
             .environmentObject(session)
             // nuviotv:// callbacks from Infuse / VLC (x-success …) bring Nuvio back to the front,
             // where the details / streams page is still open; Infuse's reported position is saved.
