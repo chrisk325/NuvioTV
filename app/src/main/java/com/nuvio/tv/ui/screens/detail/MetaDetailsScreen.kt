@@ -595,7 +595,7 @@ internal fun MetaDetailsScreen(
     }
 
     LaunchedEffect(uiState.isTrailerPlaying, uiState.showTrailerControls) {
-        if (uiState.isTrailerPlaying && uiState.showTrailerControls) {
+        if (uiState.isTrailerPlaying) {
             trailerControllerFocusRequester.requestFocusAfterFrames()
         }
     }
@@ -722,6 +722,18 @@ internal fun MetaDetailsScreen(
                             else -> false
                         }
                     }
+                    val soundKey = when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+                        else -> false
+                    }
+                    if (!currentShowTrailerControls && soundKey &&
+                        keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                        keyEvent.nativeKeyEvent.repeatCount == 0
+                    ) {
+                        viewModel.onEvent(MetaDetailsEvent.OnToggleTrailerSound)
+                    }
                     // During auto trailer preview, consume all keys except back/ESC so content doesn't scroll.
                     val keyCode = keyEvent.nativeKeyEvent.keyCode
                     return@onPreviewKeyEvent keyCode != KeyEvent.KEYCODE_BACK &&
@@ -782,6 +794,7 @@ internal fun MetaDetailsScreen(
                                 videoUrl = url,
                                 audioUrl = uiState.trailerAudioUrl,
                                 isPaused = isTrailerPaused,
+                                muted = uiState.isTrailerMuted,
                                 cropToFill = uiState.isBackgroundTrailerPlaying,
                                 autoCropLetterbox = uiState.isBackgroundTrailerPlaying,
                                 onEnded = { viewModel.onEvent(MetaDetailsEvent.OnTrailerEnded) }
@@ -1167,6 +1180,7 @@ internal fun MetaDetailsScreen(
                     isBackgroundTrailerPlaying = uiState.isBackgroundTrailerPlaying,
                     pauseBackgroundTrailerOnScroll = uiState.pauseBackgroundTrailerOnScroll,
                     isTrailerPaused = isTrailerPaused,
+                    isTrailerMuted = uiState.isTrailerMuted,
                     showTrailerControls = uiState.showTrailerControls,
                     hideLogoDuringTrailer = uiState.hideLogoDuringTrailer,
                     trailerButtonEnabled = uiState.trailerButtonEnabled,
@@ -1240,6 +1254,7 @@ internal fun MetaDetailsScreen(
                         isTrailerPaused = false
                         viewModel.onEvent(MetaDetailsEvent.OnTrailerEnded)
                     },
+                    onToggleTrailerSound = { viewModel.onEvent(MetaDetailsEvent.OnToggleTrailerSound) },
                     onTrailerButtonClick = { viewModel.onEvent(MetaDetailsEvent.OnTrailerButtonClick) },
                     onSharedTrailerSelected = { viewModel.onEvent(MetaDetailsEvent.OnSharedTrailerSelected(it)) },
                     onDismissSharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnDismissSharedTrailer) },
@@ -1331,8 +1346,8 @@ internal fun MetaDetailsScreen(
             }
         }
 
-        if (uiState.isTrailerPlaying && uiState.showTrailerControls) {
-            // This surface exists only to capture remote keys (back/play/pause/seek) while the
+        if (uiState.isTrailerPlaying) {
+            // This surface exists only to capture remote keys (back/play/pause/seek/sound) while the
             // trailer is playing, so it has no visible label of its own to announce.
             val trailerControlsDescription = stringResource(R.string.cd_trailer_controls)
             Box(
@@ -1461,6 +1476,7 @@ private fun MetaDetailsContent(
     isBackgroundTrailerPlaying: Boolean,
     pauseBackgroundTrailerOnScroll: Boolean,
     isTrailerPaused: Boolean = false,
+    isTrailerMuted: Boolean,
     showTrailerControls: Boolean,
     hideLogoDuringTrailer: Boolean,
     trailerButtonEnabled: Boolean,
@@ -1475,6 +1491,7 @@ private fun MetaDetailsContent(
     onTrailerControlKey: (keyCode: Int, action: Int, repeatCount: Int) -> Boolean,
     onTrailerProgressChanged: (Long, Long) -> Unit,
     onTrailerEnded: () -> Unit,
+    onToggleTrailerSound: () -> Unit,
     onTrailerButtonClick: () -> Unit,
     onSharedTrailerSelected: (MetaTrailer) -> Unit,
     onDismissSharedTrailer: () -> Unit,
@@ -2614,6 +2631,7 @@ private fun MetaDetailsContent(
             isBackgroundTrailerPlaying = isBackgroundTrailerPlaying,
             pauseBackgroundTrailerOnScroll = pauseBackgroundTrailerOnScroll,
             isTrailerPaused = isTrailerPaused,
+            isTrailerMuted = isTrailerMuted,
             showTrailerControls = showTrailerControls,
             trailerSeekToken = trailerSeekToken,
             trailerSeekDeltaMs = trailerSeekDeltaMs,
@@ -2821,6 +2839,9 @@ private fun MetaDetailsContent(
                         showFullReleaseDate = showFullReleaseDate,
                         trailerAvailable = trailerButtonEnabled && !trailerUrl.isNullOrBlank(),
                         onTrailerClick = onTrailerButtonClick,
+                        trailerSoundAvailable = isBackgroundTrailerPlaying,
+                        isTrailerMuted = isTrailerMuted,
+                        onToggleTrailerSound = onToggleTrailerSound,
                         showRandomEpisodeButton = showRandomEpisodeButton,
                         onRandomEpisodeClick = {
                             if (!episodeShuffle.enabled) {
@@ -3685,6 +3706,7 @@ private fun BackdropLayer(
     isBackgroundTrailerPlaying: Boolean,
     pauseBackgroundTrailerOnScroll: Boolean,
     isTrailerPaused: Boolean = false,
+    isTrailerMuted: Boolean,
     showTrailerControls: Boolean,
     trailerSeekToken: Int,
     trailerSeekDeltaMs: Long,
@@ -3808,6 +3830,7 @@ private fun BackdropLayer(
                     videoUrl = trailerUrl,
                     audioUrl = trailerAudioUrl,
                     isPaused = isTrailerPaused || isBackgroundTrailerPaused,
+                    muted = isTrailerMuted,
                     cropToFill = isBackgroundTrailerPlaying,
                     autoCropLetterbox = isBackgroundTrailerPlaying,
                     seekRequestToken = if (showTrailerControls) trailerSeekToken else 0,
@@ -3832,6 +3855,7 @@ private fun BackdropLayer(
                 trailerAudioUrl = trailerAudioUrl,
                 isPlaying = isTrailerPlaying || isBackgroundTrailerPlaying,
                 isPaused = isTrailerPaused || isBackgroundTrailerPaused,
+                muted = isTrailerMuted,
                 seekRequestToken = if (showTrailerControls) trailerSeekToken else 0,
                 seekDeltaMs = if (showTrailerControls) trailerSeekDeltaMs else 0L,
                 onRemoteKey = onTrailerControlKey,

@@ -32,6 +32,7 @@ class TrailerSettingsDataStore @Inject constructor(
     private val delaySecondsKey = intPreferencesKey("trailer_delay_seconds")
     private val playInBackgroundKey = booleanPreferencesKey("trailer_play_in_background")
     private val pauseOnScrollKey = booleanPreferencesKey("trailer_pause_on_scroll")
+    private val startMutedKey = booleanPreferencesKey("trailer_start_muted")
     private val allow4kKey = booleanPreferencesKey("trailer_allow_4k")
     private val themeMusicKey = booleanPreferencesKey("detail_theme_music")
 
@@ -42,6 +43,7 @@ class TrailerSettingsDataStore @Inject constructor(
                 delaySeconds = prefs[delaySecondsKey] ?: 7,
                 playInBackground = prefs[playInBackgroundKey] ?: false,
                 pauseOnScroll = prefs[pauseOnScrollKey] ?: true,
+                startMuted = prefs[startMutedKey] ?: true,
                 allow4k = prefs[allow4kKey] ?: default4kTrailers,
                 themeMusic = prefs[themeMusicKey] ?: true
             )
@@ -64,6 +66,10 @@ class TrailerSettingsDataStore @Inject constructor(
         store().edit { it[pauseOnScrollKey] = enabled }
     }
 
+    suspend fun setStartMuted(enabled: Boolean) {
+        store().edit { it[startMutedKey] = enabled }
+    }
+
     suspend fun setAllow4k(enabled: Boolean) {
         store().edit { it[allow4kKey] = enabled }
     }
@@ -78,6 +84,7 @@ data class TrailerSettings(
     val delaySeconds: Int = 7,
     val playInBackground: Boolean = false,
     val pauseOnScroll: Boolean = true,
+    val startMuted: Boolean = true,
     val allow4k: Boolean = true,
     val themeMusic: Boolean = true
 )

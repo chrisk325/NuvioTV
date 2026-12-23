@@ -140,6 +140,9 @@ fun HeroContentSection(
     onRateClick: () -> Unit = {},
     trailerAvailable: Boolean = false,
     onTrailerClick: () -> Unit = {},
+    trailerSoundAvailable: Boolean = false,
+    isTrailerMuted: Boolean = false,
+    onToggleTrailerSound: () -> Unit = {},
     showRandomEpisodeButton: Boolean = false,
     episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffleSettings = com.nuvio.tv.domain.model.EpisodeShuffleSettings(),
     shuffleActionPending: Boolean = false,
@@ -305,12 +308,18 @@ fun HeroContentSection(
                 enter = fadeIn(tween(600)),
                 exit = fadeOut(tween(300))
             ) {
-                Text(
-                    text = stringResource(R.string.hero_press_back_trailer),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NuvioTheme.colors.TextTertiary,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(bottom = NuvioTheme.spacing.sm)
-                )
+                ) {
+                    TrailerSoundPill(muted = isTrailerMuted)
+                    Text(
+                        text = stringResource(R.string.hero_press_back_trailer),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NuvioTheme.colors.TextTertiary
+                    )
+                }
             }
 
             // Everything below the logo fades out during trailer
@@ -424,6 +433,27 @@ fun HeroContentSection(
                                     focusRequester = randomEpisodeFocusRequester,
                                     onFocused = onHeroActionFocused
                                 )
+                            }
+
+                            // Last, so the other buttons stay put when the trailer starts or ends.
+                            var soundButtonFocused by remember { mutableStateOf(false) }
+                            LaunchedEffect(trailerSoundAvailable) {
+                                if (!trailerSoundAvailable && soundButtonFocused) {
+                                    runCatching { playButtonFocusRequester?.requestFocus() }
+                                }
+                            }
+                            // Kept until focus has moved off it, so the end of the trailer does not drop focus.
+                            if (trailerSoundAvailable || soundButtonFocused) {
+                                Box(Modifier.onFocusChanged { soundButtonFocused = it.hasFocus }) {
+                                    ActionIconButton(
+                                        icon = if (isTrailerMuted) CinemaGlyphs.VolumeOff else CinemaGlyphs.Volume,
+                                        contentDescription = stringResource(
+                                            if (isTrailerMuted) R.string.hero_trailer_sound_on else R.string.hero_trailer_sound_off
+                                        ),
+                                        onClick = onToggleTrailerSound,
+                                        onFocused = onHeroActionFocused
+                                    )
+                                }
                             }
                         }
                     }
@@ -589,6 +619,34 @@ fun HeroContentSection(
                 }
             }
         }
+    }
+}
+
+/**
+ * The sound button of a full-screen trailer preview. It is only drawn here: the page takes every key
+ * while the preview plays, and OK toggles the sound.
+ */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun TrailerSoundPill(muted: Boolean) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(CinemaTokens.GlassFocused, CircleShape)
+            .padding(horizontal = NuvioTheme.spacing.lg, vertical = NuvioTheme.spacing.sm)
+    ) {
+        Icon(
+            imageVector = if (muted) CinemaGlyphs.VolumeOff else CinemaGlyphs.Volume,
+            contentDescription = null,
+            tint = CinemaTokens.TextOnLight,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = stringResource(if (muted) R.string.hero_press_ok_sound_on else R.string.hero_press_ok_sound_off),
+            style = MaterialTheme.typography.labelMedium,
+            color = CinemaTokens.TextOnLight
+        )
     }
 }
 

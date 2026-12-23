@@ -191,7 +191,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var themeMusicJob: Job? = null
     private var themeMusicRequested = false
 
-    /** True from the start of the theme lookup until the theme has played through once; the trailer waits for it. */
+    /** True from the start of the theme lookup until the theme has played through once; a trailer with sound waits for it. */
     private val themeMusicBusy = MutableStateFlow(false)
     private val _themeMusicUrl = MutableStateFlow<String?>(null)
     val themeMusicUrl: StateFlow<String?> = _themeMusicUrl.asStateFlow()
@@ -208,6 +208,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var trailerDelayMs = 7000L
     private var trailerAutoplayEnabled = false
     private var trailerPlayInBackground = false
+    private var trailerStartMuted = true
 
     /** A title card plays its trailer inside itself, two seconds after it opens. */
     var cardTrailer = false
@@ -343,14 +344,17 @@ class MetaDetailsViewModel @Inject constructor(
         isPlaying: Boolean,
         showControls: Boolean,
         hideLogo: Boolean,
-        isBackgroundPlaying: Boolean = false
+        isBackgroundPlaying: Boolean = false,
+        muted: Boolean = _uiState.value.isTrailerMuted
     ) {
-        if (isPlaying || isBackgroundPlaying) stopThemeMusic()
+        // Only one of them may be heard; a muted trailer leaves the theme playing.
+        if ((isPlaying || isBackgroundPlaying) && !muted) stopThemeMusic()
         _uiState.update { state ->
             if (state.isTrailerPlaying == isPlaying &&
                 state.isBackgroundTrailerPlaying == isBackgroundPlaying &&
                 state.showTrailerControls == showControls &&
-                state.hideLogoDuringTrailer == hideLogo
+                state.hideLogoDuringTrailer == hideLogo &&
+                state.isTrailerMuted == muted
             ) {
                 state
             } else {
@@ -358,10 +362,18 @@ class MetaDetailsViewModel @Inject constructor(
                     isTrailerPlaying = isPlaying,
                     isBackgroundTrailerPlaying = isBackgroundPlaying,
                     showTrailerControls = showControls,
-                    hideLogoDuringTrailer = hideLogo
+                    hideLogoDuringTrailer = hideLogo,
+                    isTrailerMuted = muted
                 )
             }
         }
+    }
+
+    private fun toggleTrailerSound() {
+        val state = _uiState.value
+        if (!state.isTrailerPlaying && !state.isBackgroundTrailerPlaying) return
+        if (state.isTrailerMuted) stopThemeMusic()
+        _uiState.update { it.copy(isTrailerMuted = !state.isTrailerMuted) }
     }
 
     private fun updateNextToWatch(nextToWatch: NextToWatch) {
@@ -401,6 +413,7 @@ class MetaDetailsViewModel @Inject constructor(
                 trailerAutoplayEnabled = settings.enabled
                 trailerDelayMs = settings.delaySeconds * 1000L
                 trailerPlayInBackground = settings.playInBackground
+                trailerStartMuted = settings.startMuted
                 _uiState.update { state ->
                     if (state.pauseBackgroundTrailerOnScroll == settings.pauseOnScroll) {
                         state
@@ -433,6 +446,7 @@ class MetaDetailsViewModel @Inject constructor(
             MetaDetailsEvent.OnUserInteraction -> handleUserInteraction()
             MetaDetailsEvent.OnPlayButtonFocused -> handlePlayButtonFocused()
             MetaDetailsEvent.OnTrailerButtonClick -> handleTrailerButtonClick()
+            MetaDetailsEvent.OnToggleTrailerSound -> toggleTrailerSound()
             MetaDetailsEvent.OnTrailerEnded -> handleTrailerEnded()
             MetaDetailsEvent.OnTrailerBackPress -> handleTrailerBackPress()
             is MetaDetailsEvent.OnSharedTrailerSelected -> handleSharedTrailerSelected(event.trailer)
@@ -3193,7 +3207,8 @@ class MetaDetailsViewModel @Inject constructor(
             isPlaying = !playInBackground,
             showControls = false,
             hideLogo = false,
-            isBackgroundPlaying = playInBackground
+            isBackgroundPlaying = playInBackground,
+            muted = trailerPlayerPool.startMutedPreference
         )
     }
 
@@ -3284,9 +3299,9 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    /** Looks the theme up once per visit; a title opened with its trailer already running has none. */
+    /** Looks the theme up once per visit; a title opened with its trailer already audible has none. */
     private fun fetchThemeMusic(meta: Meta) {
-        if (themeMusicRequested || trailerHandoffActive) return
+        if (themeMusicRequested || (trailerHandoffActive && !_uiState.value.isTrailerMuted)) return
         themeMusicRequested = true
         themeMusicBusy.value = true
         themeMusicJob = viewModelScope.launch {
@@ -3338,12 +3353,13 @@ class MetaDetailsViewModel @Inject constructor(
         idleTimerJob = viewModelScope.launch {
             val behind = trailerPlayInBackground || cardTrailer
             delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
-            themeMusicBusy.first { !it }
+            if (!trailerStartMuted) themeMusicBusy.first { !it }
             setTrailerPlaybackState(
                 isPlaying = !behind,
                 showControls = false,
                 hideLogo = false,
-                isBackgroundPlaying = behind
+                isBackgroundPlaying = behind,
+                muted = trailerStartMuted
             )
         }
     }
@@ -3399,7 +3415,8 @@ class MetaDetailsViewModel @Inject constructor(
         setTrailerPlaybackState(
             isPlaying = true,
             showControls = true,
-            hideLogo = true
+            hideLogo = true,
+            muted = false
         )
     }
 
