@@ -94,7 +94,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.ui.res.stringResource
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.EmptyScreenState
@@ -552,8 +551,7 @@ internal fun DiscoverGrid(
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Cinema's cards are sized to fill the row, whatever width the screen has.
     val wantedWidth = if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
-    val columns = ((maxWidth + CinemaTokens.CardGap) / (wantedWidth + CinemaTokens.CardGap)).roundToInt().coerceAtLeast(1)
-    val fittedWidth = (maxWidth - CinemaTokens.CardGap * (columns - 1)) / columns
+    val (columns, fittedWidth) = com.nuvio.tv.ui.screens.home.cinema.fitCinemaCards(maxWidth, wantedWidth)
     val cardStyle = remember(adaptiveStyle, cinema, cinemaLandscape, fittedWidth) {
         if (cinema && !cinemaLandscape) adaptiveStyle.copy(width = fittedWidth, height = fittedWidth * 1.5f)
         else adaptiveStyle

@@ -115,6 +115,16 @@ internal object CinemaCardSize {
     const val GROWTH = 26f / 390f
 }
 
+/**
+ * The columns of a Cinema grid that is [available] wide, and the width its cards need to fill it:
+ * as near as possible to [wanted], whatever the screen's width.
+ */
+internal fun fitCinemaCards(available: Dp, wanted: Dp): Pair<Int, Dp> {
+    val gap = CinemaTokens.CardGap
+    val columns = ((available + gap) / (wanted + gap)).roundToInt().coerceAtLeast(1)
+    return columns to (available - gap * (columns - 1)) / columns
+}
+
 internal fun cinemaText(size: Float, line: Float, weight: FontWeight = FontWeight.Medium) = TextStyle(
     fontFamily = InterFamily,
     fontSize = size.sp,
