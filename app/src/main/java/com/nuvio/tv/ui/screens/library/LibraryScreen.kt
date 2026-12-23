@@ -9,20 +9,14 @@ import com.nuvio.tv.ui.components.CinemaFilterOption as LibraryOption
 import com.nuvio.tv.ui.components.CinemaFilterPicker
 import com.nuvio.tv.ui.util.dpadRepeatThrottle
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.tv.ui.screens.detail.CinemaShelf
 import com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard
 import com.nuvio.tv.ui.screens.home.cinema.CinemaRowKind
-import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaPlace
+import com.nuvio.tv.ui.screens.home.cinema.CinemaPlaceFollowsScroll
+import com.nuvio.tv.ui.screens.home.cinema.CinemaRowGap
+import com.nuvio.tv.ui.screens.home.cinema.rememberCinemaGridSpec
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import android.view.KeyEvent as AndroidKeyEvent
@@ -192,9 +186,9 @@ fun LibraryScreen(
     // Keep the mode tabs and filters at the top on first entry.
     val gridState = com.nuvio.tv.ui.components.rememberPosterGridState()
     val cinemaPosters = cinema && viewMode == LibraryViewMode.Saved && uiState.visibleItems.isNotEmpty()
-    // -1 while the tools above the posters have focus.
-    var cinemaRow by rememberSaveable { mutableStateOf(-1) }
-    var cinemaTarget by remember { mutableStateOf<Any?>(null) }
+    // Stays true while the sidebar has focus, until focus returns to the tools above the posters.
+    var postersFocused by rememberSaveable { mutableStateOf(false) }
+    var toolsFocused by remember { mutableStateOf(false) }
     var pendingPrimaryFocus by remember { mutableStateOf(true) }
     var serverFocusTarget by remember {
         mutableStateOf(serversViewModel.focusedShelfKey?.let { key -> serversViewModel.focusedIndexes[key]?.let { key to it } })
@@ -277,7 +271,7 @@ fun LibraryScreen(
             }
 
             if (!focused && cinemaPosters && restoreKey != null) {
-                runCatching { gridState.scrollToItem(1) }
+                runCatching { gridState.scrollToItem(0) }
                 focused = posterFocusRequesters[firstVisiblePosterKey]?.requestFocusAfterFrames(frames = 1) == true
             }
             if (!focused) {
@@ -294,7 +288,7 @@ fun LibraryScreen(
     LaunchedEffect(uiState.sortSelectionVersion, firstVisiblePosterKey) {
         if (uiState.sortSelectionVersion <= 0L) return@LaunchedEffect
         val targetKey = firstVisiblePosterKey ?: return@LaunchedEffect
-        runCatching { gridState.scrollToItem(if (cinemaPosters) 1 else 0) }
+        runCatching { gridState.scrollToItem(0) }
         var focused = false
         repeat(6) {
             focused = posterFocusRequesters[targetKey]
@@ -339,7 +333,7 @@ fun LibraryScreen(
         return
     }
 
-    androidx.activity.compose.BackHandler(enabled = cinemaPosters && cinemaRow >= 0 && expandedPicker == null) {
+    androidx.activity.compose.BackHandler(enabled = cinemaPosters && postersFocused && expandedPicker == null) {
         scope.launch {
             gridState.animateScrollToItem(0)
             if (!selectorFocusRequester.requestFocusAfterFrames()) primaryFocusRequester.requestFocusAfterFrames()
@@ -463,13 +457,20 @@ fun LibraryScreen(
     val hasActions = uiState.listManagement != null && uiState.isTrackingAuthenticated
 
     if (cinema) {
-        LibraryPageMotion(gridState, cinemaPosters, cinemaRow, cinemaTarget)
-    }
-    val stillSpec = remember {
-        object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
+        CinemaPlaceFollowsScroll(gridState)
+        LaunchedEffect(cinemaPosters) {
+            if (!cinemaPosters) gridState.scrollToItem(0)
         }
     }
+    // Rows move as Home's catalogues do; the tools bring the page back to its top.
+    val homeSpec = rememberCinemaGridSpec(gridState) {
+        if (toolsFocused) {
+            gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.offset?.y?.toFloat()
+        } else {
+            null
+        }
+    }
+    val homeMotion = cinemaPosters || (cinema && viewMode == LibraryViewMode.Servers)
     val usualSpec = LocalBringIntoViewSpec.current
 
     // Cinema: the focused title's picture, blurred, behind the grid.
@@ -484,7 +485,7 @@ fun LibraryScreen(
     }
     Box(Modifier.fillMaxSize().then(if (cinema) Modifier.background(CinemaTokens.Page) else Modifier)) {
     if (cinema) com.nuvio.tv.ui.components.CinemaFocusBackdrop(cinemaBackdrop)
-    CompositionLocalProvider(LocalBringIntoViewSpec provides if (cinemaPosters) stillSpec else usualSpec) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides if (homeMotion) homeSpec else usualSpec) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Landscape posters on: wide cards with AIOMetadata's landscape art. A server's titles stay upright.
     val wideCards = cinemaLandscape && viewMode == LibraryViewMode.Saved
@@ -531,8 +532,8 @@ fun LibraryScreen(
                 start = CinemaTokens.SideMargin,
                 end = CinemaTokens.SideMargin,
                 top = LibraryTop,
-                // Room for the last row to come up to its place.
-                bottom = if (cinemaPosters) 330.dp else 60.dp
+                // The page ends as Home's does, under its last row.
+                bottom = if (cinemaPosters) CinemaRowGap + 5.dp else 60.dp
             )
         } else {
             PaddingValues(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, top = NuvioTheme.spacing.xl, bottom = NuvioTheme.spacing.xxl)
@@ -574,20 +575,13 @@ fun LibraryScreen(
 
         if (cinema) {
             item(key = "cinema_tools", span = { GridItemSpan(maxLineSpan) }) {
-                val shown = animateFloatAsState(
-                    if (cinemaPosters && cinemaRow >= 0) 0f else 1f, CinemaTokens.libraryFade, label = "libraryTools"
-                )
                 CompositionLocalProvider(LocalBringIntoViewSpec provides usualSpec) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .graphicsLayer { alpha = shown.value }
-                            .onFocusChanged {
-                                if (it.hasFocus) {
-                                    cinemaRow = -1
-                                    cinemaTarget = "cinema_tools"
-                                }
-                            }
+                        modifier = Modifier.onFocusChanged {
+                            toolsFocused = it.hasFocus
+                            if (it.hasFocus) postersFocused = false
+                        }
                     ) {
                         modesRow()
                         if (viewMode == LibraryViewMode.Saved) {
@@ -633,7 +627,7 @@ fun LibraryScreen(
                 }
             }
 
-            if (cinema) itemsIndexed(uiState.visibleItems, key = { _, it -> "${it.type}:${it.id}" }) { index, item ->
+            if (cinema) items(uiState.visibleItems, key = { "${it.type}:${it.id}" }) { item ->
                 val focusKey = "${item.type}:${item.id}"
                 val series = item.type.equals("series", ignoreCase = true) || item.type.equals("tv", ignoreCase = true)
                 val preview = remember(item) {
@@ -645,12 +639,7 @@ fun LibraryScreen(
                     isWatched = if (series) item.id in watchedSeriesIds else item.id in watchedMovieIds,
                     onFocus = {
                         lastFocusedPosterKey = focusKey
-                        // The grid's own row (less the tools row above the posters): the number of
-                        // columns differs between portrait and landscape cards.
-                        cinemaRow = gridState.layoutInfo.visibleItemsInfo
-                            .firstOrNull { info -> info.key == focusKey }?.row?.minus(1)
-                            ?.takeIf { it >= 0 } ?: (index / cinemaColumns)
-                        cinemaTarget = focusKey
+                        postersFocused = true
                         viewModel.prefetchMetaOnFocus(item.id, item.type)
                     },
                     onClick = {
@@ -919,31 +908,6 @@ fun LibraryScreen(
 
 internal val LibraryTop = 85.dp
 internal val LibraryPoster = PosterCardDefaults.Style.copy(width = 130.dp, height = 195.dp, cornerRadius = 11.dp)
-
-/**
- * The first row rests under the page's name; every later one comes up to the same height a little
- * lower, so the row above it stays half in view.
- */
-@Composable
-private fun LibraryPageMotion(gridState: LazyGridState, posters: Boolean, row: Int, target: Any?) {
-    val place = LocalCinemaPlace.current
-    LaunchedEffect(place, posters, row) { place.hidden = posters && row > 0 }
-    DisposableEffect(place) { onDispose { place.hidden = false } }
-    val below = with(LocalDensity.current) { 95.dp.toPx() }
-    LaunchedEffect(posters) {
-        if (!posters) gridState.scrollToItem(0)
-    }
-    LaunchedEffect(target, row) {
-        if (!posters || target == null) return@LaunchedEffect
-        var item = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == target }
-        if (item == null) {
-            withFrameNanos { }
-            item = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == target }
-        }
-        val distance = (item ?: return@LaunchedEffect).offset.y - if (row > 0) below else 0f
-        if (distance != 0f) gridState.animateScrollBy(distance, CinemaTokens.homeScroll)
-    }
-}
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
