@@ -43,6 +43,7 @@ struct CinemaHomeView: View {
             guard !Task.isCancelled else { return }
             let rows = slots.map { feed.state($0).items }.filter { !$0.isEmpty }
             topics = CinemaHome.shared.topics(rows: rows)
+            CinemaTopicsStore.shared.topics = topics
             banner = CinemaHome.shared.bannerPosters(rows: rows)
         }
     }
@@ -219,12 +220,14 @@ private struct CinemaRecentRow: View {
 
 // MARK: - Rows of tiles
 
-private struct CinemaTopicsRow: View {
+struct CinemaTopicsRow: View {
     @Environment(\.cinemaFocus) private var focus
     let key: String
     let title: String
     let topics: [CinemaTopic]
     let isMood: Bool
+    /// Left on the first tile.
+    var onMoveLeft: (() -> Void)? = nil
 
     var body: some View {
         let height = CinemaSize.poster.height
@@ -242,6 +245,7 @@ private struct CinemaTopicsRow: View {
                         .background(FocusReporter { focus.moved(to: key, height: height) })
                     }
                     .buttonStyle(GlassCardStyle(cornerRadius: CinemaSize.radius, scale: 1.0875))
+                    .onMoveLeft(index == 0 ? onMoveLeft : nil)
                 }
             }
         }

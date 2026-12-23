@@ -297,6 +297,22 @@ class AppSettings(private val store: KeyValueStore) {
         set(value) = put("home.continueWatching", value)
 
     /** CatalogSlot.key values the user hid from Home. */
+    /** Latest searches first, at most eight. */
+    val recentSearches: List<String>
+        get() = list("search.recent")
+
+    /** Queries that were only the beginning of this one are replaced by it. */
+    fun rememberSearch(query: String) {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        putList("search.recent", (listOf(text) + recentSearches.filterNot { text.startsWith(it, ignoreCase = true) }).take(8))
+    }
+
+    fun forgetSearch(query: String) =
+        putList("search.recent", recentSearches.filterNot { it.equals(query.trim(), ignoreCase = true) })
+
+    fun forgetAllSearches() = putList("search.recent", emptyList())
+
     /** Top bar tabs turned off in Settings > Appearance ("search", "livetv", "library", "addons"). */
     var hiddenTabs: List<String>
         get() = list("ui.hiddenTabs")

@@ -1,7 +1,20 @@
 import SwiftUI
 import NuvioShared
 
+/// Search in the look of the Home layout.
 struct SearchView: View {
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        if app.settings.homeLayout == AppSettings.companion.LAYOUT_CINEMA {
+            CinemaSearchView()
+        } else {
+            ClassicSearchView()
+        }
+    }
+}
+
+struct ClassicSearchView: View {
     @EnvironmentObject private var app: AppModel
     @State private var query = ""
     @State private var results: [CatalogRow] = []

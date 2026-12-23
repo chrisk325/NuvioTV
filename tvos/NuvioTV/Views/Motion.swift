@@ -26,6 +26,8 @@ enum Motion {
     static let artwork = Animation.easeInOut(duration: 0.4)
     /// Home gliding to the focused row: most of the way at once, then easing out.
     static let rest = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 1)
+    /// Search results sliding over the letters.
+    static let keyboard = spring(150, 22)
     /// Rows scrolling to a place.
     static let scroll = spring(100, 20)
 }

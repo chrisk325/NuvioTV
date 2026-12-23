@@ -332,6 +332,22 @@ class NuvioCore(
     suspend fun search(query: String): List<CatalogRow> =
         searchRepository.search(addonRepository.currentAddons, query)
 
+    /** Searches every add-on; [onChange] gets the rows found so far as each one answers. */
+    fun observeSearch(query: String, onChange: (com.nuvio.shared.search.SearchUpdate) -> Unit): CoreSubscription =
+        observe(searchRepository.searchFlow(addonRepository.currentAddons, query), onChange)
+
+    @Throws(Exception::class)
+    suspend fun nextSearchPage(row: CatalogRow): CatalogRow? =
+        searchRepository.nextPage(addonRepository.currentAddons, row)
+
+    /** Titles TMDB finishes the query with, typos forgiven; empty without a TMDB key. */
+    @Throws(Exception::class)
+    suspend fun searchSuggestions(query: String): List<String> {
+        val text = query.trim()
+        if (text.length < com.nuvio.shared.search.TitleSearch.MIN_QUERY_LENGTH || !tmdb.isConfigured) return emptyList()
+        return tmdb.titleSuggestions(text, settings.tmdbLanguage)
+    }
+
     /** Add-on meta; "tmdb:" ids (TMDB recommendations / person credits) fall back to their IMDb id. */
     @Throws(Exception::class)
     suspend fun meta(type: String, id: String, sourceAddonBaseUrl: String?): Meta {

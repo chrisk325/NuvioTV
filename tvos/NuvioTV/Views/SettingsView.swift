@@ -427,7 +427,7 @@ private struct HomeSettingsPane: View {
             } header: {
                 Text("Layout")
             } footer: {
-                Text("Cinema: full-screen hero, then rows of rankings, large cards, moods and genres (always portrait posters). Modern: artwork follows focus above poster rows. Classic: hero carousel and poster rows. Grid: every catalog as a poster grid. Landscape posters turns every poster in the app into a 16:9 card with the add-on's landscape art (its landscape poster, else its background, else its poster).")
+                Text("Cinema: full-screen hero, then rows of rankings, large cards, moods and genres (always portrait posters), and Search with its own keyboard. Modern: artwork follows focus above poster rows. Classic: hero carousel and poster rows. Grid: every catalog as a poster grid. Landscape posters turns every poster in the app into a 16:9 card with the add-on's landscape art (its landscape poster, else its background, else its poster).")
             }
 
             Section {

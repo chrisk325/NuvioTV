@@ -1,5 +1,11 @@
 package com.nuvio.shared.tmdb
 
+import com.nuvio.shared.search.SearchFuzzyMatcher
+import com.nuvio.shared.search.SuggestedTitle
+import com.nuvio.shared.search.TitleSearch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import com.nuvio.shared.data.AddonJson
 import com.nuvio.shared.data.asObject
 import com.nuvio.shared.data.int
@@ -370,7 +376,33 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
     private fun image(path: String?, size: String): String? =
         path?.takeIf { it.isNotBlank() && it != "null" }?.let { "https://image.tmdb.org/t/p/$size$it" }
 
-    /** A raw TMDB answer (built-in Usenet search metadata); null when unconfigured or failed. */
+    /**
+     * Movie and show titles for the search page's suggestions, closest first (port of Android's
+     * TmdbSearchSuggestionProvider). TMDB forgives no typos, so when nothing real matches a few
+     * looser queries are asked too.
+     */
+    internal suspend fun titleSuggestions(query: String, language: String): List<String> {
+        val primary = searchTitles("multi", query, language)
+        if (TitleSearch.isFound(query, primary)) return TitleSearch.titles(primary)
+        val fallback = coroutineScope {
+            SearchFuzzyMatcher.fallbackQueries(query).flatMap { looser ->
+                // People crowd out titles for short prefixes, so those ask for movies and shows apart.
+                (if (looser.length >= 5) listOf("multi") else listOf("movie", "tv"))
+                    .map { kind -> async { searchTitles(kind, looser, language) } }
+            }.awaitAll().flatten()
+        }
+        return TitleSearch.corrected(query, primary, fallback)
+    }
+
+    private suspend fun searchTitles(kind: String, query: String, language: String): List<SuggestedTitle> =
+        get("search/$kind?query=${encodeUrlComponent(query)}&language=${encodeUrlComponent(language)}")
+            ?.objects("results").orEmpty()
+            .filter { (it.nonBlank("media_type") ?: kind) in setOf("movie", "tv") }
+            .mapNotNull { result ->
+                (result.nonBlank("title") ?: result.nonBlank("name"))
+                    ?.let { SuggestedTitle(it, result.str("popularity")?.toDoubleOrNull() ?: 0.0) }
+            }
+
     internal suspend fun scenes(tmdbId: Int, isShow: Boolean): List<String> =
         parseScenes(get("${if (isShow) "tv" else "movie"}/$tmdbId/images?include_image_language=null"))
 
@@ -381,6 +413,7 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
             .distinct()
             .take(12)
 
+    /** A raw TMDB answer (built-in Usenet search metadata); null when unconfigured or failed. */
     internal suspend fun raw(path: String): JsonObject? = get(path)
 
     private suspend fun get(path: String): JsonObject? {
