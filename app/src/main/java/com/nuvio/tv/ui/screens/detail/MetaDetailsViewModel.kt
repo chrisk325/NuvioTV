@@ -1008,6 +1008,8 @@ class MetaDetailsViewModel @Inject constructor(
             releaseInfo = enrichment.releaseInfo,
             released = enrichment.releaseDate,
             nextEpisodeToAir = enrichment.nextEpisodeToAir,
+            budget = enrichment.budget,
+            revenue = enrichment.revenue,
             status = enrichment.status,
             imdbRating = enrichment.rating?.toFloat(),
             genres = enrichment.genres,
@@ -1791,8 +1793,8 @@ class MetaDetailsViewModel @Inject constructor(
 
     /**
      * Applies TMDB enrichment to [meta]. With [extrasOnly] the meta is returned unchanged and
-     * only the TMDB rating, the collection row and any missing networks / production companies
-     * are taken from TMDB.
+     * only the TMDB rating, the collection row and any missing networks, production companies, age
+     * rating, status, budget and revenue are taken from TMDB.
      */
     private suspend fun enrichMeta(meta: Meta, extrasOnly: Boolean = false): Meta {
         val settings = tmdbSettingsDataStore.settings.first()
@@ -1853,6 +1855,14 @@ class MetaDetailsViewModel @Inject constructor(
             if (enrichment?.ageRating != null && meta.ageRating.isNullOrBlank()) {
                 extras = extras.copy(ageRating = enrichment.ageRating)
             }
+            // The status, budget and box office, where AIOMetadata's own lookup found none.
+            if (enrichment != null && settings.useDetails) {
+                extras = extras.copy(
+                    status = extras.status?.takeIf { it.isNotBlank() } ?: enrichment.status,
+                    budget = extras.budget ?: enrichment.budget,
+                    revenue = extras.revenue ?: enrichment.revenue
+                )
+            }
             return extras
         }
 
@@ -1891,6 +1901,8 @@ class MetaDetailsViewModel @Inject constructor(
                     ?: enrichment.releaseDate
                     ?: updated.released,
                 nextEpisodeToAir = enrichment.nextEpisodeToAir ?: updated.nextEpisodeToAir,
+                budget = enrichment.budget ?: updated.budget,
+                revenue = enrichment.revenue ?: updated.revenue,
                 ageRating = enrichment.ageRating ?: updated.ageRating,
                 country = enrichment.countries?.joinToString(", ") ?: updated.country,
                 language = enrichment.language ?: updated.language
