@@ -5,8 +5,6 @@ import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
-import com.nuvio.tv.ui.screens.home.cinema.CinemaPlaceFollowsScroll
-import com.nuvio.tv.ui.screens.home.cinema.cinemaScrolled
 import com.nuvio.tv.ui.screens.library.LibraryPoster
 import com.nuvio.tv.ui.screens.library.LibraryTop
 
@@ -130,11 +128,7 @@ fun DiscoverScreen(
             val filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
             // Another selection starts at the top; coming back from a title keeps the place.
             val gridState = key(filterKey) { com.nuvio.tv.ui.components.rememberPosterGridState() }
-            if (cinema) CinemaPlaceFollowsScroll(gridState)
-            DiscoverPosterWall(
-                uiState, filterKey, startInset, showsTitle = showBuiltInHeader,
-                scrolled = { if (cinema && uiState.discoverResults.isNotEmpty()) gridState.cinemaScrolled() else 0f }
-            )
+            DiscoverPosterWall(uiState, filterKey, startInset, showsTitle = showBuiltInHeader)
             DiscoverSection(
                 uiState = uiState,
                 posterCardStyle = posterCardStyle,
@@ -192,14 +186,13 @@ fun DiscoverScreen(
     }
 }
 
-/** The drifting posters behind the header, moving with the page and dissolving into the page above the grid. */
+/** The drifting posters behind the pinned header, dissolving into the page above the grid. */
 @Composable
 private fun DiscoverPosterWall(
     uiState: SearchUiState,
     filterKey: String,
     startInset: Dp,
-    showsTitle: Boolean,
-    scrolled: () -> Float
+    showsTitle: Boolean
 ) {
     val context = LocalContext.current
     val posters = rememberPosterWallPosters(
@@ -214,10 +207,7 @@ private fun DiscoverPosterWall(
             .bleed(start = startInset)
             .fillMaxWidth()
             .height(if (showsTitle) DiscoverWallWithTitle else DiscoverWall)
-            .graphicsLayer {
-                translationY = -scrolled()
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
                 // Dim behind the filters, with only a trace left where the first row of posters begins.
                 val fade = posterWallFade(start = 0.1f, end = 1f, strength = 0.8f)
