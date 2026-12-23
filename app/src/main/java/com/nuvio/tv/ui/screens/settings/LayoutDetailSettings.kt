@@ -101,6 +101,14 @@ internal fun LayoutDetailPageSection(
                     }
                 )
             }
+            SettingsToggleRow(
+                title = stringResource(R.string.layout_trailer_start_muted),
+                subtitle = stringResource(R.string.layout_trailer_start_muted_sub),
+                checked = uiState.detailPageTrailerStartMuted,
+                onToggle = {
+                    onEvent(LayoutSettingsEvent.SetDetailPageTrailerStartMuted(!uiState.detailPageTrailerStartMuted))
+                }
+            )
             SliderSettingsItem(
                 title = stringResource(R.string.audio_trailer_delay),
                 value = uiState.detailPageTrailerAutoplayDelaySeconds,

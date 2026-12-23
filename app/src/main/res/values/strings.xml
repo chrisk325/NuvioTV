@@ -191,6 +191,10 @@
     <string name="hero_mark_watched">Mark as watched</string>
     <string name="hero_mark_unwatched">Mark as unwatched</string>
     <string name="hero_play_trailer">Play trailer</string>
+    <string name="hero_trailer_sound_on">Turn on trailer sound</string>
+    <string name="hero_trailer_sound_off">Mute trailer</string>
+    <string name="hero_press_ok_sound_on">Press OK for sound</string>
+    <string name="hero_press_ok_sound_off">Press OK to mute</string>
     <string name="hero_press_back_trailer">Press back to exit trailer</string>
     <string name="hero_synopsis_read_more">Read more</string>
     <string name="hero_synopsis_dismiss_hint">Press back to close</string>
@@ -1286,11 +1290,13 @@
     <string name="layout_trailer_button">Show Trailer Button</string>
     <string name="layout_trailer_button_sub">Show trailer button on detail page (only when trailer is available).</string>
     <string name="layout_theme_music">Theme Music</string>
-    <string name="layout_theme_music_sub">Play a title\'s theme or soundtrack when its details open. Trailers wait until it ends.</string>
+    <string name="layout_theme_music_sub">Loop a title\'s theme or soundtrack while its details are open. Trailers with sound wait until it has played once.</string>
     <string name="layout_trailer_play_in_background">Play in Background</string>
     <string name="layout_trailer_play_in_background_sub">Play the trailer in place of the backdrop while the page stays visible.</string>
     <string name="layout_trailer_pause_on_scroll">Pause When Scrolling</string>
     <string name="layout_trailer_pause_on_scroll_sub">Pause the trailer when you scroll down and resume it when you return to the top.</string>
+    <string name="layout_trailer_start_muted">Start Trailers Muted</string>
+    <string name="layout_trailer_start_muted_sub">Auto-play detail page trailers without sound. A button on the page turns the sound on.</string>
     <string name="layout_trailer_4k">4K Trailers</string>
     <string name="layout_trailer_4k_sub">Play trailers above 1080p when available. Uses much more memory; off by default on devices with 2 GB of RAM or less.</string>
     <string name="layout_detail_group_episodes">Episodes</string>

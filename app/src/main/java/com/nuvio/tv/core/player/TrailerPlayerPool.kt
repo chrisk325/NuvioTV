@@ -84,6 +84,9 @@ class TrailerPlayerPool @Inject constructor(
     @Volatile
     private var cachedPlayInBackground: Boolean = false
 
+    @Volatile
+    private var cachedStartMuted: Boolean = true
+
     // Height cap currently applied to the player's track selection; reset when the player is rebuilt.
     private var appliedMaxHeight: Int? = null
 
@@ -94,6 +97,7 @@ class TrailerPlayerPool @Inject constructor(
                 trailerSettingsDataStore.settings.collect {
                     cachedAllow4k = it.allow4k
                     cachedPlayInBackground = it.playInBackground
+                    cachedStartMuted = it.startMuted
                 }
             }
         }
@@ -238,6 +242,9 @@ class TrailerPlayerPool @Inject constructor(
 
     val playInBackgroundPreference: Boolean
         get() = cachedPlayInBackground
+
+    val startMutedPreference: Boolean
+        get() = cachedStartMuted
 
     private fun clearHandoff() {
         pendingHandoff = null

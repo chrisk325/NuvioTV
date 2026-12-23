@@ -26,15 +26,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Plays [url] once, quietly, behind the details page. [paused] holds it while another page covers
- * this one. [onFinished] is called when it ends or cannot be played.
+ * Loops [url] quietly behind the details page. [paused] holds it while another page covers this
+ * one. [onPlayedThrough] is called each time it reaches its end and starts over, [onFailed] when it
+ * cannot be played.
  */
 @Composable
-internal fun ThemeMusicEffect(url: String?, paused: Boolean, onFinished: () -> Unit) {
+internal fun ThemeMusicEffect(
+    url: String?,
+    paused: Boolean,
+    onPlayedThrough: () -> Unit,
+    onFailed: () -> Unit
+) {
     if (url == null) return
     val context = LocalContext.current
-    val currentOnFinished by rememberUpdatedState(onFinished)
-    val player = remember(url) { ThemeMusicPlayer(context.applicationContext, url) { currentOnFinished() } }
+    val currentOnPlayedThrough by rememberUpdatedState(onPlayedThrough)
+    val currentOnFailed by rememberUpdatedState(onFailed)
+    val player = remember(url) {
+        ThemeMusicPlayer(
+            context.applicationContext,
+            url,
+            onPlayedThrough = { currentOnPlayedThrough() },
+            onFailed = { currentOnFailed() }
+        )
+    }
     LaunchedEffect(player, paused) { player.setPlaying(!paused) }
     DisposableEffect(player) {
         onDispose { player.release() }
@@ -42,7 +56,12 @@ internal fun ThemeMusicEffect(url: String?, paused: Boolean, onFinished: () -> U
 }
 
 @OptIn(UnstableApi::class)
-private class ThemeMusicPlayer(context: Context, url: String, onFinished: () -> Unit) {
+private class ThemeMusicPlayer(
+    context: Context,
+    url: String,
+    onPlayedThrough: () -> Unit,
+    onFailed: () -> Unit
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var fade: Job? = null
     private var released = false
@@ -60,13 +79,14 @@ private class ThemeMusicPlayer(context: Context, url: String, onFinished: () -> 
                 /* handleAudioFocus = */ true
             )
             volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
             addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED && !released) onFinished()
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && !released) onPlayedThrough()
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    if (!released) onFinished()
+                    if (!released) onFailed()
                 }
             })
             setMediaItem(MediaItem.fromUri(url))
