@@ -1,7 +1,7 @@
 import SwiftUI
 import NuvioShared
 
-/// Loaded catalog rows shared by the three Home layouts (Android HomeViewModel's catalog state).
+/// Loaded catalog rows shared by the Home layouts (Android HomeViewModel's catalog state).
 @MainActor
 final class HomeFeed: ObservableObject {
     struct RowState {
@@ -83,8 +83,10 @@ struct HomeView: View {
                     ClassicHomeView(slots: slots)
                 case AppSettings.companion.LAYOUT_GRID:
                     GridHomeView(slots: slots)
-                default:
+                case AppSettings.companion.LAYOUT_MODERN:
                     ModernHomeView(slots: slots)
+                default:
+                    CinemaHomeView(slots: slots)
                 }
             }
         }
@@ -173,7 +175,7 @@ struct ContinueWatchingRow: View {
                 LazyHStack(spacing: 40) {
                     ForEach(items, id: \.videoId) { progress in
                         VStack(alignment: .leading, spacing: 28) { // room for the focused card's lift
-                            RouteButton(route: route(for: progress)) {
+                            RouteButton(route: Self.route(for: progress, app)) {
                                 ZStack(alignment: .bottom) {
                                     ContinueWatchingArtwork(progress: progress)
                                     if progress.fraction > 0 {
@@ -203,7 +205,7 @@ struct ContinueWatchingRow: View {
                             .buttonStyle(GlassCardStyle())
                             .homeFocus(focus, .continueWatching(progress.videoId))
                             .onMoveUp(onMoveUp)
-                            .holdMenu(progress.name) { menu(for: progress) }
+                            .holdMenu(progress.name) { Self.menu(for: progress, app, openRoute) }
                             Text(subtitle(progress))
                                 .font(.caption)
                                 .lineLimit(1)
@@ -219,10 +221,10 @@ struct ContinueWatchingRow: View {
         .focusSection()
     }
 
-    private func menu(for progress: WatchProgress) -> [HoldMenuItem] {
-        let app = self.app
+    @MainActor
+    static func menu(for progress: WatchProgress, _ app: AppModel, _ openRoute: RouteOpener) -> [HoldMenuItem] {
         let preview = app.core.previewFor(progress: progress)
-        var items = HoldMenuItem.opening(preview, details: route(for: progress), openRoute)
+        var items = HoldMenuItem.opening(preview, details: route(for: progress, app), openRoute)
         items.append(.library(preview, app))
         // Not before it airs (as on Android).
         if !app.core.isUpcoming(progress: progress) {
@@ -233,7 +235,8 @@ struct ContinueWatchingRow: View {
     }
 
     /// Episodes open the details page on that episode; movies on the details page.
-    private func route(for progress: WatchProgress) -> Route {
+    @MainActor
+    static func route(for progress: WatchProgress, _ app: AppModel) -> Route {
         let preview = app.core.previewFor(progress: progress)
         guard progress.season != nil || progress.episode != nil else { return .detail(preview) }
         return .detailEpisode(preview, EpisodeTarget(videoId: progress.videoId,

@@ -40,8 +40,11 @@ struct NuvioCollectionRows: View {
 struct CollectionFolderTile: View {
     let collection: NuvioCollection
     let folder: NuvioCollectionFolder
+    var onFocus: (() -> Void)? = nil
 
-    private var size: CGSize {
+    private var size: CGSize { Self.size(folder) }
+
+    static func size(_ folder: NuvioCollectionFolder) -> CGSize {
         switch folder.shape {
         case "poster": return CGSize(width: 220, height: 330)
         case "landscape": return CGSize(width: 400, height: 225)
@@ -55,6 +58,7 @@ struct CollectionFolderTile: View {
                 FolderTileArt(folder: folder, size: size)
                     .frame(width: size.width, height: size.height)
                     .clipped()
+                    .background(FocusReporter { onFocus?() })
             }
             .buttonStyle(GlassCardStyle())
 

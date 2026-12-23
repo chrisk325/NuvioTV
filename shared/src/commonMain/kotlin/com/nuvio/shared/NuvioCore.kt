@@ -310,6 +310,15 @@ class NuvioCore(
             }.map { CatalogSlot(addon, it) }
         }
 
+    /** Shelves for the Cinema home's Browse pages: a genre across every add-on, or ("") all movie catalogs. */
+    fun cinemaShelves(genre: String): List<com.nuvio.shared.home.CatalogShelf> =
+        com.nuvio.shared.home.CinemaHome.shelves(discoverSlots(), genre.takeIf { it.isNotBlank() })
+
+    /** Finished titles, latest first, one entry each. */
+    fun recentlyWatched(limit: Int): List<WatchProgress> =
+        watchProgress.entries.value.filter { it.isCompleted }.sortedByDescending { it.updatedAtMs }
+            .distinctBy { it.contentId }.take(limit)
+
     /** The catalog can't list "All": a genre must be picked. */
     fun genreRequired(slot: CatalogSlot): Boolean =
         slot.catalog.extra.any { it.name.equals("genre", ignoreCase = true) && it.isRequired } ||

@@ -46,6 +46,8 @@ enum Route: Hashable {
     case serverCollection(MetaPreview)
     /// A folder of an imported Nuvio collection: its sources' titles.
     case collectionFolder(NuvioCollection, NuvioCollectionFolder)
+    /// The Cinema home's Browse pages: a genre, all movies or one catalog as shelves.
+    case shelves(ShelfPage)
     /// When new episodes of saved shows air.
     case calendar
 }
@@ -73,6 +75,8 @@ struct RouteDestination: View {
             ServerCollectionGridView(collection: collection)
         case .collectionFolder(let collection, let folder):
             CollectionFolderView(collection: collection, folder: folder)
+        case .shelves(let page):
+            CinemaShelvesView(page: page)
         case .calendar:
             CalendarView()
         }

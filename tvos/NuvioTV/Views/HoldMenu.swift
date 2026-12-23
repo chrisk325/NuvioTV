@@ -83,7 +83,8 @@ enum FocusedCard {
     }
 }
 
-private struct CardAnchor: UIViewRepresentable {
+/// Marks the view a title grows out of while [isFocused].
+struct CardAnchor: UIViewRepresentable {
     let isFocused: Bool
 
     func makeUIView(context: Context) -> UIView {

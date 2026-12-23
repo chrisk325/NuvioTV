@@ -417,16 +417,17 @@ private struct HomeSettingsPane: View {
         GlassList {
             Section {
                 ChoiceRow(title: "Home layout",
-                          options: [(AppSettings.companion.LAYOUT_MODERN, "Modern"),
+                          options: [(AppSettings.companion.LAYOUT_CINEMA, "Cinema"),
+                                    (AppSettings.companion.LAYOUT_MODERN, "Modern"),
                                     (AppSettings.companion.LAYOUT_CLASSIC, "Classic"),
                                     (AppSettings.companion.LAYOUT_GRID, "Grid")],
                           selection: s.bind({ $0.homeLayout }, { $0.homeLayout = $1; app.objectWillChange.send() }))
-                Toggle("Hero carousel (Classic / Grid)", isOn: s.bind({ $0.showHero }, { $0.showHero = $1; app.objectWillChange.send() }))
+                Toggle("Hero carousel (Cinema / Classic / Grid)", isOn: s.bind({ $0.showHero }, { $0.showHero = $1; app.objectWillChange.send() }))
                 Toggle("Landscape posters", isOn: s.bind({ $0.modernLandscapePosters }, { $0.modernLandscapePosters = $1; app.objectWillChange.send() }))
             } header: {
                 Text("Layout")
             } footer: {
-                Text("Modern: artwork follows focus above poster rows. Classic: hero carousel and poster rows. Grid: every catalog as a poster grid. Landscape posters turns every poster in the app into a 16:9 card with the add-on's landscape art (its landscape poster, else its background, else its poster).")
+                Text("Cinema: full-screen hero, then rows of rankings, large cards, moods and genres (always portrait posters). Modern: artwork follows focus above poster rows. Classic: hero carousel and poster rows. Grid: every catalog as a poster grid. Landscape posters turns every poster in the app into a 16:9 card with the add-on's landscape art (its landscape poster, else its background, else its poster).")
             }
 
             Section {
@@ -436,7 +437,7 @@ private struct HomeSettingsPane: View {
                 Text("Hero")
             } footer: {
                 Text(app.core.hasTrailerApi
-                     ? "The hero title's trailer plays silently over its artwork (the same trailer as on its details page). In Classic and Grid the carousel waits for it to end. Off: still artwork only."
+                     ? "The hero title's trailer plays silently over its artwork (the same trailer as on its details page). In Cinema, Classic and Grid the carousel waits for it to end. Off: still artwork only."
                      : "Trailers need the trailer service, which isn't set up in this build.")
             }
 

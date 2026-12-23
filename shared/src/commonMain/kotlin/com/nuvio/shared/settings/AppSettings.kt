@@ -244,9 +244,9 @@ class AppSettings(private val store: KeyValueStore) {
 
     // --- Home / content -------------------------------------------------------------------
 
-    /** Android HomeLayout: "classic", "grid" or "modern". */
+    /** Android HomeLayout: "cinema", "modern", "classic" or "grid". */
     var homeLayout: String
-        get() = str("home.layout", LAYOUT_MODERN)
+        get() = str("home.layout", LAYOUT_CINEMA)
         set(value) = put("home.layout", value)
 
     var showHero: Boolean
@@ -420,6 +420,7 @@ class AppSettings(private val store: KeyValueStore) {
         /** External players: the stream URL is handed to the app by its URL scheme. */
         const val ENGINE_INFUSE = "infuse"
         const val ENGINE_VLC = "vlc"
+        const val LAYOUT_CINEMA = "cinema"
         const val LAYOUT_CLASSIC = "classic"
         const val LAYOUT_GRID = "grid"
         const val LAYOUT_MODERN = "modern"
