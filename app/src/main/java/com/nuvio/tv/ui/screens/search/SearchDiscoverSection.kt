@@ -7,8 +7,6 @@ import com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard
 import com.nuvio.tv.ui.screens.home.cinema.CinemaRowGap
 import com.nuvio.tv.ui.screens.home.cinema.CinemaRowKind
 import com.nuvio.tv.ui.screens.home.cinema.cinemaScrollToTop
-import com.nuvio.tv.ui.screens.home.cinema.cinemaScrolled
-import com.nuvio.tv.ui.screens.home.cinema.rememberCinemaGridSpec
 import com.nuvio.tv.ui.screens.detail.CinemaShelf
 
 import com.nuvio.tv.ui.components.cinemaFill
@@ -66,12 +64,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
@@ -139,7 +139,7 @@ internal fun DiscoverSection(
     onLoadMore: () -> Unit,
     onItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },
     gridState: LazyGridState,
-    /** Room above the filters. In Cinema they scroll away with the posters. */
+    /** Room above the filters, which stay in place while the posters scroll. */
     topInset: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -329,8 +329,7 @@ internal fun DiscoverSection(
         return
     }
 
-    // One page, as on Home: the filters lie over the top of the grid and move with its rows. They
-    // stay composed when out of sight, so Back can always return focus to them.
+    // The filters stay pinned over the top of the grid, whose rows dissolve before reaching them.
     val showsGrid = uiState.discoverResults.isNotEmpty()
     val density = LocalDensity.current
     var headerHeightPx by rememberSaveable {
@@ -345,7 +344,6 @@ internal fun DiscoverSection(
         Column(
             modifier = Modifier
                 .zIndex(1f)
-                .graphicsLayer { translationY = if (showsGrid) -gridState.cinemaScrolled() else 0f }
                 .fillMaxWidth()
                 .padding(top = topInset)
                 .onSizeChanged { headerHeightPx = it.height }
@@ -596,9 +594,13 @@ internal fun DiscoverGrid(
     val lowEnd = remember(context) { CinemaDevice.isLowEnd(context) }
 
     val baseScroll = LocalBringIntoViewSpec.current
-    val rowsToTop = remember(gridState, baseScroll) { RowsToTopSpec(gridState, baseScroll) }
-    val homeScroll = rememberCinemaGridSpec(gridState)
-    CompositionLocalProvider(LocalBringIntoViewSpec provides if (cinema) homeScroll else rowsToTop) {
+    val rowsToTop = remember(gridState, baseScroll, cinema) {
+        @Suppress("DEPRECATION")
+        RowsToTopSpec(gridState, baseScroll, if (cinema) CinemaTokens.homeScroll else baseScroll.scrollAnimationSpec)
+    }
+    // Cinema's grid reaches up behind the pinned filters, so its rows end below them.
+    val rowsEnd = if (cinema) (topPadding - CinemaGridTop).coerceAtLeast(0.dp) else 0.dp
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rowsToTop) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Cinema's cards are sized to fill the row, whatever width the screen has.
     val wantedWidth = if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
@@ -613,7 +615,13 @@ internal fun DiscoverGrid(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
         modifier = Modifier
-            .then(if (cinema || lowEnd) Modifier else Modifier.fadingTopEdge(gridState))
+            .then(
+                when {
+                    !lowEnd -> Modifier.fadingTopEdge(gridState, rowsEnd)
+                    cinema -> Modifier.cutAbove(rowsEnd)
+                    else -> Modifier
+                }
+            )
             .fillMaxSize()
             .focusRestorer { focusedItemRequester }
             .then(if (cinema) Modifier.dpadRepeatThrottle() else Modifier.dpadVerticalFastScroll(
@@ -775,10 +783,10 @@ internal fun Modifier.bleed(start: Dp = 0.dp, end: Dp = 0.dp): Modifier = layout
 @OptIn(ExperimentalFoundationApi::class)
 private class RowsToTopSpec(
     private val state: LazyGridState,
-    private val base: BringIntoViewSpec
+    private val base: BringIntoViewSpec,
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: AnimationSpec<Float>
 ) : BringIntoViewSpec {
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override val scrollAnimationSpec: AnimationSpec<Float> = base.scrollAnimationSpec
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val layout = state.layoutInfo
@@ -793,13 +801,26 @@ private class RowsToTopSpec(
     }
 }
 
-/** While rows move, the one leaving dissolves below the header. A row at rest is left untouched. */
-private fun Modifier.fadingTopEdge(state: LazyGridState): Modifier = this
+/** Hides rows above [top], where a pinned header lies over the grid. The sides stay open for focus. */
+private fun Modifier.cutAbove(top: Dp): Modifier = drawWithContent {
+    val room = GridEdgeRoom.toPx()
+    clipRect(left = -room, top = top.toPx(), right = size.width + room) {
+        this@drawWithContent.drawContent()
+    }
+}
+
+/**
+ * While rows move, the one leaving dissolves below the header, which ends at [top]. A row at rest
+ * is left untouched.
+ */
+private fun Modifier.fadingTopEdge(state: LazyGridState, top: Dp): Modifier = this
     // The layer clips to its bounds, so it is widened to leave room for a focused card's edge.
     .bleed(start = GridEdgeRoom, end = GridEdgeRoom)
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .cutAbove(top)
     .drawWithContent {
         drawContent()
+        val startY = top.toPx()
         val layout = state.layoutInfo
         val row = layout.visibleItemsInfo.firstOrNull() ?: return@drawWithContent
         val pitch = row.size.height + layout.mainAxisItemSpacing
@@ -807,8 +828,8 @@ private fun Modifier.fadingTopEdge(state: LazyGridState): Modifier = this
         // Where the row that is leaving ends. Only that row is faded, never the one after it.
         val end = pitch - past - layout.mainAxisItemSpacing - layout.viewportStartOffset + 2.dp.toPx()
         val strength = (past / GridFadeTravel.toPx()).coerceIn(0f, 1f)
-        if (strength > 0f && end > 0f) {
-            val height = minOf(GridTopFade.toPx(), end)
+        if (strength > 0f && end > startY) {
+            val height = minOf(GridTopFade.toPx(), end - startY)
             // The less of the row is left, the fainter all of it gets, so it is gone before it stops.
             val left = height / GridTopFade.toPx()
             fun kept(shown: Float) = Color.Black.copy(alpha = 1f - strength * (1f - shown * left))
@@ -819,9 +840,10 @@ private fun Modifier.fadingTopEdge(state: LazyGridState): Modifier = this
                     0.5f to kept(0.5f),
                     0.75f to kept(0.84f),
                     1f to kept(1f),
-                    startY = 0f,
-                    endY = height
+                    startY = startY,
+                    endY = startY + height
                 ),
+                topLeft = Offset(0f, startY),
                 size = Size(size.width, height),
                 blendMode = BlendMode.DstIn
             )
