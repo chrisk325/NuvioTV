@@ -3,7 +3,7 @@ import NuvioShared
 
 /// The rows under the hero, in the Android app's order (Cinema style).
 enum DetailRow: Hashable {
-    case episodes, trailers, related, collection, people, watch, about
+    case episodes, trailers, related, collection, people, watch, comments, about
 }
 
 /// Focus anchors on the details page. Moving up out of a horizontal row nested in the vertical
@@ -15,6 +15,9 @@ enum DetailFocus: Hashable {
     case episode(String)
     /// A card of one of the other rows, by its position.
     case item(DetailRow, Int)
+
+    /// Position of the buttons above a row's cards.
+    static let controls = -1
 }
 
 /// A focus binding with the value a card answers to.
@@ -75,13 +78,22 @@ private enum DetailSize {
     static let person: CGFloat = 260
 }
 
-struct DetailView: View {
+/// One title's page inside DetailView: everything over the artwork.
+struct DetailPage: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let preview: MetaPreview
     /// Continue Watching: open on this episode (its season, its card focused on the lower screen).
     var initialEpisode: EpisodeTarget? = nil
+    /// The page is a card between its neighbours.
+    let isFramed: Bool
+    /// The loaded title's artwork, drawn by DetailView.
+    @Binding var artwork: String?
+    let onWiden: () -> Void
+    /// Back to a card; nil when the page didn't open as one.
+    let onNarrow: (() -> Void)?
+    let onPage: (Int) -> Void
 
     @State private var meta: Meta?
     /// Episode card the episode row scrolls to (lazy rows only build cards near the visible ones).
@@ -110,33 +122,56 @@ struct DetailView: View {
     /// MDBList "Lists" picker (signed in to MDBList).
     @State private var showMdbLists = false
     @StateObject private var theme = ThemeMusicPlayer()
+    @StateObject private var comments = CommentsModel()
+    /// Position of the comment being read.
+    @State private var openComment: Int?
+    /// Select on the card: the source list to show.
+    @State private var playing: StreamTarget?
+    @FocusState private var catcherFocused: Bool
 
-    private var hasOverlay: Bool { episodeInfo != nil || popupReturn != nil }
+    private var hasOverlay: Bool { episodeInfo != nil || popupReturn != nil || openComment != nil }
 
     var body: some View {
-        page
-            // Menu closes what is open, then goes from the rows to the hero, then back.
+        presented
+            // Menu closes what is open, then goes from the rows to the hero, to the card, then back.
             .onExitCommand {
                 if episodeInfo != nil {
                     closeEpisodeInfo()
                 } else if popupReturn != nil {
                     closePopup()
+                } else if openComment != nil {
+                    closeComment()
                 } else if showLower {
                     goToHero()
+                } else if !isFramed, let onNarrow {
+                    onNarrow()
                 } else {
                     dismiss()
                 }
             }
-            // Full-screen details: the tab bar (Home / Search / … / Settings) is hidden here and
-            // comes back on Menu.
-            .toolbar(.hidden, for: .tabBar)
             .task(id: preview.id) { await load() }
+            // Once the title has an id Trakt knows (TMDB can add it), its comments.
+            .task(id: meta.map { showsComments($0) } ?? false) {
+                guard let meta, showsComments(meta), !comments.hasStarted else { return }
+                await comments.load(meta, episode: nil, core: app.core)
+            }
+            // The card opened out, or loading ended with it open: the page's own buttons take over.
+            .onChange(of: hasCatcher) { _, caught in
+                guard !caught, !showLower, !hasOverlay, error == nil else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if !showLower { focus = .play } }
+            }
             .onAppear { theme.uncover() }
             .onDisappear { theme.cover() }
             .onReceive(NotificationCenter.default.publisher(for: .nuvioPlaybackWillStart)) { _ in theme.stop() }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { theme.stop() }
             }
+    }
+
+    /// The page with what it opens over itself.
+    private var presented: some View {
+        page
+            .navigationDestination(item: $playing) { StreamsView(target: $0) }
             .alert("Trailer unavailable", isPresented: $trailerFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -152,27 +187,67 @@ struct DetailView: View {
             }
     }
 
-    @ViewBuilder
     private var page: some View {
-        if let meta {
-            content(meta)
-        } else if let error {
-            // A focusable button keeps focus out of the tab bar, so Menu goes back.
-            VStack(spacing: 30) {
-                MessageView(title: "Couldn't load details", message: error)
-                    .frame(maxHeight: 500)
-                Button("Back") { dismiss() }
-            }
-        } else {
-            ZStack {
-                FullScreenBackdrop(url: preview.backdropUrl, opacity: 0.3)
-                VStack(spacing: 30) {
-                    LoadingView()
-                        .frame(maxHeight: 300)
-                    Button("Cancel") { dismiss() }
+        ZStack {
+            Group {
+                if let meta {
+                    content(meta)
+                } else if let error {
+                    // A focusable button keeps focus out of the tab bar, so Menu goes back.
+                    VStack(spacing: 30) {
+                        MessageView(title: "Couldn't load details", message: error)
+                            .frame(maxHeight: 500)
+                        Button("Back") { dismiss() }
+                            .onMoveCommand { moveFramed($0) }
+                    }
+                } else {
+                    loadingScreen
                 }
             }
+            if hasCatcher { catcher }
         }
+    }
+
+    /// While the page is a card (or still loading) one invisible button holds focus: nothing on
+    /// the card looks selected, and Left / Right move to the titles beside it.
+    private var hasCatcher: Bool { error == nil && !hasOverlay && !showLower && (isFramed || meta == nil) }
+
+    private var catcher: some View {
+        Button {
+            guard let meta, let action = playTarget(meta) else { return onWiden() }
+            onWiden()
+            DispatchQueue.main.async { playing = action.target }
+        } label: {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(InvisibleButtonStyle())
+        .focused($catcherFocused)
+        .onMoveCommand { moveFramed($0) }
+        .ignoresSafeArea()
+        .accessibilityLabel(meta.flatMap { playTarget($0)?.label } ?? preview.name)
+        .onAppear { DispatchQueue.main.async { catcherFocused = true } }
+    }
+
+    private func moveFramed(_ direction: MoveCommandDirection) {
+        switch direction {
+        case .left: onPage(-1)
+        case .right: onPage(1)
+        case .down: onWiden()
+        default: break
+        }
+    }
+
+    /// The card with only the title on it while its details are fetched.
+    private var loadingScreen: some View {
+        HStack(alignment: .bottom, spacing: 40) {
+            titleLogo(preview.logo, preview.name, centred: false)
+            GlassSpinner()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DetailSize.side + (isFramed ? DetailFrame.textInset : 0))
+        .padding(.bottom, DetailSize.peek + DetailSize.buttonsBottom + DetailSize.button)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        .ignoresSafeArea()
     }
 
     // MARK: Loading
@@ -186,6 +261,8 @@ struct DetailView: View {
                 id: preview.id,
                 sourceAddonBaseUrl: preview.sourceAddonBaseUrl
             )
+            // Slid on to another title meanwhile (or the page was left).
+            if Task.isCancelled { return }
             let seasons = loaded.seasons().map { $0.int32Value }
             let target = initialEpisode.flatMap { matchEpisode($0, in: loaded) }
             if let season = target?.season?.int32Value, seasons.contains(season) {
@@ -198,6 +275,7 @@ struct DetailView: View {
             }
             upcoming = UpcomingEpisode.find(in: loaded, provided: nil)
             meta = loaded
+            artwork = loaded.backdropUrl
             if let target {
                 // Straight to the episodes screen with that episode's card focused.
                 lastEpisodeId = target.id
@@ -213,6 +291,7 @@ struct DetailView: View {
                 upcoming = UpcomingEpisode.find(in: merged.meta, provided: merged.nextEpisode)
                 details = merged
                 meta = merged.meta
+                if !Task.isCancelled { withAnimation(.easeInOut(duration: 0.4)) { artwork = merged.meta.backdropUrl } }
             }
             // Fully watched check against the episode list (cards and the card menu use it).
             app.core.refreshSeriesWatched(meta: meta ?? loaded)
@@ -285,8 +364,19 @@ struct DetailView: View {
             if !details.people.isEmpty { result.append(.people) }
         }
         if playTarget(meta) != nil { result.append(.watch) }
+        if showsComments(meta) { result.append(.comments) }
         result.append(.about)
         return result
+    }
+
+    /// Trakt comments: signed in, switched on, and a title Trakt can know.
+    private func showsComments(_ meta: Meta) -> Bool {
+        app.settings.traktComments && app.core.trakt.isConnected && app.core.trakt.hasComments(meta: meta)
+    }
+
+    /// Whether there is anything to focus in the row (comments may be loading, or none exist).
+    private func isFocusable(_ row: DetailRow, _ meta: Meta) -> Bool {
+        row != .comments || hasEpisodes(meta) || comments.failed || !comments.items.isEmpty
     }
 
     private func rowTitle(_ row: DetailRow) -> String {
@@ -297,6 +387,7 @@ struct DetailView: View {
         case .collection: return details?.collectionName ?? "Collection"
         case .people: return "Cast & Crew"
         case .watch: return "How to Watch"
+        case .comments: return "Comments"
         case .about: return "About"
         }
     }
@@ -309,14 +400,16 @@ struct DetailView: View {
     }
 
     private func anchor(_ row: DetailRow, _ meta: Meta) -> DetailFocus {
-        row == .episodes ? episodeAnchor(meta) : .item(row, memory.index[row] ?? 0)
+        if row == .episodes { return episodeAnchor(meta) }
+        if row == .comments, comments.items.isEmpty, !comments.failed { return .item(row, DetailFocus.controls) }
+        return .item(row, memory.index[row] ?? 0)
     }
 
     private static let pageAnimation = Animation.spring(response: 0.55, dampingFraction: 0.9)
 
     /// Down from the hero buttons: slide to the rows.
     private func goToLower(_ meta: Meta) {
-        guard !showLower, let first = rows(meta).first else { return }
+        guard !showLower, let first = rows(meta).first(where: { isFocusable($0, meta) }) else { return }
         withAnimation(Self.pageAnimation) { showLower = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focus = anchor(first, meta) }
     }
@@ -330,7 +423,7 @@ struct DetailView: View {
 
     /// Up from a card: the row above, or the hero from the top one.
     private func moveUp(from row: DetailRow, _ meta: Meta) {
-        let all = rows(meta)
+        let all = rows(meta).filter { isFocusable($0, meta) }
         guard let index = all.firstIndex(of: row), index > 0 else { return goToHero() }
         focus = anchor(all[index - 1], meta)
     }
@@ -347,6 +440,13 @@ struct DetailView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focus = origin }
     }
 
+    private func closeComment() {
+        let index = openComment ?? 0
+        memory.index[.comments] = index
+        withAnimation(Self.overlayAnimation) { openComment = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focus = .item(.comments, index) }
+    }
+
     private func closeEpisodeInfo() {
         let id = episodeInfo?.id
         withAnimation(Self.overlayAnimation) { episodeInfo = nil }
@@ -358,12 +458,12 @@ struct DetailView: View {
     /// The title's lettering, shared between the two screens so it glides from the hero's bottom
     /// left to the top centre above the rows.
     @ViewBuilder
-    private func titleLogo(_ meta: Meta, centred: Bool) -> some View {
+    private func titleLogo(_ logo: String?, _ name: String, centred: Bool) -> some View {
         Group {
-            if let logo = meta.logo, !logo.isEmpty {
+            if let logo, !logo.isEmpty {
                 RemoteImage(url: logo, contentMode: .fit)
             } else {
-                Text(meta.name)
+                Text(name)
                     .font(.system(size: centred ? 96 : 108, weight: .bold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.5)
@@ -373,15 +473,13 @@ struct DetailView: View {
         .frame(maxWidth: centred ? 1280 : 840, maxHeight: centred ? 200 : 220,
                alignment: centred ? .center : .bottomLeading)
         .matchedGeometryEffect(id: "title-logo", in: logoSpace)
-        .accessibilityLabel(meta.name)
+        .accessibilityLabel(name)
     }
 
     private func content(_ meta: Meta) -> some View {
         ZStack {
-            // Sharp artwork, darkest at the bottom left behind the text. With the rows up, a
-            // blurred, darkened copy fades in over it.
-            FullScreenBackdrop(url: meta.backdropUrl) { heroShade }
-                .opacity(showLower ? 0 : 1)
+            // The sharp artwork is DetailView's. With the rows up, a blurred, darkened copy fades
+            // in over it.
             BlurredBackdrop(url: meta.backdropUrl)
                 .opacity(showLower ? 1 : 0)
 
@@ -394,12 +492,18 @@ struct DetailView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            .disabled(hasOverlay)
+            .disabled(hasOverlay || hasCatcher)
 
             if let video = episodeInfo {
                 EpisodeInfoOverlay(meta: meta, video: video, isWatched: app.isWatched(meta, video)) { closeEpisodeInfo() }
                     .transition(.opacity)
                     .zIndex(10)
+            }
+            if openComment != nil {
+                CommentReader(meta: meta, model: comments,
+                              index: Binding(get: { openComment ?? 0 }, set: { if openComment != nil { openComment = $0 } }))
+                    .transition(.opacity)
+                    .zIndex(12)
             }
             if popupReturn != nil {
                 DetailsPopup(meta: meta, facts: details?.facts ?? []) { closePopup() }
@@ -409,25 +513,6 @@ struct DetailView: View {
         }
     }
 
-    @ViewBuilder
-    private var heroShade: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .black.opacity(0.7), location: 0),
-                .init(color: .black.opacity(0.35), location: 0.4),
-                .init(color: .clear, location: 0.72)
-            ],
-            startPoint: .bottomLeading, endPoint: .topTrailing
-        )
-        LinearGradient(
-            stops: [
-                .init(color: .clear, location: 0.5),
-                .init(color: .black.opacity(0.6), location: 1)
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
-    }
-
     // MARK: Hero
 
     /// First screen: title, facts, synopsis and buttons at the bottom left over the sharp
@@ -435,7 +520,7 @@ struct DetailView: View {
     private func heroScreen(_ meta: Meta) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            titleLogo(meta, centred: false)
+            titleLogo(meta.logo, meta.name, centred: false)
                 .padding(.bottom, 28)
             heroFacts(meta)
             heroText(meta)
@@ -449,7 +534,7 @@ struct DetailView: View {
             peek(meta)
                 .frame(height: DetailSize.peek, alignment: .top)
         }
-        .padding(.horizontal, DetailSize.side)
+        .padding(.horizontal, DetailSize.side + (isFramed ? DetailFrame.textInset : 0))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .ignoresSafeArea()
         .defaultFocus($focus, .play)
@@ -635,7 +720,7 @@ struct DetailView: View {
     private func roundButton(_ title: String, _ icon: String, _ meta: Meta, selected: Bool = false,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) { Label(title, systemImage: icon) }
-            .buttonStyle(GlassCircleButtonStyle(size: DetailSize.button, isSelected: selected))
+            .buttonStyle(GlassCircleButtonStyle(size: DetailSize.button, isSelected: selected, dimsWhenDisabled: false))
             .onMoveDown { goToLower(meta) }
     }
 
@@ -665,7 +750,7 @@ struct DetailView: View {
     private func lowerScreen(_ meta: Meta) -> some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 44) {
-                titleLogo(meta, centred: true)
+                titleLogo(meta.logo, meta.name, centred: true)
                     .frame(maxWidth: .infinity)
                     .frame(height: 220)
                 ForEach(rows(meta), id: \.self) { row in
@@ -711,6 +796,14 @@ struct DetailView: View {
             }
         case .watch:
             howToWatch(meta)
+        case .comments:
+            CommentsRow(meta: meta, model: comments,
+                        episodes: hasEpisodes(meta) ? meta.videos.filter { $0.season != nil && $0.episode != nil } : [],
+                        suggestedEpisode: nextUp(meta)?.video,
+                        focus: $focus,
+                        onFocus: { memory.index[row] = $0 },
+                        onMoveUp: { moveUp(from: row, meta) },
+                        onOpen: { index in withAnimation(Self.overlayAnimation) { openComment = index } })
         case .about:
             about(meta)
         }
@@ -719,7 +812,7 @@ struct DetailView: View {
     private func posters(_ row: DetailRow, _ items: [MetaPreview], _ meta: Meta) -> some View {
         DetailShelf(title: rowTitle(row)) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                PosterCard(item: item, width: DetailSize.poster,
+                PosterCard(item: item, shelf: items, width: DetailSize.poster,
                            onFocus: { _ in memory.index[row] = index },
                            onMoveUp: { moveUp(from: row, meta) },
                            anchor: DetailAnchor(binding: $focus, value: .item(row, index)))

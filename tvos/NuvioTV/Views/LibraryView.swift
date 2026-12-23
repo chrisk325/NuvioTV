@@ -46,10 +46,11 @@ struct LibraryView: View {
                     }
                     .padding(.horizontal, 60)
                     if !saved.isEmpty {
+                        let savedShelf = saved.map { $0.toPreview() }
                         Text("Saved on this Apple TV").font(.headline).padding(.horizontal, 60)
                         LazyVGrid(columns: columns, spacing: 50) {
                             ForEach(saved, id: \.id) { item in
-                                PosterCard(item: item.toPreview())
+                                PosterCard(item: item.toPreview(), shelf: savedShelf)
                             }
                         }
                         .padding(.horizontal, 60)
@@ -58,7 +59,7 @@ struct LibraryView: View {
                         Text("Trakt watchlist").font(.headline).padding(.horizontal, 60)
                         LazyVGrid(columns: columns, spacing: 50) {
                             ForEach(watchlist, id: \.id) { item in
-                                PosterCard(item: item)
+                                PosterCard(item: item, shelf: watchlist)
                             }
                         }
                         .padding(.horizontal, 60)
@@ -71,7 +72,7 @@ struct LibraryView: View {
                         Text("Favourites · \(group.serverName)").font(.headline).padding(.horizontal, 60)
                         LazyVGrid(columns: columns, spacing: 50) {
                             ForEach(group.items, id: \.id) { item in
-                                PosterCard(item: item)
+                                PosterCard(item: item, shelf: group.items)
                             }
                         }
                         .padding(.horizontal, 60)

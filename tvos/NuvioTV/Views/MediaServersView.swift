@@ -121,7 +121,7 @@ struct ServerLibraryGridView: View {
                 .padding(.top, 20)
             LazyVGrid(columns: columns, spacing: 50) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    PosterCard(item: item)
+                    PosterCard(item: item, shelf: items)
                         .onAppear {
                             if index >= items.count - 8 { Task { await loadMore() } }
                         }
@@ -181,7 +181,7 @@ struct ServerCollectionGridView: View {
             .padding(.top, 20)
             LazyVGrid(columns: columns, spacing: 50) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    PosterCard(item: item)
+                    PosterCard(item: item, shelf: items)
                         .onAppear {
                             if index >= items.count - 8 { Task { await loadMore() } }
                         }

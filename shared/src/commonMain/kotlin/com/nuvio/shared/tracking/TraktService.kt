@@ -9,8 +9,10 @@ import com.nuvio.shared.data.obj
 import com.nuvio.shared.data.objects
 import com.nuvio.shared.data.str
 import com.nuvio.shared.model.ContentType
+import com.nuvio.shared.model.Meta
 import com.nuvio.shared.model.MetaPreview
 import com.nuvio.shared.model.PosterShape
+import com.nuvio.shared.model.Video
 import com.nuvio.shared.model.WatchProgress
 import com.nuvio.shared.storage.KeyValueStore
 import com.nuvio.shared.util.currentTimeMillis
@@ -409,6 +411,70 @@ class TraktService(
         return items to (page < pageCount && items.isNotEmpty())
     }
 
+    private class CachedComments(val page: TraktCommentsPage, val at: Long)
+    private val commentsCache = LinkedHashMap<String, CachedComments>()
+
+    /** Whether [meta] has an id Trakt knows and is a movie or a show. */
+    fun hasComments(meta: Meta): Boolean = commentsType(meta) != null && commentsId(meta) != null
+
+    /**
+     * One page of the most liked Trakt comments of a title, or of one [episode] of it. Kept for
+     * ten minutes; [refresh] asks again. Throws when Trakt doesn't answer properly.
+     */
+    @Throws(Exception::class)
+    suspend fun comments(meta: Meta, episode: Video?, page: Int, refresh: Boolean): TraktCommentsPage {
+        val none = TraktCommentsPage(emptyList(), page, 0)
+        val type = commentsType(meta) ?: return none
+        val id = commentsId(meta) ?: return none
+        val part = if (episode?.season != null && episode.episode != null) "/seasons/${episode.season}/episodes/${episode.episode}" else ""
+        val key = "$type/$id$part?$page"
+        val now = currentTimeMillis()
+        if (!refresh) commentsCache[key]?.takeIf { now - it.at < COMMENTS_KEPT_MS }?.let { return it.page }
+
+        val pathId = if (id.startsWith("tmdb:")) traktIdOf(id.removePrefix("tmdb:"), type) ?: return none else id
+        val response = http.get("$API/${type}s/$pathId$part/comments/likes?page=$page&limit=$COMMENTS_PAGE") { traktHeaders() }
+        if (response.status.value == 401) signOut()
+        val result = when {
+            response.status.value == 404 -> none
+            !response.status.isSuccess() -> throw TrackerException("Trakt comments: HTTP ${response.status.value}")
+            else -> TraktCommentsPage(
+                items = parseTraktComments(response.bodyAsText()),
+                page = page,
+                pageCount = response.headers["X-Pagination-Page-Count"]?.toIntOrNull() ?: page
+            )
+        }
+        commentsCache[key] = CachedComments(result, now)
+        if (commentsCache.size > COMMENTS_CACHED) commentsCache.remove(commentsCache.keys.first())
+        return result
+    }
+
+    private fun commentsType(meta: Meta): String? = when (meta.apiType.trim().lowercase()) {
+        "movie" -> "movie"
+        "series", "show", "tv" -> "show"
+        else -> null
+    }
+
+    /** An IMDb or Trakt id as Trakt's paths take it, or "tmdb:…", which has to be looked up. */
+    private fun commentsId(meta: Meta): String? {
+        meta.imdbId?.takeIf { it.startsWith("tt") }?.let { return it }
+        val parts = meta.id.split(':')
+        return when {
+            parts[0].startsWith("tt") -> parts[0]
+            parts[0] == "trakt" -> parts.getOrNull(1)?.takeIf { it.toLongOrNull() != null }
+            parts[0] == "tmdb" -> parts.drop(1).firstOrNull { it.toLongOrNull() != null }?.let { "tmdb:$it" }
+            else -> null
+        }
+    }
+
+    private suspend fun traktIdOf(tmdbId: String, type: String): String? {
+        val response = http.get("$API/search/tmdb/$tmdbId?type=$type") { traktHeaders() }
+        if (response.status.value == 404) return null
+        if (!response.status.isSuccess()) throw TrackerException("Trakt search: HTTP ${response.status.value}")
+        return (AddonJson.parseToJsonElement(response.bodyAsText()) as? JsonArray).orEmpty()
+            .firstNotNullOfOrNull { (it as? JsonObject)?.obj(type)?.obj("ids") }
+            ?.let { it.nonBlank("imdb") ?: it.long("trakt")?.toString() ?: it.nonBlank("slug") }
+    }
+
     private suspend fun get(path: String): kotlinx.serialization.json.JsonElement? {
         if (!isConfigured) return null
         val response = http.get("$API/$path") { traktHeaders() }
@@ -435,6 +501,9 @@ class TraktService(
     companion object {
         private const val API = "https://api.trakt.tv"
         private const val PUBLIC_LIST_PAGE = 100
+        private const val COMMENTS_PAGE = 100
+        private const val COMMENTS_CACHED = 40
+        private const val COMMENTS_KEPT_MS = 10 * 60_000L
         private const val TOKEN_KEY = "trakt.token"
 
         fun poster(imdb: String) = "https://images.metahub.space/poster/medium/$imdb/img"

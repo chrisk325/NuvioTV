@@ -314,7 +314,7 @@ struct CatalogGridView: View {
             }
             LazyVGrid(columns: columns, spacing: 50) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    PosterCard(item: item)
+                    PosterCard(item: item, shelf: items)
                         .onAppear {
                             if index >= items.count - 7 { Task { await loadMore() } }
                         }

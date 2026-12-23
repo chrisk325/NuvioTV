@@ -51,7 +51,7 @@ struct HeroCarousel: View {
                                 .padding(.top, 30)
                         }
                         .clipped()
-                    .background(FocusReporter { isFocused = true })
+                    .background(FocusReporter { isFocused = true; TitleShelf.note(items) })
                 }
                 .buttonStyle(GlassCardStyle(cornerRadius: 36, scale: 1.015))
                 .onMoveCommand { direction in
@@ -193,6 +193,7 @@ struct FullBleedHero: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: height)
                 .contentShape(Rectangle())
+                .background(FocusReporter { TitleShelf.note(model.items) })
             }
             .buttonStyle(FullBleedHeroStyle())
             .onMoveCommand { direction in
@@ -524,7 +525,7 @@ private struct GridSection: View {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
                         // Posters + "See all" fill two rows: 13 + 1 of seven portrait, 7 + 1 of four landscape.
                         ForEach(Array(state.items.prefix(landscape ? 7 : 13).enumerated()), id: \.offset) { _, item in
-                            PosterCard(item: item)
+                            PosterCard(item: item, shelf: state.items)
                         }
                         NavigationLink(value: Route.catalog(slot)) {
                             VStack(spacing: 12) {
@@ -585,6 +586,7 @@ struct ModernHomeView: View {
                                 .padding(.horizontal, 30)
                                 .padding(.vertical, 10)
                                 .frame(maxWidth: 900, alignment: .leading)
+                                .background(FocusReporter { TitleShelf.note(feed.heroItems(slots, core: app.core)) })
                         }
                         .buttonStyle(ModernHeroStyle())
                         .focused($homeFocus, equals: .hero)

@@ -152,7 +152,7 @@ struct DiscoverView: View {
                     }
                     LazyVGrid(columns: columns, spacing: 50) {
                         ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                            PosterCard(item: item, onFocus: { showBackdrop(for: $0) })
+                            PosterCard(item: item, shelf: items, onFocus: { showBackdrop(for: $0) })
                                 .onAppear {
                                     if index >= items.count - 7 { Task { await loadMore() } }
                                 }

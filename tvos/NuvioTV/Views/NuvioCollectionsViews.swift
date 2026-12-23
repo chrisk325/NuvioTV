@@ -265,7 +265,7 @@ struct CollectionFolderView: View {
         } else {
             LazyVGrid(columns: columns, spacing: 50) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { position, item in
-                    PosterCard(item: item)
+                    PosterCard(item: item, shelf: shown)
                         .onAppear {
                             if position >= shown.count - 8 {
                                 Task { for index in indices { await load(index) } }

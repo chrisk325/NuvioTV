@@ -84,7 +84,7 @@ struct MdbListLibrarySection: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 50) {
                         ForEach(items, id: \.id) { item in
-                            PosterCard(item: item)
+                            PosterCard(item: item, shelf: items)
                         }
                     }
                     .padding(.horizontal, 60)

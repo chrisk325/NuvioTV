@@ -354,6 +354,11 @@ class AppSettings(private val store: KeyValueStore) {
         get() = bool("detail.themeMusic", true)
         set(value) = put("detail.themeMusic", value)
 
+    /** Details page: Trakt comments, while signed in to Trakt (Android show_meta_comments). */
+    var traktComments: Boolean
+        get() = bool("detail.traktComments", true)
+        set(value) = put("detail.traktComments", value)
+
     /** Season posters from TMDB for the season tabs on the details page (Android useSeasonPosters, default off). */
     var tmdbUseSeasonPosters: Boolean
         get() = bool("tmdb.seasonPosters", false)

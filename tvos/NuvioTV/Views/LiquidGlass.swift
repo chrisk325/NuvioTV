@@ -176,15 +176,17 @@ struct GlassRowButtonStyle: ButtonStyle {
 struct GlassCircleButtonStyle: ButtonStyle {
     var size: CGFloat = 72
     var isSelected = false
+    var dimsWhenDisabled = true
 
     func makeBody(configuration: Configuration) -> some View {
-        Round(configuration: configuration, size: size, isSelected: isSelected)
+        Round(configuration: configuration, size: size, isSelected: isSelected, dimsWhenDisabled: dimsWhenDisabled)
     }
 
     private struct Round: View {
         let configuration: ButtonStyle.Configuration
         let size: CGFloat
         let isSelected: Bool
+        let dimsWhenDisabled: Bool
         @Environment(\.isFocused) private var isFocused
         @Environment(\.isEnabled) private var isEnabled
 
@@ -194,7 +196,7 @@ struct GlassCircleButtonStyle: ButtonStyle {
                 .font(.system(size: size * 0.38, weight: .semibold))
                 .frame(width: size, height: size)
                 .glassControl(in: Circle(), focused: isFocused, selected: isSelected)
-                .opacity(isEnabled ? 1 : 0.35)
+                .opacity(isEnabled || !dimsWhenDisabled ? 1 : 0.35)
                 .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.12 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 12, y: 5)
                 .animation(.easeOut(duration: 0.12), value: isFocused)

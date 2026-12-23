@@ -385,6 +385,8 @@ struct ItemContextMenu: View {
 struct PosterCard: View {
     @EnvironmentObject private var app: AppModel
     let item: MetaPreview
+    /// The row or grid this card is in: Left / Right on its details page move through it.
+    var shelf: [MetaPreview] = []
     var width: CGFloat = 220
     var onFocus: ((MetaPreview) -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
@@ -399,7 +401,7 @@ struct PosterCard: View {
     var body: some View {
         // Landscape posters (Settings > Home) switch every poster card in the app, as on Android.
         if app.settings.modernLandscapePosters {
-            LandscapeCard(item: item, width: PosterGrid.landscapeWidth, onFocus: onFocus, onMoveUp: onMoveUp, anchor: anchor)
+            LandscapeCard(item: item, shelf: shelf, width: PosterGrid.landscapeWidth, onFocus: onFocus, onMoveUp: onMoveUp, anchor: anchor)
         } else {
             portrait
         }
@@ -423,7 +425,7 @@ struct PosterCard: View {
                 .overlay(alignment: .topTrailing) {
                     if app.core.isPreviewWatched(preview: item) { WatchedBadge().padding(10) }
                 }
-                .background(FocusReporter { onFocus?(item) })
+                .background(FocusReporter { TitleShelf.note(shelf); onFocus?(item) })
             }
             .buttonStyle(GlassCardStyle())
             .detailAnchor(anchor)
@@ -474,6 +476,7 @@ struct WatchedBadge: View {
 struct LandscapeCard: View {
     @EnvironmentObject private var app: AppModel
     let item: MetaPreview
+    var shelf: [MetaPreview] = []
     var width: CGFloat = 420
     var onFocus: ((MetaPreview) -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
@@ -497,7 +500,7 @@ struct LandscapeCard: View {
             .overlay(alignment: .topTrailing) {
                 if app.core.isPreviewWatched(preview: item) { WatchedBadge().padding(12) }
             }
-            .background(FocusReporter { onFocus?(item) })
+            .background(FocusReporter { TitleShelf.note(shelf); onFocus?(item) })
         }
         .buttonStyle(GlassCardStyle())
         .detailAnchor(anchor)
@@ -542,9 +545,9 @@ struct MetaRowView: View {
                     ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                         Group {
                             if landscape {
-                                LandscapeCard(item: item, onFocus: onFocus, onMoveUp: onMoveUp)
+                                LandscapeCard(item: item, shelf: items, onFocus: onFocus, onMoveUp: onMoveUp)
                             } else {
-                                PosterCard(item: item, onFocus: onFocus, onMoveUp: onMoveUp)
+                                PosterCard(item: item, shelf: items, onFocus: onFocus, onMoveUp: onMoveUp)
                             }
                         }
                         .onAppear {
