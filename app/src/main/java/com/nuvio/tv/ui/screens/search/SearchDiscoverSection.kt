@@ -149,6 +149,7 @@ internal fun DiscoverSection(
     val genres = selectedCatalog?.genres.orEmpty()
     var expandedPicker by remember { mutableStateOf<String?>(null) }
     val filterFocusRequester = remember { FocusRequester() }
+    val gridFocusRequester = remember { FocusRequester() }
     var gridHasFocus by remember { mutableStateOf(false) }
 
     androidx.activity.compose.BackHandler(enabled = gridHasFocus) {
@@ -262,7 +263,7 @@ internal fun DiscoverSection(
             }
 
             uiState.discoverResults.isNotEmpty() -> {
-                Box(modifier = Modifier.onFocusChanged { gridHasFocus = it.hasFocus }) {
+                Box(modifier = Modifier.focusRequester(gridFocusRequester).onFocusChanged { gridHasFocus = it.hasFocus }) {
                 DiscoverGrid(
                     gridState = gridState,
                     topPadding = gridTop,
@@ -348,7 +349,9 @@ internal fun DiscoverSection(
                 .fillMaxWidth()
                 .padding(top = topInset)
                 .onSizeChanged { headerHeightPx = it.height }
-                .onFocusChanged { headerFocused = it.hasFocus },
+                .onFocusChanged { headerFocused = it.hasFocus }
+                // The grid reaches up behind the filters, so focus search does not count it as below them.
+                .focusProperties { if (showsGrid) down = gridFocusRequester },
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
         ) {
             header()
