@@ -1,9 +1,13 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use aiostreams_container::{Keyframes, Options};
 
 use crate::{Result, Settings, Source, Thumbnail, priority};
+
+/// How long a keyframe that failed waits before a request for it is tried again.
+const RETRY: Duration = Duration::from_secs(2);
 
 struct State {
     /// Requests so far; the wanted keyframe carries the count at its request.
@@ -11,8 +15,8 @@ struct State {
     wanted: Option<(usize, u64)>,
     /// Keyframes being fetched or rendered.
     busy: HashSet<usize>,
-    /// Keyframes that failed since the pointer last moved to another.
-    failed: HashSet<usize>,
+    /// Keyframes that failed since the pointer last moved to another, and when.
+    failed: HashMap<usize, Instant>,
     /// Whether the last fetch or render failed, so a run of failures is logged once.
     failing: bool,
     /// Packets fetched and not yet rendered, with the request each answers.
@@ -53,7 +57,7 @@ impl Session {
                 asked: 0,
                 wanted: None,
                 busy: HashSet::new(),
-                failed: HashSet::new(),
+                failed: HashMap::new(),
                 failing: false,
                 fetched: Vec::new(),
                 shown: 0,
@@ -79,7 +83,7 @@ impl Session {
                                 Some((i, asked))
                                     if !s.cache.contains_key(&i)
                                         && !s.busy.contains(&i)
-                                        && !s.failed.contains(&i) =>
+                                        && s.failed.get(&i).is_none_or(|at| at.elapsed() >= RETRY) =>
                                 {
                                     s.busy.insert(i);
                                     break (i, asked);
@@ -94,7 +98,7 @@ impl Session {
                         Ok(packet) => s.fetched.push((asked, index, packet)),
                         Err(e) => {
                             s.busy.remove(&index);
-                            s.failed.insert(index);
+                            s.failed.insert(index, Instant::now());
                             if !std::mem::replace(&mut s.failing, true) {
                                 let ms = source.keyframes().entries[index].time_ms;
                                 log::warn!(target: "thumbnails", "reading the keyframe at {ms} ms failed: {e}");
@@ -144,7 +148,7 @@ impl Session {
                     let jpeg = match jpeg {
                         Ok(jpeg) => jpeg,
                         Err(e) => {
-                            s.failed.insert(index);
+                            s.failed.insert(index, Instant::now());
                             if !std::mem::replace(&mut s.failing, true) {
                                 let ms = keyframes.entries[index].time_ms;
                                 log::warn!(target: "thumbnails", "decoding the keyframe at {ms} ms failed: {e}");

@@ -13,7 +13,7 @@ pub enum Event {
 }
 
 /// How long a file whose requests failed waits before it opens again.
-const RETRY: Duration = Duration::from_secs(10);
+const RETRY: Duration = Duration::from_secs(4);
 
 enum Stage {
     /// Not open yet, and after a failed request not to open again before the instant.
