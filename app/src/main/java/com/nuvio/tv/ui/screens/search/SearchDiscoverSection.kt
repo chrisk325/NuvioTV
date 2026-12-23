@@ -4,7 +4,11 @@ import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.screens.home.cinema.CinemaCatalogCard
+import com.nuvio.tv.ui.screens.home.cinema.CinemaRowGap
 import com.nuvio.tv.ui.screens.home.cinema.CinemaRowKind
+import com.nuvio.tv.ui.screens.home.cinema.cinemaScrollToTop
+import com.nuvio.tv.ui.screens.home.cinema.cinemaScrolled
+import com.nuvio.tv.ui.screens.home.cinema.rememberCinemaGridSpec
 import com.nuvio.tv.ui.screens.detail.CinemaShelf
 
 import com.nuvio.tv.ui.components.cinemaFill
@@ -48,7 +52,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -69,10 +75,13 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +138,9 @@ internal fun DiscoverSection(
     onSelectGenre: (String?) -> Unit,
     onLoadMore: () -> Unit,
     onItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },
+    gridState: LazyGridState,
+    /** Room above the filters. In Cinema they scroll away with the posters. */
+    topInset: Dp,
     modifier: Modifier = Modifier
 ) {
     val selectedCatalog = uiState.discoverCatalogs.firstOrNull { it.key == uiState.selectedDiscoverCatalogKey }
@@ -154,12 +166,7 @@ internal fun DiscoverSection(
     val cinema = LocalCinemaStyle.current
     val selectedGenreLabel = uiState.selectedDiscoverGenre?.let { localizedGenreLabel(it) } ?: stringResource(R.string.discover_genre_default)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (cinema) CinemaTokens.SideMargin else NuvioTheme.spacing.xxxl),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-    ) {
+    val header: @Composable () -> Unit = {
         // Without the built-in header the navigation already names the screen.
         if (showBuiltInHeader) {
             Text(
@@ -240,7 +247,8 @@ internal fun DiscoverSection(
                 blockFocus = blockFilterFocus
             )
         }
-
+    }
+    val content: @Composable (Dp) -> Unit = { gridTop ->
         when {
             uiState.discoverLoading && uiState.discoverResults.isEmpty() -> {
                 Box(
@@ -256,6 +264,8 @@ internal fun DiscoverSection(
             uiState.discoverResults.isNotEmpty() -> {
                 Box(modifier = Modifier.onFocusChanged { gridHasFocus = it.hasFocus }) {
                 DiscoverGrid(
+                    gridState = gridState,
+                    topPadding = gridTop,
                     items = uiState.discoverResults,
                     posterCardStyle = posterCardStyle,
                     watchedMovieIds = watchedMovieIds,
@@ -281,8 +291,7 @@ internal fun DiscoverSection(
                     },
                     onItemLongPress = { item ->
                         onItemLongPress(item, selectedCatalog?.addonBaseUrl ?: "")
-                    },
-                    filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
+                    }
                 )
                 }
             }
@@ -302,6 +311,52 @@ internal fun DiscoverSection(
                     icon = CinemaGlyphs.Search
                 )
             }
+        }
+    }
+
+    if (!cinema) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(top = topInset)
+                .padding(horizontal = NuvioTheme.spacing.xxxl),
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+        ) {
+            header()
+            content(0.dp)
+        }
+        return
+    }
+
+    // One page, as on Home: the filters lie over the top of the grid and move with its rows. They
+    // stay composed when out of sight, so Back can always return focus to them.
+    val showsGrid = uiState.discoverResults.isNotEmpty()
+    val density = LocalDensity.current
+    var headerHeightPx by rememberSaveable {
+        mutableIntStateOf(with(density) { (if (showBuiltInHeader) 99.dp else 51.dp).roundToPx() })
+    }
+    val belowHeader = topInset + with(density) { headerHeightPx.toDp() } + NuvioTheme.spacing.md
+    var headerFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(headerFocused, gridState) {
+        if (headerFocused) gridState.cinemaScrollToTop()
+    }
+    Box(modifier.fillMaxSize().padding(horizontal = CinemaTokens.SideMargin)) {
+        Column(
+            modifier = Modifier
+                .zIndex(1f)
+                .graphicsLayer { translationY = if (showsGrid) -gridState.cinemaScrolled() else 0f }
+                .fillMaxWidth()
+                .padding(top = topInset)
+                .onSizeChanged { headerHeightPx = it.height }
+                .onFocusChanged { headerFocused = it.hasFocus },
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+        ) {
+            header()
+        }
+        if (showsGrid) {
+            content(belowHeader + CinemaGridTop)
+        } else {
+            Box(Modifier.fillMaxWidth().padding(top = belowHeader)) { content(0.dp) }
         }
     }
 }
@@ -419,6 +474,9 @@ private fun DiscoverDropdownPicker(
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun DiscoverGrid(
+    gridState: LazyGridState,
+    /** Where the first row starts, below whatever lies over the grid. */
+    topPadding: Dp,
     items: List<MetaPreview>,
     posterCardStyle: PosterCardStyle,
     watchedMovieIds: Set<String> = emptySet(),
@@ -434,21 +492,11 @@ internal fun DiscoverGrid(
     isLoadingMore: Boolean,
     onLoadMore: () -> Unit,
     onItemClick: (Int, MetaPreview) -> Unit,
-    onItemLongPress: (MetaPreview) -> Unit = {},
-    filterKey: String = ""
+    onItemLongPress: (MetaPreview) -> Unit = {}
 ) {
     val restoreFocusRequester = remember { FocusRequester() }
-    val gridState = com.nuvio.tv.ui.components.rememberPosterGridState()
     var pendingFocusOnNewItemIndex by remember { mutableStateOf<Int?>(null) }
 
-    // Scroll to top only when the filter combination actually changes (not on initial composition / back navigation).
-    var previousFilterKey by remember { mutableStateOf(filterKey) }
-    LaunchedEffect(filterKey) {
-        if (filterKey != previousFilterKey) {
-            gridState.scrollToItem(0, 0)
-            previousFilterKey = filterKey
-        }
-    }
     var localRestoreFocusedItemIndex by remember { mutableStateOf(-1) }
     var localShouldRestoreFocusedItem by remember { mutableStateOf(false) }
     val effectiveFocusedItemIndex = if (localShouldRestoreFocusedItem) {
@@ -544,10 +592,10 @@ internal fun DiscoverGrid(
     val context = LocalContext.current
     val lowEnd = remember(context) { CinemaDevice.isLowEnd(context) }
 
-    com.nuvio.tv.ui.components.CinemaMenuScroll {
     val baseScroll = LocalBringIntoViewSpec.current
-    val rowScroll = remember(gridState, baseScroll) { RowsToTopSpec(gridState, baseScroll) }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
+    val rowsToTop = remember(gridState, baseScroll) { RowsToTopSpec(gridState, baseScroll) }
+    val homeScroll = rememberCinemaGridSpec(gridState)
+    CompositionLocalProvider(LocalBringIntoViewSpec provides if (cinema) homeScroll else rowsToTop) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Cinema's cards are sized to fill the row, whatever width the screen has.
     val wantedWidth = if (cinemaLandscape) com.nuvio.tv.ui.screens.home.cinema.CinemaCardSize.LandscapeWidth else adaptiveStyle.width
@@ -562,7 +610,7 @@ internal fun DiscoverGrid(
             minSize = if (globalLandscape) posterCardStyle.height else adaptiveStyle.width
         ),
         modifier = Modifier
-            .then(if (lowEnd) Modifier else Modifier.fadingTopEdge(gridState))
+            .then(if (cinema || lowEnd) Modifier else Modifier.fadingTopEdge(gridState))
             .fillMaxSize()
             .focusRestorer { focusedItemRequester }
             .then(if (cinema) Modifier.dpadRepeatThrottle() else Modifier.dpadVerticalFastScroll(
@@ -611,7 +659,11 @@ internal fun DiscoverGrid(
                     }
                 }
             )),
-        contentPadding = PaddingValues(top = if (cinema) CinemaGridTop else 0.dp, bottom = NuvioTheme.spacing.xxl),
+        contentPadding = PaddingValues(
+            top = topPadding,
+            // The page ends as Home's does, under its last row.
+            bottom = if (cinema) CinemaRowGap + 5.dp else NuvioTheme.spacing.xxl
+        ),
         horizontalArrangement = Arrangement.spacedBy(if (cinema) CinemaTokens.CardGap else 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (cinema) 24.5.dp else NuvioTheme.spacing.lg)
     ) {
@@ -700,7 +752,6 @@ internal fun DiscoverGrid(
                 )
             }
         }
-    }
     }
     }
     }

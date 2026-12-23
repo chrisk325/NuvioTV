@@ -5,6 +5,8 @@ import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.screens.home.cinema.CinemaPlaceFollowsScroll
+import com.nuvio.tv.ui.screens.home.cinema.cinemaScrolled
 import com.nuvio.tv.ui.screens.library.LibraryPoster
 import com.nuvio.tv.ui.screens.library.LibraryTop
 
@@ -22,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -124,7 +127,14 @@ fun DiscoverScreen(
                 icon = CinemaGlyphs.Search
             )
         } else {
-            DiscoverPosterWall(uiState, startInset, showsTitle = showBuiltInHeader)
+            val filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
+            // Another selection starts at the top; coming back from a title keeps the place.
+            val gridState = key(filterKey) { com.nuvio.tv.ui.components.rememberPosterGridState() }
+            if (cinema) CinemaPlaceFollowsScroll(gridState)
+            DiscoverPosterWall(
+                uiState, filterKey, startInset, showsTitle = showBuiltInHeader,
+                scrolled = { if (cinema && uiState.discoverResults.isNotEmpty()) gridState.cinemaScrolled() else 0f }
+            )
             DiscoverSection(
                 uiState = uiState,
                 posterCardStyle = posterCardStyle,
@@ -163,7 +173,8 @@ fun DiscoverScreen(
                 onItemLongPress = { item, addonBaseUrl ->
                     viewModel.posterOptions.show(item, addonBaseUrl)
                 },
-                modifier = Modifier.padding(top = LibraryTop + DiscoverHeaderDrop)
+                gridState = gridState,
+                topInset = LibraryTop + DiscoverHeaderDrop
             )
         }
 
@@ -181,12 +192,18 @@ fun DiscoverScreen(
     }
 }
 
-/** The drifting posters behind the pinned header, dissolving into the page above the grid. */
+/** The drifting posters behind the header, moving with the page and dissolving into the page above the grid. */
 @Composable
-private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp, showsTitle: Boolean) {
+private fun DiscoverPosterWall(
+    uiState: SearchUiState,
+    filterKey: String,
+    startInset: Dp,
+    showsTitle: Boolean,
+    scrolled: () -> Float
+) {
     val context = LocalContext.current
     val posters = rememberPosterWallPosters(
-        selection = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}",
+        selection = filterKey,
         items = uiState.discoverResults,
         isLoading = uiState.discoverLoading
     )
@@ -197,7 +214,10 @@ private fun DiscoverPosterWall(uiState: SearchUiState, startInset: Dp, showsTitl
             .bleed(start = startInset)
             .fillMaxWidth()
             .height(if (showsTitle) DiscoverWallWithTitle else DiscoverWall)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .graphicsLayer {
+                translationY = -scrolled()
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
             .drawWithCache {
                 // Dim behind the filters, with only a trace left where the first row of posters begins.
                 val fade = posterWallFade(start = 0.1f, end = 1f, strength = 0.8f)
