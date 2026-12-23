@@ -492,11 +492,8 @@ internal fun MetaDetailsScreen(
     var scrollTopToken by remember { mutableIntStateOf(0) }
     val paging = remember { Animatable(0f) }
     val pagingScope = rememberCoroutineScope()
+    var pagingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val cinemaMotion = if (cinema) rememberCinemaPageMotion(framed, rowsUp, paging) else null
-    LaunchedEffect(Unit) {
-        repeat(3) { withFrameNanos { } }
-        CinemaShelf.paging = false
-    }
     LaunchedEffect(cinema) { viewModel.cardTrailer = cinema }
     // Only a full-screen trailer widens the card; a background one plays inside it.
     var openedByUp by remember { mutableStateOf(false) }
@@ -515,10 +512,19 @@ internal fun MetaDetailsScreen(
         val title = (if (step < 0) neighbours?.previous else neighbours?.next) ?: return
         if (CinemaShelf.paging) return
         CinemaShelf.paging = true
-        pagingScope.launch {
-            paging.animateTo(step.toFloat(), CinemaTokens.stage)
+        // Its details are on their way before its card has landed.
+        DetailsPrefetch.prefetch(title)
+        pagingJob = pagingScope.launch {
+            paging.animateTo(step.toFloat(), CinemaSlide)
             onPage(title)
         }
+    }
+    LaunchedEffect(Unit) {
+        // This page is on screen where the card landed: the next slide can start.
+        repeat(3) { withFrameNanos { } }
+        val queued = CinemaShelf.queued
+        CinemaShelf.stopPaging()
+        if (queued != 0 && framed) pageTo(queued)
     }
     val selectedComment = uiState.selectedComment
     var commentOverlayDirection by remember { mutableIntStateOf(0) }
@@ -560,6 +566,10 @@ internal fun MetaDetailsScreen(
         } else if (uiState.isSharedTrailerOverlayVisible) {
             restoreSharedTrailerFocusToken += 1
             viewModel.onEvent(MetaDetailsEvent.OnDismissSharedTrailer)
+        } else if (pagingJob?.isActive == true) {
+            pagingJob?.cancel()
+            CinemaShelf.stopPaging()
+            onBackPress()
         } else if (cinema && rowsUp && !uiState.isTrailerPlaying) {
             // Scrolled into the rows: first return to the top, and only then close.
             scrollTopToken += 1
@@ -648,6 +658,12 @@ internal fun MetaDetailsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    // Details that arrive during a slide wait for its end: building the page would make it stutter.
+    val loadingShown = remember { booleanArrayOf(true) }
+    val heldBySlide by remember { derivedStateOf { paging.value != 0f && loadingShown[0] } }
+    val showLoading = uiState.isLoading || heldBySlide
+    loadingShown[0] = showLoading
 
     val rootBackgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background
@@ -741,7 +757,18 @@ internal fun MetaDetailsScreen(
                 }
                 if (framed && cinemaMotion != null && !childOverlayVisible) {
                     val down = keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN
-                    when (keyEvent.nativeKeyEvent.keyCode) {
+                    val keyCode = keyEvent.nativeKeyEvent.keyCode
+                    if (CinemaShelf.paging && keyCode != KeyEvent.KEYCODE_BACK && keyCode != KeyEvent.KEYCODE_ESCAPE) {
+                        // A new press during a slide is kept for the title sliding in; a held key goes on by itself.
+                        if (down && keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            when (keyCode) {
+                                KeyEvent.KEYCODE_DPAD_LEFT -> CinemaShelf.queued = -1
+                                KeyEvent.KEYCODE_DPAD_RIGHT -> CinemaShelf.queued = 1
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    when (keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (down) pageTo(-1)
                             return@onPreviewKeyEvent true
@@ -749,6 +776,13 @@ internal fun MetaDetailsScreen(
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (down) pageTo(1)
                             return@onPreviewKeyEvent true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            // Nothing to play yet.
+                            if (showLoading) return@onPreviewKeyEvent true
+                            if (down) framed = false
                         }
                         KeyEvent.KEYCODE_DPAD_UP -> {
                             if (down && uiState.isBackgroundTrailerPlaying) {
@@ -762,7 +796,7 @@ internal fun MetaDetailsScreen(
                             return@onPreviewKeyEvent true
                         }
                         KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> Unit
-                        else -> framed = false
+                        else -> if (down) framed = false
                     }
                 }
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -780,7 +814,7 @@ internal fun MetaDetailsScreen(
             }
     ) {
         when {
-            uiState.isLoading -> {
+            showLoading -> {
                 val loadingTrailerUrl = uiState.trailerUrl?.takeIf {
                     uiState.isTrailerPlaying || uiState.isBackgroundTrailerPlaying
                 }
@@ -821,7 +855,7 @@ internal fun MetaDetailsScreen(
                 if (playOnLoad && !playOnLoadReturnContentRevealed) {
                     PlaybackHandoffBackdrop(backdropUrl = heroBackdropUrl)
                 } else if (cinemaMotion != null) {
-                    CinemaLoadingPage(heroBackdropUrl, neighbours, cinemaMotion) { loadingBackdropAlpha }
+                    CinemaLoadingPage(loadingBackdropUrl, neighbours, cinemaMotion) { loadingBackdropAlpha }
                 } else {
                     if (!loadingBackdropUrl.isNullOrBlank()) {
                         val localContext = LocalContext.current
@@ -2068,21 +2102,24 @@ private fun MetaDetailsContent(
         }
     }
 
-    // The row peeking under a card waits for its pictures and stays out of a slide, so nothing flashes.
+    // The row peeking under a card waits for its pictures, so nothing flashes.
     var rowsReady by remember { mutableStateOf(cinemaMotion == null) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(700)
         rowsReady = true
     }
-    val sliding by remember(cinemaMotion) { derivedStateOf { (cinemaMotion?.paging?.value ?: 0f) != 0f } }
-    val peekHidden = cinemaMotion?.framed == true && (sliding || !rowsReady)
-    val belowHeroAlpha = animateFloatAsState(
+    val peekHidden = cinemaMotion?.framed == true && !rowsReady
+    val belowHeroFade = animateFloatAsState(
         targetValue = if (isTrailerPlaying || peekHidden) 0f else 1f,
-        // From nothing on the first frame, gone at once for a slide, and back softly.
-        animationSpec = if (peekHidden) androidx.compose.animation.core.snap()
-        else tween(NuvioMotion.tokens.durations.overlay),
+        animationSpec = tween(NuvioMotion.tokens.durations.overlay),
         label = "belowHeroFade"
     )
+    // It goes as a slide starts. Only drawing reads this, so the page is not rebuilt for it.
+    val belowHeroAlpha = remember(belowHeroFade, cinemaMotion) {
+        derivedStateOf {
+            belowHeroFade.value * (1f - 4f * kotlin.math.abs(cinemaMotion?.paging?.value ?: 0f)).coerceAtLeast(0f)
+        }
+    }
 
     // Pre-compute cast members to avoid recomputation in lazy scope
     val castMembersToShow = remember(meta.castMembers, meta.cast) {
@@ -3732,7 +3769,12 @@ private fun BackdropLayer(
     // background and full-screen trailer keeps the same player running, so no new first frame
     // arrives and resetting here would leave the gradient and backdrop stuck on screen.
     // As the card starts to close its artwork is back in the same frame, so it never shrinks empty.
-    val leaving = com.nuvio.tv.ui.navigation.LocalCardLeaving.current
+    // The same goes for a slide to the next title.
+    val anyTrailer = isTrailerPlaying || isBackgroundTrailerPlaying
+    val slidingOff by remember(motion, anyTrailer) {
+        derivedStateOf { anyTrailer && (motion?.paging?.value ?: 0f) != 0f }
+    }
+    val leaving = com.nuvio.tv.ui.navigation.LocalCardLeaving.current || slidingOff
     val isAnyTrailerPlaying = (isTrailerPlaying || isBackgroundTrailerPlaying) && !leaving
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     var isTrailerRendered by remember(isAnyTrailerPlaying, trailerUrl) {
@@ -3782,11 +3824,12 @@ private fun BackdropLayer(
             }
         }
     ) {
-        if (motion != null) {
+        if (motion != null && scrim != null) {
             CinemaBlurredSurround(artworkUrl, motion) { isTrailerShown }
             CinemaNeighbourCards(
                 neighbours,
                 motion,
+                scrim,
                 with(LocalDensity.current) { configuration.screenWidthDp.dp.roundToPx() },
                 with(LocalDensity.current) { configuration.screenHeightDp.dp.roundToPx() }
             )
@@ -3874,8 +3917,7 @@ private fun BackdropLayer(
         }
         if (motion != null && scrim != null) {
             Box(artworkModifier.fillMaxSize().drawBehind {
-                drawStretched(scrim, gradientAlphaState.value * (cardInfo?.value ?: 1f))
-                drawCinemaCardEdge(motion.wide.value)
+                drawCinemaCardShade(scrim, motion, 0, gradientAlphaState.value * (cardInfo?.value ?: 1f))
             })
             if (motion.framed && isBackgroundTrailerVisible && isTrailerRendered && !leaving) CinemaPressUpHint()
             val rowsShown by remember(motion) { derivedStateOf { motion.low.value > 0f } }

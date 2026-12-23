@@ -218,8 +218,11 @@ private fun PlaybackNavHost(
     // A title opened from a browsing page with nothing to grow out of blends over the page and
     // back off it, instead of both fading through the page colour.
     fun titleBlend(page: String, title: String): Boolean =
-        cinema && title == Screen.Detail.route && !com.nuvio.tv.ui.screens.detail.CinemaShelf.paging &&
+        title == Screen.Detail.route && !com.nuvio.tv.ui.screens.detail.CinemaShelf.paging &&
             (page in libraryPages || page == Screen.Home.route || page == Screen.Search.route)
+    // A neighbour's card has already slid into place when its page takes over, so nothing may move.
+    fun pagesOver(from: String, to: String): Boolean =
+        from == Screen.Detail.route && to == from && com.nuvio.tv.ui.screens.detail.CinemaShelf.paging
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -229,7 +232,7 @@ private fun PlaybackNavHost(
             val isAutoPlayNav = targetState.arguments
                 ?.getString("autoPlayNav")
                 ?.toBooleanStrictOrNull() == true
-            if (isStreamToPlayer(from, to) && isAutoPlayNav) {
+            if (isStreamToPlayer(from, to) && isAutoPlayNav || pagesOver(from, to)) {
                 EnterTransition.None
             } else if (cardExpand.path?.connects(initialState, targetState) == true) {
                 EnterTransition.None
@@ -249,7 +252,7 @@ private fun PlaybackNavHost(
             val isAutoPlayNav = targetState.arguments
                 ?.getString("autoPlayNav")
                 ?.toBooleanStrictOrNull() == true
-            if (isStreamToPlayer(from, to) && isAutoPlayNav) {
+            if (isStreamToPlayer(from, to) && isAutoPlayNav || pagesOver(from, to)) {
                 ExitTransition.None
             } else if (cardExpand.path?.connects(initialState, targetState) == true) {
                 // The shelf stays until the page colour behind the card is solid, then is not painted.
@@ -544,7 +547,11 @@ private fun PlaybackNavHost(
                     cardPath, cardExpand.tint, cardExpand.art.takeIf { cardExpand.artFor == cardPath?.detail },
                     cardExpand.poster?.takeIf { it.first == cardPath?.source }?.second
                 ) {
+            val neighbours = remember(backStackEntry.id) {
+                com.nuvio.tv.ui.screens.detail.CinemaShelf.around(backStackEntry.id, detailArgs?.getString("itemId"))
+            }
             DetailChildHost(parentNavController = navController) { childNav ->
+            com.nuvio.tv.ui.screens.detail.CinemaDetailLook {
             MetaDetailsScreen(
                 returnFocusSeason = returnFocusSeason,
                 returnFocusEpisode = returnFocusEpisode,
@@ -552,15 +559,14 @@ private fun PlaybackNavHost(
                 heroBackdropUrl = heroBackdropUrl,
                 playOnLoad = playOnLoad,
                 playOnLoadManually = manualSelection,
-                neighbours = remember(detailArgs) {
-                    com.nuvio.tv.ui.screens.detail.CinemaShelf.around(detailArgs?.getString("itemId")).takeIf { cinema }
-                },
+                neighbours = neighbours,
                 onPage = { title ->
+                    neighbours?.shelf?.let { com.nuvio.tv.ui.screens.detail.CinemaShelf.use(it) }
                     navController.navigate(
                         Screen.Detail.createRoute(
                             itemId = title.id,
                             itemType = title.apiType,
-                            addonBaseUrl = com.nuvio.tv.ui.screens.detail.CinemaShelf.sourceOf(title),
+                            addonBaseUrl = neighbours?.shelf?.sourceOf(title),
                             returnToHomeOnBack = returnToHomeOnBack,
                             heroBackdropUrl = title.backdropUrl
                         )
@@ -667,6 +673,7 @@ private fun PlaybackNavHost(
                     )
                 }
             )
+            }
             }
             }
         }

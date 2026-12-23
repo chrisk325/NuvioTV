@@ -190,6 +190,7 @@ fun ModernHomeContent(
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                     descriptionAutoScrollEnabled = uiState.heroDescriptionAutoScrollEnabled,
                     onItemClick = { item ->
+                        com.nuvio.tv.ui.screens.detail.CinemaShelf.set(uiState.heroItems, null)
                         onNavigateToDetail(item.id, item.apiType, "")
                     },
                     onItemFocus = { item -> onItemFocus(item) }

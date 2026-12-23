@@ -206,6 +206,7 @@ fun GridHomeContent(
 
     // Offset for section indices: pre-items + continue watching item (if present)
     val gridItems = uiState.gridItems
+    val latestGridItems = androidx.compose.runtime.rememberUpdatedState(gridItems)
     val continueWatchingItems = remember(
         uiState.continueWatchingEnabled,
         uiState.continueWatchingItems,
@@ -542,8 +543,9 @@ fun GridHomeContent(
                                     val idx = gridItem.items.indexOfFirst { it.id == item.id }
                                     if (idx >= 0) savedHeroIndex.intValue = idx
                                 },
-                                onItemClick = remember(onNavigateToDetail) {
+                                onItemClick = remember(onNavigateToDetail, gridItem.items) {
                                     { item ->
+                                        com.nuvio.tv.ui.screens.detail.CinemaShelf.set(gridItem.items, null)
                                         onNavigateToDetail(
                                             item.id,
                                             item.apiType,
@@ -814,8 +816,9 @@ fun GridHomeContent(
                                     val idx = gridItem.items.indexOfFirst { it.id == item.id }
                                     if (idx >= 0) savedHeroIndex.intValue = idx
                                 },
-                                onItemClick = remember(onNavigateToDetail) {
+                                onItemClick = remember(onNavigateToDetail, gridItem.items) {
                                     { item ->
+                                        com.nuvio.tv.ui.screens.detail.CinemaShelf.set(gridItem.items, null)
                                         onNavigateToDetail(
                                             item.id,
                                             item.apiType,
@@ -882,6 +885,16 @@ fun GridHomeContent(
                             },
                             onClick = remember(gridItem.item, gridItem.addonBaseUrl) {
                                 {
+                                    com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                                        latestGridItems.value.mapNotNull { other ->
+                                            (other as? GridItem.Content)?.takeIf {
+                                                it.catalogId == gridItem.catalogId && it.addonId == gridItem.addonId &&
+                                                    it.addonBaseUrl == gridItem.addonBaseUrl &&
+                                                    it.item.apiType == gridItem.item.apiType
+                                            }?.item
+                                        },
+                                        gridItem.addonBaseUrl
+                                    )
                                     onNavigateToDetail(
                                         gridItem.item.id,
                                         gridItem.item.apiType,

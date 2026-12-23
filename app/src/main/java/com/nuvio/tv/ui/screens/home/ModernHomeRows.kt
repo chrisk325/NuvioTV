@@ -541,6 +541,7 @@ internal fun ModernRowSection(
     @Suppress("NAME_SHADOWING") val loadMoreRequestedTotals = loadMoreRequestedTotals.value
     @Suppress("NAME_SHADOWING") val itemFocusRequesters = itemFocusRequesters.value
     val rowKey = row.key
+    val latestRow = rememberUpdatedState(row)
 
     // Blocks vertical focus exit during placeholder→data transition.
     val blockingFocusExit = remember { mutableStateOf(false) }
@@ -1103,7 +1104,14 @@ internal fun ModernRowSection(
                                          }
                                     },
                                     onCatalogSelectionFocused = onCatalogSelectionFocused,
-                                    onNavigateToDetail = onNavigateToDetail,
+                                    onNavigateToDetail = remember(onNavigateToDetail, payload) {
+                                        { id: String, type: String, addonBaseUrl: String ->
+                                            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(
+                                                latestRow.value.items.list.mapNotNull { it.metaPreview }, addonBaseUrl
+                                            )
+                                            onNavigateToDetail(id, type, addonBaseUrl)
+                                        }
+                                    },
                                     onNavigateToFolderDetail = onNavigateToFolderDetail,
                                     onLongPress = onLongPress,
                                     onBackdropInteraction = onBackdropInteraction,

@@ -37,6 +37,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nuvio.tv.ui.screens.cast.CastDetailScreen
 import java.util.WeakHashMap
+import com.nuvio.tv.ui.screens.detail.CinemaDetailLook
+import com.nuvio.tv.ui.screens.detail.CinemaShelf
 import com.nuvio.tv.ui.screens.detail.MetaDetailsScreen
 import com.nuvio.tv.ui.screens.tmdb.TmdbEntityBrowseScreen
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -136,7 +138,8 @@ internal fun DetailChildHost(
                     .background(NuvioTheme.colors.Background)
             )
         }
-        CompositionLocalProvider(LocalDetailChildOverlayVisible provides false) {
+        // The card the page beneath grew out of is not this one's.
+        CompositionLocalProvider(LocalDetailChildOverlayVisible provides false, LocalCardFrame provides null) {
             NavHost(
                 navController = childNav,
                 startDestination = DETAIL_CHILD_IDLE,
@@ -231,12 +234,28 @@ internal fun DetailChildHost(
                     )
                 ) { nestedEntry ->
                     val nestedArgs = nestedEntry.arguments
+                    val nestedNeighbours = remember(nestedEntry.id) {
+                        CinemaShelf.around(nestedEntry.id, nestedArgs?.getString("itemId"))
+                    }
+                    CinemaDetailLook {
                     Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
                     MetaDetailsScreen(
                         viewModel = hiltViewModel(nestedEntry),
                         heroBackdropUrl = nestedArgs?.getString("heroBackdropUrl")?.takeIf { it.isNotBlank() },
                         playOnLoad = nestedArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true,
                         playOnLoadManually = nestedArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true,
+                        neighbours = nestedNeighbours,
+                        onPage = { title ->
+                            nestedNeighbours?.shelf?.let { CinemaShelf.use(it) }
+                            childNav.navigate(
+                                Screen.Detail.createRoute(
+                                    itemId = title.id,
+                                    itemType = title.apiType,
+                                    addonBaseUrl = nestedNeighbours?.shelf?.sourceOf(title),
+                                    heroBackdropUrl = title.backdropUrl
+                                )
+                            ) { popUpTo(Screen.Detail.route) { inclusive = true } }
+                        },
                         onBackPress = { childNav.popBackStack() },
                         onNavigateToCastDetail = { personId, personName, preferCrew ->
                             childNav.navigate(Screen.CastDetail.createRoute(personId, personName, preferCrew))
@@ -270,6 +289,7 @@ internal fun DetailChildHost(
                             )
                         }
                     )
+                    }
                     }
                 }
             }

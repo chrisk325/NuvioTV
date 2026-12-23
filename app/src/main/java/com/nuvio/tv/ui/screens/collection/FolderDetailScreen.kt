@@ -508,6 +508,7 @@ private fun TabbedGridContent(
                         showReleaseInfo = true,
                         onFocused = { lastFocusedItemKey = itemKey },
                         onClick = {
+                            com.nuvio.tv.ui.screens.detail.CinemaShelf.set(items, currentTab.catalogRow.addonBaseUrl)
                             HeroBackdropState.update(item.backdropUrl)
                             onNavigateToDetail(
                                 item.id,
