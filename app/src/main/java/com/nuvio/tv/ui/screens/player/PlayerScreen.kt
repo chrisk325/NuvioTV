@@ -255,8 +255,10 @@ fun PlayerScreen(
                 !uiState.isTorrentStream
         },
         headers = remember(uiState.currentStreamUrl) { viewModel.getCurrentHeaders() },
-        releaseFeedWhenIdle = LocalCinemaStyle.current,
     )
+    LaunchedEffect(seekPreview, uiState.isBuffering) {
+        if (!uiState.isBuffering) seekPreview?.prepareFeed()
+    }
     val partyState by viewModel.party.state.collectAsState()
     val partyPlayback by viewModel.party.playback.collectAsState()
     val partyAvailable by viewModel.party.available.collectAsState()

@@ -39,23 +39,26 @@ private const val MaxInitialFailures = 3
 /** The frame source holds a second video decoder, so it is let go soon after a seek. */
 private const val IdleReleaseMs = 5_000L
 
-/** Longer than [IdleReleaseMs], so that seeking a few times in a row does not reopen the stream. */
-private const val FeedIdleReleaseMs = 30_000L
+private const val WarmUpDelayMs = 1_200L
 
 private const val ThumbnailAskMs = 80L
-private const val ThumbnailFallbackMs = 15_000L
+/** Counted over the time spent seeking only, and long enough for a slow first request to be tried again. */
+private const val ThumbnailFallbackMs = 25_000L
+private const val ThumbnailRetryMs = 1_000L
+
+/** Longer than the thumbnailer waits before it opens a file again after a failed request. */
+private const val PrepareRetryMs = 5_000L
+private const val PrepareAttempts = 6
 
 private const val LogTag = "Player/SeekPreview"
 
 internal class SeekPreviewFrame(val positionMs: Long, val bitmap: ImageBitmap)
 
-/** Reads from the stream only while the viewer seeks: anything more competes with playback. */
+/** Fetches thumbnails only while the viewer seeks, as more competes with playback; [prepareFeed] reads just the index ahead. */
 @Stable
 internal class SeekPreviewController(
     private val url: String,
     private val headers: Map<String, String>,
-    /** Whether the native thumbnailer closes its connection a while after a seek, and reopens on the next. */
-    private val releaseFeedWhenIdle: Boolean = false,
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val decodeDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -78,12 +81,12 @@ internal class SeekPreviewController(
     private var feed: SeekPreviewFeed? = null
     private var feedOpened = false
     private var feedFailed = false
-    private var feedGeneration = 0
     private var feedWanted: Long? = null
     private var feedAskedAt: ValueTimeMark? = null
     private var feedAskJob: Job? = null
     private var feedDurationMs = 0L
-    private var feedFallbackJob: Job? = null
+    private var feedRetryJob: Job? = null
+    private var feedWaitedMs = 0L
     private val feedCache = LinkedHashMap<Long, ImageBitmap>()
     private var disposed = false
 
@@ -97,7 +100,6 @@ internal class SeekPreviewController(
         if (isUnavailable || durationMs <= 0L) return
         if (openFeed() != null) {
             scrubbing = true
-            releaseJob?.cancel()
             feedDurationMs = durationMs
             wantFeed(positionMs.coerceIn(0L, durationMs))
             return
@@ -115,13 +117,28 @@ internal class SeekPreviewController(
         if (worker == null) worker = scope.launch { decodeRequests() }
     }
 
+    /**
+     * Reads the file's index during playback, a few short requests and no decoding, so that the first
+     * seek waits only for its picture. Call while playback isn't buffering, and cancel when it is.
+     */
+    suspend fun prepareFeed() {
+        delay(WarmUpDelayMs)
+        repeat(PrepareAttempts) {
+            if (disposed || scrubbing || isUnavailable) return
+            val opened = openFeed() ?: return
+            opened.prepare()
+            delay(PrepareRetryMs)
+        }
+    }
+
     fun endScrub() {
         scrubbing = false
         if (feed != null) {
             feedWanted = null
             feedAskJob?.cancel()
             feedAskJob = null
-            if (releaseFeedWhenIdle) scheduleFeedRelease()
+            // The feed stays open: it drops its decoders by itself, and opening a large file again is slow.
+            feedRetryJob?.cancel()
             return
         }
         requests.value = null
@@ -132,11 +149,7 @@ internal class SeekPreviewController(
         if (feedFailed) return null
         if (!feedOpened) {
             feedOpened = true
-            val generation = ++feedGeneration
-            feed = openSeekPreviewFeed(url, headers) { positionMs, bitmap, error ->
-                // A feed that was closed may still have an answer on its way.
-                if (generation == feedGeneration) onFeedThumbnail(positionMs, bitmap, error)
-            }
+            feed = openSeekPreviewFeed(url, headers, ::onFeedThumbnail)
             if (feed == null) feedFailed = true
             Log.i(
                 LogTag,
@@ -168,10 +181,23 @@ internal class SeekPreviewController(
         feedAskedAt = TimeSource.Monotonic.markNow()
         val wanted = feedWanted ?: return
         feed?.want(wanted, frame?.positionMs)
-        if (!hasSucceeded && feedFallbackJob == null) {
-            feedFallbackJob = scope.launch {
-                delay(ThumbnailFallbackMs)
-                if (!hasSucceeded) onFeedThumbnail(-1L, null, "no thumbnail after ${ThumbnailFallbackMs}ms")
+        if (feedRetryJob?.isActive != true) feedRetryJob = scope.launch { retryFeed() }
+    }
+
+    /**
+     * Asks again while the head is held still, since the thumbnailer drops requests after a failed read,
+     * and gives up on it once the viewer has waited too long for a first thumbnail.
+     */
+    private suspend fun retryFeed() {
+        while (true) {
+            delay(ThumbnailRetryMs)
+            val wanted = feedWanted ?: return
+            feed?.want(wanted, frame?.positionMs) ?: return
+            if (hasSucceeded) continue
+            feedWaitedMs += ThumbnailRetryMs
+            if (feedWaitedMs >= ThumbnailFallbackMs) {
+                onFeedThumbnail(-1L, null, "no thumbnail after ${feedWaitedMs}ms of seeking")
+                return
             }
         }
     }
@@ -185,7 +211,7 @@ internal class SeekPreviewController(
             feed = null
             feedAskJob?.cancel()
             feedAskJob = null
-            feedFallbackJob?.cancel()
+            feedRetryJob?.cancel()
             feedCache.clear()
             val wanted = feedWanted
             feedWanted = null
@@ -195,7 +221,6 @@ internal class SeekPreviewController(
             return
         }
         hasSucceeded = true
-        feedFallbackJob?.cancel()
         feedCache.remove(positionMs)
         feedCache[positionMs] = bitmap
         while (feedCache.size > MaxCachedFrames) {
@@ -235,25 +260,6 @@ internal class SeekPreviewController(
             requests.value = null
             releaseConnection()
         }
-    }
-
-    private fun scheduleFeedRelease() {
-        releaseJob?.cancel()
-        releaseJob = scope.launch {
-            delay(FeedIdleReleaseMs)
-            if (!scrubbing) releaseFeed()
-        }
-    }
-
-    /** Lets the connection go; the thumbnails already fetched stay. */
-    private fun releaseFeed() {
-        val activeFeed = feed ?: return
-        feed = null
-        feedOpened = false
-        feedFallbackJob?.cancel()
-        feedFallbackJob = null
-        activeFeed.close()
-        Log.d(LogTag, "thumbnail feed released")
     }
 
     private fun releaseConnection() {
@@ -379,10 +385,9 @@ internal fun bucketFor(positionMs: Long, durationMs: Long): Long {
 internal fun rememberSeekPreviewController(
     url: String?,
     headers: Map<String, String>,
-    releaseFeedWhenIdle: Boolean = false,
 ): SeekPreviewController? {
-    val controller = remember(url, headers, releaseFeedWhenIdle) {
-        url?.let { SeekPreviewController(it, headers, releaseFeedWhenIdle) }
+    val controller = remember(url, headers) {
+        url?.let { SeekPreviewController(it, headers) }
     }
     DisposableEffect(controller) {
         onDispose { controller?.dispose() }
