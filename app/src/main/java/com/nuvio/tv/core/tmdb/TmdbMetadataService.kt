@@ -497,6 +497,8 @@ class TmdbMetadataService(
                     tagline = details?.tagline?.trim()?.takeIf { it.isNotBlank() },
                     releaseDate = (if (tmdbType == "tv") details?.firstAirDate else details?.releaseDate)
                         ?.trim()?.takeIf { it.isNotBlank() },
+                    budget = details?.budget?.takeIf { it > 0L },
+                    revenue = details?.revenue?.takeIf { it > 0L },
                     nextEpisodeToAir = details?.nextEpisodeToAir
                         ?.takeIf { tmdbType == "tv" }
                         ?.let { next ->
@@ -1719,7 +1721,10 @@ data class TmdbEnrichment(
     val tagline: String? = null,
     /** The full release (movie) or first-air (series) date, as TMDB gives it (yyyy-MM-dd). */
     val releaseDate: String? = null,
-    val nextEpisodeToAir: MetaNextEpisode? = null
+    val nextEpisodeToAir: MetaNextEpisode? = null,
+    /** A movie's budget and box office in US dollars; TMDB's 0 for "unknown" is null here. */
+    val budget: Long? = null,
+    val revenue: Long? = null
 )
 
 /** The most directors and writers a title's crew row lists. */

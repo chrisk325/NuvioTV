@@ -813,6 +813,8 @@ internal fun CinemaAbout(
         }
         val facts = buildList {
             add(stringResource(R.string.cinema_detail_information) to listOf(
+                stringResource(R.string.cinema_detail_status) to
+                    metaStatusLabel(meta.status, isSeries = meta.type != ContentType.MOVIE),
                 stringResource(R.string.cinema_detail_released) to
                     (meta.released?.let(::cinemaDate) ?: meta.releaseInfo),
                 stringResource(R.string.cinema_detail_run_time) to runtime,
@@ -829,6 +831,13 @@ internal fun CinemaAbout(
                 stringResource(R.string.cast_role_writer) to meta.writer.take(3).joinToString(", "),
                 stringResource(R.string.cinema_detail_studio) to
                     (meta.networks + meta.productionCompanies).take(3).joinToString(", ") { it.name }
+            ))
+            // Only a movie whose figures are known gets this column; the others share the width without it.
+            val budget = usdAmount(meta.budget)
+            val revenue = usdAmount(meta.revenue)
+            if (budget != null || revenue != null) add(stringResource(R.string.cinema_detail_box_office) to listOf(
+                stringResource(R.string.cinema_detail_budget) to budget,
+                stringResource(R.string.cinema_detail_revenue) to revenue
             ))
         }
         Row(
@@ -864,6 +873,10 @@ private fun languageName(code: String): String =
     } else {
         code
     }
+
+/** "$94,000,000", as TMDB writes it; null for an unknown (or zero) amount. */
+internal fun usdAmount(amount: Long?): String? =
+    amount?.takeIf { it > 0L }?.let { "$" + String.format(java.util.Locale.US, "%,d", it) }
 
 internal fun cinemaDate(iso: String): String? = runCatching {
     val day = java.time.LocalDate.parse(iso.take(10))

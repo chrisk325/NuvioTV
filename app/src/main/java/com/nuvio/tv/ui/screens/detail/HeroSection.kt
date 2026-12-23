@@ -1005,6 +1005,25 @@ private fun ActionIconButton(
     }
 }
 
+/** A title's release status in the app's language; one we don't know is shown as the provider wrote it. */
+@Composable
+internal fun metaStatusLabel(status: String?, isSeries: Boolean): String? {
+    val raw = status?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val label = when (raw.lowercase()) {
+        "ended" -> if (isSeries) R.string.series_status_ended else R.string.movie_status_ended
+        "continuing", "returning series" -> if (isSeries) R.string.series_status_continuing else R.string.movie_status_continuing
+        "current" -> if (isSeries) R.string.series_status_current else R.string.movie_status_current
+        "cancelled", "canceled" -> if (isSeries) R.string.series_status_cancelled else R.string.movie_status_cancelled
+        "released" -> if (isSeries) R.string.series_status_released else R.string.movie_status_released
+        "planned" -> if (isSeries) R.string.series_status_planned else R.string.movie_status_planned
+        "rumored" -> if (isSeries) R.string.series_status_rumored else R.string.movie_status_rumored
+        "in production" -> if (isSeries) R.string.series_status_in_production else R.string.movie_status_in_production
+        "post production" -> if (isSeries) R.string.series_status_post_production else R.string.movie_status_post_production
+        else -> return raw
+    }
+    return stringResource(label)
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun MetaInfoRow(
@@ -1041,29 +1060,7 @@ private fun MetaInfoRow(
         meta.ageRating?.trim()?.takeIf { it.isNotBlank() }
     }
     val isSeries = meta.type == ContentType.SERIES || meta.type == ContentType.TV
-    val strStatusEnded = stringResource(if (isSeries) R.string.series_status_ended else R.string.movie_status_ended)
-    val strStatusContinuing = stringResource(if (isSeries) R.string.series_status_continuing else R.string.movie_status_continuing)
-    val strStatusCurrent = stringResource(if (isSeries) R.string.series_status_current else R.string.movie_status_current)
-    val strStatusCancelled = stringResource(if (isSeries) R.string.series_status_cancelled else R.string.movie_status_cancelled)
-    val strStatusReleased = stringResource(if (isSeries) R.string.series_status_released else R.string.movie_status_released)
-    val strStatusPlanned = stringResource(if (isSeries) R.string.series_status_planned else R.string.movie_status_planned)
-    val strStatusRumored = stringResource(if (isSeries) R.string.series_status_rumored else R.string.movie_status_rumored)
-    val strStatusInProduction = stringResource(if (isSeries) R.string.series_status_in_production else R.string.movie_status_in_production)
-    val strStatusPostProduction = stringResource(if (isSeries) R.string.series_status_post_production else R.string.movie_status_post_production)
-    val statusBadge = remember(meta.status, isSeries) {
-        when (meta.status?.trim()?.lowercase()) {
-            "ended" -> strStatusEnded.uppercase()
-            "continuing", "returning series" -> strStatusContinuing.uppercase()
-            "current" -> strStatusCurrent.uppercase()
-            "cancelled", "canceled" -> strStatusCancelled.uppercase()
-            "released" -> strStatusReleased.uppercase()
-            "planned" -> strStatusPlanned.uppercase()
-            "rumored" -> strStatusRumored.uppercase()
-            "in production" -> strStatusInProduction.uppercase()
-            "post production" -> strStatusPostProduction.uppercase()
-            else -> meta.status?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
-        }
-    }
+    val statusBadge = metaStatusLabel(meta.status, isSeries)?.uppercase()
     Log.d("HeroBadge", "name=${meta.name} ageRating=${meta.ageRating} status=${meta.status} ageRatingBadge=$ageRatingBadge statusBadge=$statusBadge")
     val secondaryItems = remember(runtimeText, meta.country, meta.language) {
         buildList<String> {

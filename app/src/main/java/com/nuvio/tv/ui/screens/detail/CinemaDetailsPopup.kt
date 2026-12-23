@@ -49,6 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.ui.components.glassPanel
 import com.nuvio.tv.ui.components.rememberGlassSnapshot
@@ -77,10 +78,14 @@ internal fun CinemaDetailsPopup(meta: Meta, runtime: String?, onDismiss: () -> U
     }
     val released = remember(meta) { meta.released?.let(::cinemaDate) ?: meta.releaseInfo }
     val facts = listOf(
+        stringResource(R.string.cinema_detail_status) to
+            metaStatusLabel(meta.status, isSeries = meta.type != ContentType.MOVIE),
         stringResource(R.string.cinema_detail_released) to released,
         stringResource(R.string.cinema_detail_run_time) to runtime,
         stringResource(R.string.cinema_detail_rated) to meta.ageRating,
         stringResource(R.string.cinema_detail_region) to meta.country,
+        stringResource(R.string.cinema_detail_budget) to usdAmount(meta.budget),
+        stringResource(R.string.cinema_detail_revenue) to usdAmount(meta.revenue),
         stringResource(R.string.cast_role_director) to meta.director.take(4).joinToString(", "),
         stringResource(R.string.cast_role_writer) to meta.writer.take(4).joinToString(", "),
         stringResource(R.string.cinema_detail_starring) to

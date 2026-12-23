@@ -51,7 +51,10 @@ data class Meta(
     val hasVideos: Boolean? = null,
     val seasonPosters: Map<Int, String> = emptyMap(),
     /** The next episode to air, from a metadata provider, used when [videos] has no future episode. */
-    val nextEpisodeToAir: MetaNextEpisode? = null
+    val nextEpisodeToAir: MetaNextEpisode? = null,
+    /** What a movie cost and earned, in whole US dollars; null when unknown. */
+    val budget: Long? = null,
+    val revenue: Long? = null
 ) {
     val apiType: String
         get() = type.toApiString(rawType)

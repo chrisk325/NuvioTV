@@ -643,6 +643,31 @@ class TmdbMetadataServiceTest {
     }
 
     @Test
+    fun `fetchEnrichment carries a movie's budget and revenue and drops TMDB's zero`() = runTest {
+        val api = mockk<TmdbApi>()
+        coEvery { api.getMovieDetails(122, any(), "en") } returns Response.success(
+            TmdbDetailsResponse(id = 122, title = "A", budget = 94_000_000L, revenue = 2_923_706_026L)
+        )
+        coEvery { api.getMovieDetails(123, any(), "en") } returns Response.success(
+            TmdbDetailsResponse(id = 123, title = "B", budget = 0L, revenue = 0L)
+        )
+        coEvery { api.getMovieCredits(any(), any(), any()) } returns Response.success(TmdbCreditsResponse())
+        coEvery { api.getMovieImages(any(), any(), any()) } returns Response.success(TmdbImagesResponse())
+        coEvery { api.getMovieReleaseDates(any(), any()) } returns Response.success(TmdbMovieReleaseDatesResponse())
+        coEvery { api.getMovieVideos(any(), any(), any()) } returns Response.success(TmdbVideosResponse(id = 122))
+
+        val service = TmdbMetadataService(api)
+        val known = service.fetchEnrichment("122", ContentType.MOVIE, "en")
+        val unknown = service.fetchEnrichment("123", ContentType.MOVIE, "en")
+
+        assertEquals(94_000_000L, known?.budget)
+        assertEquals(2_923_706_026L, known?.revenue)
+        assertEquals("B", unknown?.localizedTitle)
+        assertEquals(null, unknown?.budget)
+        assertEquals(null, unknown?.revenue)
+    }
+
+    @Test
     fun `fetchEnrichment falls back CJK movie title to English`() = runTest {
         val api = mockk<TmdbApi>()
         coEvery { api.getMovieDetails(10, any(), "tr-TR") } returns Response.success(

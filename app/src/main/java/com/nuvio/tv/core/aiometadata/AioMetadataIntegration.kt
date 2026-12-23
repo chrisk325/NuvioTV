@@ -120,7 +120,11 @@ object AioMetadataIntegration {
         val needsNextEpisode = !isMovie && meta.nextEpisodeToAir == null
         // TVDB and some anime metas carry no age rating; TMDB's fills it for the details screen.
         val needsAgeRating = meta.ageRating.isNullOrBlank()
-        if (!needsPosters && !needsCastIds && !needsCrewPhotos && !needsTagline && !needsReleaseDate && !needsNextEpisode && !needsAgeRating) {
+        val needsStatus = meta.status.isNullOrBlank()
+        val needsBoxOffice = isMovie && (meta.budget == null || meta.revenue == null)
+        if (!needsPosters && !needsCastIds && !needsCrewPhotos && !needsTagline && !needsReleaseDate &&
+            !needsNextEpisode && !needsAgeRating && !needsStatus && !needsBoxOffice
+        ) {
             return meta
         }
         return try {
@@ -163,6 +167,15 @@ object AioMetadataIntegration {
                 (details.str("release_date") ?: details.str("first_air_date"))
                     ?.trim()?.takeIf { it.isNotBlank() }
                     ?.let { updated = updated.copy(released = it) }
+            }
+            if (needsStatus) {
+                details.str("status")?.trim()?.takeIf { it.isNotBlank() }?.let { updated = updated.copy(status = it) }
+            }
+            if (needsBoxOffice) {
+                updated = updated.copy(
+                    budget = updated.budget ?: details.long("budget")?.takeIf { it > 0L },
+                    revenue = updated.revenue ?: details.long("revenue")?.takeIf { it > 0L },
+                )
             }
             if (needsNextEpisode) {
                 details.obj("next_episode_to_air")?.let { next ->

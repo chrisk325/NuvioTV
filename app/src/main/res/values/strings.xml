@@ -3997,6 +3997,7 @@
     <string name="cinema_detail_pick_source">Choose a source</string>
     <string name="cinema_detail_about">About</string>
     <string name="cinema_detail_information">Information</string>
+    <string name="cinema_detail_status">Status</string>
     <string name="cinema_detail_released">Released</string>
     <string name="cinema_detail_run_time">Run Time</string>
     <string name="cinema_detail_rated">Rated</string>
@@ -4009,6 +4010,9 @@
     <string name="cinema_detail_subtitles_value">From the source and your subtitle add-ons</string>
     <string name="cinema_detail_credits">Credits</string>
     <string name="cinema_detail_studio">Studio</string>
+    <string name="cinema_detail_box_office">Box Office</string>
+    <string name="cinema_detail_budget">Budget</string>
+    <string name="cinema_detail_revenue">Revenue</string>
     <string name="cinema_detail_left">%1$s left</string>
     <string name="cinema_detail_cast">Cast &amp; Crew</string>
     <string name="cinema_detail_trailers">Trailers</string>
