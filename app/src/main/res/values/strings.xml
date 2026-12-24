@@ -3786,7 +3786,7 @@
     <string name="settings_aiometadata_enable">Enable AIOMetadata</string>
     <string name="settings_aiometadata_enable_description">Runs the AIOMetadata addon inside the app: metadata, artwork, catalogs and search from TMDB, TVDB, TVmaze, IMDb, MyAnimeList, Kitsu, AniList and Fanart.tv, fetched straight from this device.</string>
     <string name="settings_aiometadata_everywhere">Use everywhere</string>
-    <string name="settings_aiometadata_everywhere_description">AIOMetadata becomes the app\'s metadata and artwork source: details, episodes, home rows, catalogs, search, collections and cast pages all use it, before your installed addons and without TMDB enrichment rewriting its results.</string>
+    <string name="settings_aiometadata_everywhere_description">AIOMetadata becomes the app\'s metadata and artwork source: details, episodes, home rows, catalogs, search, collections and cast pages all use it, before your installed addons and without TMDB enrichment rewriting its results. Trailers still come from TMDB when TMDB enrichment and its Trailers option are on.</string>
     <string name="settings_aiometadata_placement">Priority</string>
     <string name="settings_aiometadata_placement_description">Use AIOMetadata before your installed meta addons, or only when none of them has the title.</string>
     <string name="settings_aiometadata_placement_primary">Before addons</string>

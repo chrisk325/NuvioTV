@@ -1197,7 +1197,7 @@ class MetaDetailsViewModel @Inject constructor(
         val enriched = when {
             isServerItem -> meta
             // Kept as AIOMetadata gave it: TMDB only adds its rating, the movie's collection row and
-            // the networks / production companies AIOMetadata leaves out.
+            // the networks / production companies AIOMetadata leaves out, and its trailers go first.
             keepAsIs -> enrichMeta(meta, extrasOnly = true)
             else -> enrichMeta(meta)
         }.let { if (keepAsIs) it else withAioArtwork(it) }
@@ -1797,7 +1797,7 @@ class MetaDetailsViewModel @Inject constructor(
     /**
      * Applies TMDB enrichment to [meta]. With [extrasOnly] the meta is returned unchanged and
      * only the TMDB rating, the collection row and any missing networks, production companies, age
-     * rating, status, budget and revenue are taken from TMDB.
+     * rating, status, budget and revenue are taken from TMDB, along with its trailers.
      */
     private suspend fun enrichMeta(meta: Meta, extrasOnly: Boolean = false): Meta {
         val settings = tmdbSettingsDataStore.settings.first()
@@ -1865,6 +1865,10 @@ class MetaDetailsViewModel @Inject constructor(
                     budget = extras.budget ?: enrichment.budget,
                     revenue = extras.revenue ?: enrichment.revenue
                 )
+            }
+            // Trailers are TMDB's while its toggle is on, as the background trailers already are.
+            if (enrichment != null && settings.useTrailers) {
+                extras = withTmdbTrailers(extras, enrichment.trailers)
             }
             return extras
         }
@@ -1946,18 +1950,8 @@ class MetaDetailsViewModel @Inject constructor(
             updated = updated.copy(networks = enrichment.networks)
         }
 
-        if (enrichment != null && settings.useTrailers && enrichment.trailers.isNotEmpty()) {
-            val mergedTrailers = mergeTrailers(
-                existing = updated.trailers,
-                incoming = enrichment.trailers
-            )
-            if (mergedTrailers.isNotEmpty()) {
-                updated = updated.copy(
-                    trailers = mergedTrailers,
-                    trailerYtIds = mergedTrailers.mapNotNull { it.ytId }.distinct(),
-                    trailerUrls = mergedTrailers.mapNotNull { it.url }.distinct()
-                )
-            }
+        if (enrichment != null && settings.useTrailers) {
+            updated = withTmdbTrailers(updated, enrichment.trailers)
         }
 
         if (!episodeMap.isNullOrEmpty()) {
@@ -3594,6 +3588,17 @@ class MetaDetailsViewModel @Inject constructor(
                 sharedTrailerErrorMessage = null
             )
         }
+    }
+
+    /** [meta] with TMDB's trailers listed before its own. */
+    private fun withTmdbTrailers(meta: Meta, tmdbTrailers: List<MetaTrailer>): Meta {
+        if (tmdbTrailers.isEmpty()) return meta
+        val merged = mergeTrailers(existing = meta.trailers, incoming = tmdbTrailers)
+        return meta.copy(
+            trailers = merged,
+            trailerYtIds = merged.mapNotNull { it.ytId }.distinct(),
+            trailerUrls = merged.mapNotNull { it.url }.distinct()
+        )
     }
 
     private fun mergeTrailers(existing: List<MetaTrailer>, incoming: List<MetaTrailer>): List<MetaTrailer> {
