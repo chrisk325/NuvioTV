@@ -61,9 +61,16 @@ struct AetherSubtitleOverlay: View {
         switch cue.body {
         case .image(let image):
             let rect = imageRect(image, in: size)
+            let background = SubtitleColors.color(style.backgroundColor)
+            // Multiplied, the (nearly always white) letters take the viewer's colour and brightness
+            // while their black outline stays black.
             Image(decorative: image.cgImage, scale: 1)
                 .resizable()
+                .colorMultiply(SubtitleColors.color(style.color, brightness: style.brightness))
                 .frame(width: rect.width, height: rect.height)
+                .padding(.horizontal, background == .clear ? 0 : 14)
+                .padding(.vertical, background == .clear ? 0 : 6)
+                .background(background)
                 .position(x: rect.midX, y: rect.midY)
         case .text(let text):
             placed(styled(Text(text)), cue: cue, in: size)
@@ -79,6 +86,14 @@ struct AetherSubtitleOverlay: View {
     /// 1080p screen points; mpv's default subtitle size is close to this.
     private var fontSize: CGFloat { 52 * CGFloat(style.scale) }
 
+    /// Whether colours written in the subtitle win over the viewer's. Authored ASS keeps its own
+    /// until restyling is on; any other format only while the viewer has not picked a colour, since
+    /// SRT and MP4 files often just repeat "white" on every line.
+    private var keepsOwnColors: Bool {
+        if style.overrideStyled { return false }
+        return player.isAuthoredTrack || style.color.uppercased() == AetherSubtitleStyle().color
+    }
+
     private func rich(_ runs: [SubtitleTextRun]) -> Text {
         runs.reduce(Text("")) { text, run in
             var piece = Text(run.text)
@@ -86,9 +101,11 @@ struct AetherSubtitleOverlay: View {
             if run.isItalic { piece = piece.italic() }
             if run.isUnderlined { piece = piece.underline() }
             if run.isStruckThrough { piece = piece.strikethrough() }
-            if !style.overrideStyled, let color = run.color {
-                piece = piece.foregroundColor(Color(red: Double(color.r) / 255, green: Double(color.g) / 255,
-                                                    blue: Double(color.b) / 255))
+            if keepsOwnColors, let color = run.color {
+                let brightness = Double(min(100, max(0, style.brightness))) / 100
+                piece = piece.foregroundColor(Color(red: Double(color.r) / 255 * brightness,
+                                                    green: Double(color.g) / 255 * brightness,
+                                                    blue: Double(color.b) / 255 * brightness))
             }
             return text + piece
         }
@@ -99,7 +116,7 @@ struct AetherSubtitleOverlay: View {
         let width = CGFloat(style.outlineWidth)
         let background = SubtitleColors.color(style.backgroundColor)
         return text
-            .font(.system(size: fontSize, weight: style.bold ? .bold : .semibold))
+            .font(.system(size: fontSize, weight: style.bold ? .bold : .medium))
             .foregroundColor(SubtitleColors.color(style.color, brightness: style.brightness))
             .multilineTextAlignment(.center)
             .lineSpacing(4)
@@ -108,7 +125,7 @@ struct AetherSubtitleOverlay: View {
             .shadow(color: outline, radius: 0, x: -width, y: 0)
             .shadow(color: outline, radius: 0, x: 0, y: width)
             .shadow(color: outline, radius: 0, x: 0, y: -width)
-            .shadow(color: outline.opacity(0.6), radius: width + 1)
+            .shadow(color: width > 0 ? outline.opacity(0.6) : .clear, radius: width + 1)
             .padding(.horizontal, background == .clear ? 0 : 14)
             .padding(.vertical, background == .clear ? 0 : 6)
             .background(background)
@@ -158,7 +175,13 @@ struct AetherSubtitleOverlay: View {
         let height = p.height * video.height * factor
         // Scaled around the cue's bottom centre, so a larger cue grows upwards.
         let midX = video.minX + p.midX * video.width
-        let bottom = video.minY + p.maxY * video.height
+        var bottom = video.minY + p.maxY * video.height
+        // "Distance from bottom" moves dialogue from where the disc put it, by as much as it differs
+        // from the default. Cues in the upper half (signs, notes) stay put.
+        if p.midY > 0.5 {
+            bottom += CGFloat(style.position - AetherSubtitleStyle().position) / 100 * size.height
+            bottom = max(height, min(size.height, bottom))
+        }
         return CGRect(x: midX - width / 2, y: bottom - height, width: width, height: height)
     }
 }
@@ -166,9 +189,16 @@ struct AetherSubtitleOverlay: View {
 enum SubtitleColors {
     /// "#RRGGBB" or mpv's "#AARRGGBB"; [brightness] scales the colour (0 … 100 %).
     static func color(_ hex: String, brightness: Int = 100) -> Color {
+        let c = components(hex, brightness: brightness)
+        if c.alpha == 0 { return .clear }
+        return Color(.sRGB, red: c.red, green: c.green, blue: c.blue, opacity: c.alpha)
+    }
+
+    static func components(_ hex: String, brightness: Int = 100) -> (alpha: Double, red: Double, green: Double, blue: Double) {
+        let white = (alpha: 1.0, red: 1.0, green: 1.0, blue: 1.0)
         var digits = hex.trimmingCharacters(in: .whitespaces)
         if digits.hasPrefix("#") { digits.removeFirst() }
-        guard let value = UInt64(digits, radix: 16) else { return .white }
+        guard let value = UInt64(digits, radix: 16) else { return white }
         let alpha: Double
         let rgb: UInt64
         switch digits.count {
@@ -179,14 +209,12 @@ enum SubtitleColors {
             alpha = 1
             rgb = value
         default:
-            return .white
+            return white
         }
-        if alpha == 0 { return .clear }
         let factor = Double(min(100, max(0, brightness))) / 100
-        return Color(.sRGB,
-                     red: Double((rgb >> 16) & 0xFF) / 255 * factor,
-                     green: Double((rgb >> 8) & 0xFF) / 255 * factor,
-                     blue: Double(rgb & 0xFF) / 255 * factor,
-                     opacity: alpha)
+        return (alpha: alpha,
+                red: Double((rgb >> 16) & 0xFF) / 255 * factor,
+                green: Double((rgb >> 8) & 0xFF) / 255 * factor,
+                blue: Double(rgb & 0xFF) / 255 * factor)
     }
 }

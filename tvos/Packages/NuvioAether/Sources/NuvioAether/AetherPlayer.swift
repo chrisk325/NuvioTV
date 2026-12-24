@@ -1,6 +1,7 @@
 import AetherEngine
 import AVFoundation
 import Combine
+import CoreMedia
 import Foundation
 import UIKit
 
@@ -70,7 +71,8 @@ public struct AetherSettings: Sendable {
     public init() {}
 }
 
-/// How the player draws text subtitles (picture subtitles are drawn as they are).
+/// How the player draws subtitles. Picture subtitles follow the size, position, colour, brightness
+/// and background; their outline and weight are part of the picture.
 public struct AetherSubtitleStyle: Equatable, Sendable {
     public var scale = 1.0
     public var bold = false
@@ -100,7 +102,7 @@ public final class AetherPlayer: ObservableObject {
 
     /// Nil when the engine could not be created.
     let engine: AetherEngine?
-    @Published var style = AetherSubtitleStyle()
+    @Published var style = AetherSubtitleStyle() { didSet { styleSystemSubtitles(engine?.currentAVPlayerItem) } }
     /// Positive shows subtitles later.
     @Published var subtitleDelay: Double = 0
     @Published var aspect: AetherAspect = .fit
@@ -116,6 +118,10 @@ public final class AetherPlayer: ObservableObject {
     private var lastLoad: (url: URL, headers: [String: String], isLive: Bool, matchContent: Bool)?
     private var lastRetune = Date.distantPast
     private var lastTracks: [AetherTrack] = []
+    /// The stream is open, so its own subtitle tracks are listed.
+    private var hasLoaded = false
+    /// A subtitle was picked (or switched off) for this stream, by the viewer or from the settings.
+    private var subtitleSettled = false
 
     public init() {
         engine = try? AetherEngine()
@@ -134,6 +140,12 @@ public final class AetherPlayer: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
                 MainActor.assumeIsolated { self?.stateChanged(state) }
+            }
+            .store(in: &cancellables)
+        engine.$currentAVPlayerItem
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] item in
+                MainActor.assumeIsolated { self?.styleSystemSubtitles(item) }
             }
             .store(in: &cancellables)
         // A live channel the engine could not revive: open it again (once a minute at most).
@@ -164,6 +176,8 @@ public final class AetherPlayer: ObservableObject {
         let current = generation
         reportedEnd = false
         reportedFailure = false
+        hasLoaded = false
+        subtitleSettled = false
         speed = 1
         lastLoad = (url, headers, isLive, matchContent)
         let options = loadOptions(headers: headers, isLive: isLive, matchContent: matchContent, autoplay: !startPaused)
@@ -172,6 +186,9 @@ public final class AetherPlayer: ObservableObject {
         loadTask = Task { @MainActor [weak self] in
             do {
                 _ = try await engine.load(url: url, startPosition: startSeconds > 1 && !isLive ? startSeconds : nil, options: options)
+                guard let self, self.generation == current else { return }
+                self.hasLoaded = true
+                self.pickSubtitle()
             } catch is CancellationError {
                 // A newer load replaced this one.
             } catch {
@@ -223,7 +240,7 @@ public final class AetherPlayer: ObservableObject {
         o.matchContentEnabled = matchContent
         o.autoplay = autoplay
         o.preferredAudioLanguages = settings.audioLanguages
-        o.preferredSubtitleLanguages = settings.subtitlesEnabled ? settings.subtitleLanguages : []
+        // Subtitles are picked by pickSubtitle(): the engine only knows languages, not "Forced subtitles".
         o.audioDelaySeconds = settings.audioDelay
         o.audioShaping = shaping()
         o.confirmAtmos = !isLive
@@ -292,6 +309,7 @@ public final class AetherPlayer: ObservableObject {
 
     public func selectSubtitle(_ id: Int?) {
         guard let engine else { return }
+        subtitleSettled = true
         if let id { engine.selectSubtitleTrack(index: id) } else { engine.clearSubtitle() }
     }
 
@@ -400,7 +418,95 @@ public final class AetherPlayer: ObservableObject {
             + subtitles.map { track(from: $0, kind: "sub", selected: $0.id == subtitleIndex) }
         guard tracks != lastTracks else { return }
         lastTracks = tracks
+        // The delegate may pick the subtitle remembered for this title, which then stands.
         delegate?.aetherTracksChanged(tracks)
+        pickSubtitle()
+    }
+
+    // MARK: Subtitles from the settings
+
+    /// Whether the subtitle showing carries styling of its own (ASS / SSA).
+    var isAuthoredTrack: Bool {
+        guard let engine, let active = engine.activeSubtitleTrackIndex,
+              let codec = engine.subtitleTracks.first(where: { $0.id == active })?.codec.lowercased() else { return false }
+        return codec.contains("ass") || codec.contains("ssa")
+    }
+
+    /// Switches on the subtitle the settings ask for, once per stream. While none fits it looks
+    /// again whenever tracks are added (add-on subtitles arrive later) and keeps subtitles off,
+    /// also when the system would show some by itself.
+    private func pickSubtitle() {
+        guard hasLoaded, !subtitleSettled, let engine else { return }
+        if let id = wantedSubtitle(engine) {
+            subtitleSettled = true
+            if engine.activeSubtitleTrackIndex != id { engine.selectSubtitleTrack(index: id) }
+        } else if engine.activeSubtitleTrackIndex != nil {
+            engine.clearSubtitle()
+        }
+    }
+
+    private func wantedSubtitle(_ engine: AetherEngine) -> Int? {
+        guard settings.subtitlesEnabled else { return nil }
+        let audio = engine.audioTracks.first { $0.id == engine.activeAudioTrackIndex }
+        let audioLanguage = Self.languageCode(audio?.language)
+        var seen = Set<String>()
+        for language in settings.subtitleLanguages.compactMap(Self.languageCode) where seen.insert(language).inserted {
+            let matching = engine.subtitleTracks.filter { Self.languageCode($0.language) == language }
+            if settings.useForcedSubtitles, language == audioLanguage {
+                // The viewer understands the audio: only its forced lines (foreign dialogue), or nothing.
+                return matching.first(where: \.isForced)?.id
+            }
+            // The first of equals wins, which keeps the file's own order.
+            if let best = matching.min(by: { Self.rank($0) < Self.rank($1) }) { return best.id }
+        }
+        return nil
+    }
+
+    /// Full subtitles before SDH, forced and commentary; text before pictures.
+    private static func rank(_ track: TrackInfo) -> Int {
+        let kind = track.isCommentary ? 3 : track.isForced ? 2 : track.isHearingImpaired ? 1 : 0
+        let codec = track.codec.lowercased()
+        let isPicture = ["pgs", "dvb", "dvd", "xsub"].contains { codec.contains($0) }
+        return kind * 2 + (isPicture ? 1 : 0)
+    }
+
+    /// "eng", "en-US" and "en" as "en"; nil when unknown.
+    private static func languageCode(_ raw: String?) -> String? {
+        guard let first = raw?.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first else { return nil }
+        let code = String(first)
+        if code == "und" { return nil }
+        // Files use the bibliographic codes, which Foundation does not map.
+        let standard = bibliographicCodes[code] ?? code
+        return Locale.LanguageCode(standard).identifier(.alpha2) ?? standard
+    }
+
+    private static let bibliographicCodes = [
+        "alb": "sqi", "arm": "hye", "baq": "eus", "bur": "mya", "chi": "zho", "cze": "ces", "dut": "nld",
+        "fre": "fra", "geo": "kat", "ger": "deu", "gre": "ell", "ice": "isl", "mac": "mkd", "may": "msa",
+        "per": "fas", "rum": "ron", "slo": "slk", "tib": "bod", "wel": "cym",
+    ]
+
+    /// Some HLS streams are played by the system directly, which then draws their subtitles itself.
+    /// It takes the viewer's style as rules on the item.
+    private func styleSystemSubtitles(_ item: AVPlayerItem?) {
+        guard let item else { return }
+        let text = SubtitleColors.components(style.color, brightness: style.brightness)
+        let back = SubtitleColors.components(style.backgroundColor)
+        var attributes: [String: Any] = [
+            kCMTextMarkupAttribute_ForegroundColorARGB as String: [text.alpha, text.red, text.green, text.blue],
+            kCMTextMarkupAttribute_CharacterBackgroundColorARGB as String: [back.alpha, back.red, back.green, back.blue],
+            kCMTextMarkupAttribute_RelativeFontSize as String: style.scale * 100,
+            kCMTextMarkupAttribute_BoldStyle as String: style.bold,
+            kCMTextMarkupAttribute_CharacterEdgeStyle as String:
+                style.outlineWidth > 0 ? kCMTextMarkupCharacterEdgeStyle_Uniform : kCMTextMarkupCharacterEdgeStyle_None,
+        ]
+        // Left to the system at the default distance, where it also makes room for a second line.
+        if style.position < AetherSubtitleStyle().position {
+            attributes[kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection as String] =
+                Double(max(0, style.position))
+        }
+        let rule: AVTextStyleRule? = AVTextStyleRule(textMarkupAttributes: attributes)
+        item.textStyleRules = rule.map { [$0] }
     }
 
     private func track(from info: TrackInfo, kind: String, selected: Bool) -> AetherTrack {

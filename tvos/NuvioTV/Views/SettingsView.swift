@@ -342,7 +342,7 @@ private struct SubtitleSettingsPane: View {
             } header: {
                 Text("Languages")
             } footer: {
-                Text("Add-on subtitles in your languages are listed first in the player's Subtitles menu.")
+                Text("With Forced subtitles on, a title whose audio is already in your subtitle language only shows its forced subtitles (foreign dialogue), or none; switch it off to always get full subtitles. Add-on subtitles in your languages are listed first in the player's Subtitles menu.")
             }
 
             Section {
