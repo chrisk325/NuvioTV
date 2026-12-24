@@ -28,6 +28,10 @@ class ThemeMusicServiceTest {
             when {
                 url == "https://themerr.lizardbyte.dev/ThemerrDB/tv_shows/themoviedb/7.json" ->
                     respond("""{"id":7,"youtube_theme_url":"https://www.youtube.com/watch?v=abcdefghijk"}""", themerrStatus)
+                url == "https://themerr.lizardbyte.dev/ThemerrDB/movie_collections/themoviedb/50.json" ->
+                    respond("""{"id":50,"youtube_theme_url":"https://www.youtube.com/watch?v=abcdefghijk"}""")
+                request.url.encodedPath == "/3/movie/9" -> respond("""{"id":9,"title":"Show 2","belongs_to_collection":{"id":50}}""")
+                request.url.encodedPath == "/3/movie/10" -> respond("""{"id":10,"title":"Show","belongs_to_collection":null}""")
                 "youtubei/v1/player" in url ->
                     respond("""{"playabilityStatus":{"status":"OK"},"streamingData":{"hlsManifestUrl":"https://yt.example/master.m3u8"}}""")
                 url == "https://yt.example/master.m3u8" -> respond(
@@ -83,6 +87,18 @@ class ThemeMusicServiceTest {
         // Not taken for an answer: asked again at once.
         asked.clear()
         down.find(7, true, "Show", 2020)
+        assertEquals(true, "themerr.lizardbyte.dev" in asked)
+    }
+
+    @Test
+    fun aFilmWithoutItsOwnThemeUsesItsSeries() = inRealTime {
+        assertEquals(ThemeMusicSource.THEMERR, service().find(9, false, "Show 2", 2020)?.source)
+        assertEquals(ThemeMusicSource.ITUNES, service().find(10, false, "Show", 2020)?.source)
+        // TMDB gives no answer: the preview plays, and the series is asked for again next time.
+        val service = service()
+        assertEquals(ThemeMusicSource.ITUNES, service.find(11, false, "Show", 2020)?.source)
+        asked.clear()
+        service.find(11, false, "Show", 2020)
         assertEquals(true, "themerr.lizardbyte.dev" in asked)
     }
 }

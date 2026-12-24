@@ -2,6 +2,8 @@ package com.nuvio.shared.thememusic
 
 import com.nuvio.shared.data.AddonJson
 import com.nuvio.shared.data.asObject
+import com.nuvio.shared.data.int
+import com.nuvio.shared.data.obj
 import com.nuvio.shared.data.objects
 import com.nuvio.shared.data.str
 import com.nuvio.shared.tmdb.TmdbService
@@ -85,15 +87,30 @@ internal class ThemeMusicService(
     }
 
     private suspend fun fullTheme(tmdbId: Int, isShow: Boolean): Lookup {
-        val collection = if (isShow) "tv_shows" else "movies"
-        val videoId = get("$THEMERR_DB_URL/$collection/themoviedb/$tmdbId.json")
-            ?.let { AddonJson.parseToJsonElement(it).asObject()?.str("youtube_theme_url") }
-            ?.let(YouTubeExtractor::videoId)
-            ?: return Lookup(null, now() + SETTLED_MS)
+        val link = if (isShow) {
+            themerrVideo("tv_shows", tmdbId)
+        } else {
+            // A new film often has no theme of its own yet, while its series does.
+            themerrVideo("movies", tmdbId)
+                ?: movieCollectionId(tmdbId)?.let { themerrVideo("movie_collections", it) }
+        }
+        val videoId = link?.let(YouTubeExtractor::videoId) ?: return Lookup(null, now() + SETTLED_MS)
         val found = youtube.singleUrl(videoId) ?: return Lookup(null, now() + FAILURE_PAUSE_MS)
         // The playlist's sound alone when it is listed apart. Not YouTube's separate audio files, as
         // on Android: those are often WebM, which Apple's player can't open.
         return Lookup(ThemeMusic(found.audioUrl ?: found.url, ThemeMusicSource.THEMERR, found.userAgent), now() + STREAM_LIFETIME_MS)
+    }
+
+    /** The YouTube link of a ThemerrDB entry, or null when the title is not listed. */
+    private suspend fun themerrVideo(category: String, tmdbId: Int): String? =
+        get("$THEMERR_DB_URL/$category/themoviedb/$tmdbId.json")
+            ?.let { AddonJson.parseToJsonElement(it).asObject()?.str("youtube_theme_url") }
+            ?.takeIf { it.isNotBlank() }
+
+    /** The collection a movie belongs to, or null when it stands alone. */
+    private suspend fun movieCollectionId(tmdbId: Int): Int? {
+        val movie = checkNotNull(tmdb.raw("movie/$tmdbId?language=en-US")) { "TMDB has no details for movie $tmdbId" }
+        return movie.obj("belongs_to_collection")?.int("id")
     }
 
     private suspend fun soundtrackPreview(tmdbId: Int, title: String, year: Int?, isShow: Boolean): String? {
