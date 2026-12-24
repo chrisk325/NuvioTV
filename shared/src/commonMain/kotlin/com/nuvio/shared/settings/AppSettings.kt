@@ -281,7 +281,8 @@ class AppSettings(private val store: KeyValueStore) {
 
     /**
      * Android's "Separate Upcoming Row" (Continue Watching sort SPLIT_UPCOMING): next episodes
-     * that haven't aired yet move to their own Upcoming row, soonest first.
+     * that haven't aired yet move to their own Upcoming row, soonest first, with everything in
+     * the library that is still to come.
      */
     var separateUpcomingRow: Boolean
         get() = bool("home.splitUpcoming", true)

@@ -441,7 +441,7 @@ private struct HomeSettingsPane: View {
                      : "Trailers need the trailer service, which isn't set up in this build.")
             }
 
-            Section("Rows") {
+            Section {
                 Toggle("Continue Watching row", isOn: s.bind({ $0.showContinueWatching }, { $0.showContinueWatching = $1 }))
                 Toggle("Hide unreleased episodes in Up next",
                        isOn: s.bind({ $0.hideUnreleasedUpNext }, { $0.hideUnreleasedUpNext = $1; app.reloadContinueWatching() }))
@@ -452,6 +452,10 @@ private struct HomeSettingsPane: View {
                     .disabled(!binder.settings.separateUpcomingRow)
                 NavigationLink("Catalogs and hero sources") { HomeCatalogsSettings(binder: binder) }
                 NavigationLink("Nuvio collections") { NuvioCollectionsSettingsView() }
+            } header: {
+                Text("Rows")
+            } footer: {
+                Text("Upcoming lists the next episodes of shows you watch and every movie and show in your library with a release date still ahead, watched or not.")
             }
 
             Section {

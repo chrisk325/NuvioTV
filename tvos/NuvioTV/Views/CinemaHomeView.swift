@@ -167,7 +167,7 @@ private struct CinemaResumeRow: View {
         CinemaRow(key: key, title: title, height: size.height) {
             ForEach(items, id: \.videoId) { progress in
                 RouteButton(route: ContinueWatchingRow.route(for: progress, app)) {
-                    CinemaResumeFace(progress: progress, label: label(progress))
+                    CinemaResumeFace(progress: progress, label: label(progress), isUpcoming: app.core.isUpcoming(progress: progress))
                         .background(FocusReporter { focus.moved(to: key, height: size.height) })
                 }
                 .buttonStyle(GlassCardStyle(cornerRadius: CinemaSize.radius, scale: 1.125))
@@ -181,7 +181,7 @@ private struct CinemaResumeRow: View {
         var parts: [String] = []
         if let episode = CinemaText.episode(progress) { parts.append(episode) }
         if app.core.isUpcoming(progress: progress), let airs = progress.releasedAtMs?.int64Value {
-            parts.append(AirDate.label(airs))
+            parts.append(AirDate.label(progress, airs))
         } else if app.core.isUpNext(progress: progress) {
             parts.append("Next up")
         } else if let left = CinemaText.length(progress.durationMs - progress.positionMs) {

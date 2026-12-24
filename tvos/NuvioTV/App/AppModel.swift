@@ -35,11 +35,12 @@ final class AppModel: ObservableObject {
         splitsNextUp ? continueWatching.filter { core.isUpNext(progress: $0) && !goesToUpcoming($0) } : []
     }
 
-    /// The Upcoming row (Android's separate Upcoming row): next episodes that haven't aired, soonest first.
+    @Published private(set) var upcoming: [WatchProgress] = []
+
+    /// The Upcoming row, soonest first: next episodes that haven't aired, and everything in the
+    /// library still to come, watched or not.
     var upcomingItems: [WatchProgress] {
-        guard settings.separateUpcomingRow else { return [] }
-        return continueWatching.filter { core.isUpcoming(progress: $0) }
-            .sorted { ($0.releasedAtMs?.int64Value ?? .max) < ($1.releasedAtMs?.int64Value ?? .max) }
+        settings.separateUpcomingRow ? upcoming.filter { core.isUpcoming(progress: $0) } : []
     }
 
     /// A row under Continue Watching (Next Up or Upcoming).
@@ -61,6 +62,7 @@ final class AppModel: ObservableObject {
     /// Re-reads Continue Watching after a setting that filters it changed.
     func reloadContinueWatching() {
         continueWatching = core.continueWatching()
+        upcoming = core.upcoming()
     }
     @Published private(set) var library: [SavedItem] = []
     /// Imported Nuvio collections (Home rows, read-only, this device only).
@@ -93,6 +95,9 @@ final class AppModel: ObservableObject {
                 self?.continueWatching = list
                 self?.preloadContinueWatchingPreviews()
             }
+        })
+        subscriptions.append(core.observeUpcoming { [weak self] list in
+            MainActor.assumeIsolated { self?.upcoming = list }
         })
         subscriptions.append(core.observeNuvioCollections { [weak self] list in
             MainActor.assumeIsolated { self?.nuvioCollections = list }

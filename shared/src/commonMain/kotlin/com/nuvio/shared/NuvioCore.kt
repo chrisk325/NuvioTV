@@ -114,6 +114,8 @@ private const val UPCOMING_SOURCE = "upcoming"
 /** Shows watched within this many days are checked for an upcoming episode (Android's default cap). */
 private const val UPCOMING_SEED_WINDOW_MS = 60L * 86_400_000L
 private const val MAX_UPCOMING_LOOKUPS = 60
+private const val LIBRARY_UPCOMING_KEY = "upcoming.library"
+private const val LIBRARY_CHECKS_KEY = "upcoming.library.checks"
 private const val LOCAL_SEEDS_KEY = "upcoming.seeds.local"
 private const val MAX_LOCAL_SEEDS = 300
 private const val MAX_DETAIL_TRAILERS = 20
@@ -233,6 +235,7 @@ class NuvioCore(
             remoteLibrary.filter { it.id !in localIds }.forEach { library.toggle(it) }
             val remoteIds = remoteLibrary.map { it.id }.toSet()
             cloud.pushLibrary(library.items.value.filter { it.id !in remoteIds })
+            refreshLibraryUpcomingInBackground()
         }
         part("Watch progress") {
             cloud.pullProgress().forEach { remote ->
@@ -944,6 +947,37 @@ class NuvioCore(
                 .distinctUntilChanged()
         ) { onChange(it) }
 
+    /** The Upcoming row, as it changes. */
+    fun observeUpcoming(onChange: (List<WatchProgress>) -> Unit): CoreSubscription =
+        observe(
+            kotlinx.coroutines.flow.combine(watchProgress.entries, upNext, watched.watched, libraryUpcoming) { _, _, _, _ -> upcoming() }
+                .distinctUntilChanged()
+        ) { onChange(it) }
+
+    /**
+     * The Upcoming row, soonest first: next episodes of the shows being watched, and every movie
+     * and show in the library with something still to come, watched or not. One card per title.
+     */
+    fun upcoming(): List<WatchProgress> {
+        val now = currentTimeMillis()
+        val following = continueWatching().filter { isUpcoming(it) }
+        val saved = libraryUpcoming.value.filter { (it.releasedAtMs ?: 0L) > now && upNextKey(it) !in dismissedUpNext }
+        return (following + saved)
+            .distinctBy { it.contentId }
+            // The same title saved under two ids (IMDb and TMDB).
+            .distinctBy { "${it.name.lowercase()}|${it.season}|${it.episode}|${(it.releasedAtMs ?: 0L) / 86_400_000L}" }
+            .sortedBy { it.releasedAtMs }
+    }
+
+    /** Takes one release off the Upcoming row; the title's progress and later episodes are left alone. */
+    fun hideUpcoming(progress: WatchProgress) {
+        val key = upNextKey(progress)
+        dismissedUpNext = dismissedUpNext + key
+        store.putString("upnext.dismissed", dismissedUpNext.joinToString("\n"))
+        upNext.value = upNext.value.filterNot { upNextKey(it) == key }
+        libraryUpcoming.value = libraryUpcoming.value.filterNot { upNextKey(it) == key }
+    }
+
     /**
      * Continue Watching: titles in progress, plus "up next" episodes from trackers (Trakt watched
      * progress, Simkl's Watching list) for shows that have nothing in progress here, newest first.
@@ -1243,6 +1277,165 @@ class NuvioCore(
             }
         }
         setUpNext(UPCOMING_SOURCE, result)
+    }
+
+    // --- Upcoming: everything in the library --------------------------------------------------
+
+    /** What is still to come of the titles in the library, kept on the device. */
+    private val libraryUpcoming = kotlinx.coroutines.flow.MutableStateFlow(
+        store.getString(LIBRARY_UPCOMING_KEY)
+            ?.let { runCatching { progressJson.decodeFromString(progressListSerializer, it) }.getOrNull() }.orEmpty()
+    )
+    /** Content id → when to look it up again: most of a library is long out and needs no daily look. */
+    private val libraryChecks: MutableMap<String, Long> =
+        store.getString(LIBRARY_CHECKS_KEY)?.split('\n')?.mapNotNull { line ->
+            val cut = line.lastIndexOf('|').takeIf { it > 0 } ?: return@mapNotNull null
+            line.substring(cut + 1).toLongOrNull()?.let { line.substring(0, cut) to it }
+        }?.toMap()?.toMutableMap() ?: mutableMapOf()
+    private val libraryUpcomingLock = kotlinx.coroutines.sync.Mutex()
+    private var libraryUpcomingRerun = false
+
+    /** Looks up what is to come of the library (one run at a time; a request meanwhile reruns it). */
+    internal suspend fun refreshLibraryUpcoming() {
+        if (!libraryUpcomingLock.tryLock()) {
+            libraryUpcomingRerun = true
+            return
+        }
+        try {
+            do {
+                libraryUpcomingRerun = false
+                lookUpLibraryUpcoming()
+            } while (libraryUpcomingRerun)
+        } finally {
+            libraryUpcomingLock.unlock()
+        }
+    }
+
+    private fun refreshLibraryUpcomingInBackground() {
+        scope.launch { runCatching { refreshLibraryUpcoming() }.onFailure { if (it is CancellationException) throw it } }
+    }
+
+    private suspend fun lookUpLibraryUpcoming() {
+        // All the Library tab shows: saved here, the trackers' watchlists, the servers' favourites.
+        var isComplete = true
+        val favorites = mediaServers.servers.flatMap { server ->
+            try {
+                mediaServers.favorites(server)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                isComplete = false
+                emptyList()
+            }
+        }
+        val titles = (library.items.value.map { it.toPreview() } + traktWatchlistCache + mdbListWatchlistCache + favorites)
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+        val ids = titles.map { it.id }.toSet()
+        // A server that didn't answer keeps its titles until it does.
+        if (isComplete) {
+            libraryChecks.keys.retainAll(ids)
+            setLibraryUpcoming(libraryUpcoming.value.filter { it.contentId in ids })
+        }
+        val due = titles.filter { (libraryChecks[it.id] ?: 0L) <= currentTimeMillis() }
+        for (batch in due.chunked(AIR_DATE_PARALLEL)) {
+            val answers = kotlinx.coroutines.coroutineScope {
+                batch.map { title ->
+                    async {
+                        title to try {
+                            libraryRelease(title)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null // Asked again at the next sync; what was known stays.
+                        }
+                    }
+                }.awaitAll()
+            }
+            var entries = libraryUpcoming.value
+            for ((title, answer) in answers) {
+                if (answer == null) continue
+                libraryChecks[title.id] = answer.nextCheckMs
+                entries = entries.filterNot { it.contentId == title.id } + listOfNotNull(answer.entry)
+            }
+            // Taken out of the library while this was asked: not put back.
+            val removed = batch.map { it.id }.filter { it in libraryRemoved }.toSet()
+            libraryChecks.keys.removeAll(removed)
+            setLibraryUpcoming(entries.filterNot { it.contentId in removed })
+            store.putString(LIBRARY_CHECKS_KEY, libraryChecks.entries.joinToString("\n") { "${it.key}|${it.value}" })
+        }
+        libraryRemoved.clear()
+    }
+
+    /** Titles taken out of the library since the last look. */
+    private val libraryRemoved = mutableSetOf<String>()
+
+    private fun setLibraryUpcoming(list: List<WatchProgress>) {
+        if (list == libraryUpcoming.value) return
+        libraryUpcoming.value = list
+        store.putString(LIBRARY_UPCOMING_KEY, progressJson.encodeToString(progressListSerializer, list))
+    }
+
+    private class LibraryRelease(val entry: WatchProgress?, val nextCheckMs: Long)
+
+    /** The movie's release, or the show's next episode: the add-on's date, else TMDB's. */
+    private suspend fun libraryRelease(title: MetaPreview): LibraryRelease {
+        val now = currentTimeMillis()
+        val meta = meta(title.apiType, title.id, title.sourceAddonBaseUrl)
+        val isShow = meta.isSeriesLike
+        var video: Video? = null
+        var release: Long?
+        var status = meta.status
+        if (isShow) {
+            val next = firstUnairedEpisode(meta.videos, now)
+            video = next?.first
+            release = next?.second
+        } else {
+            release = com.nuvio.shared.util.parseReleaseEpochMs(meta.released)
+        }
+        var isOver = isShow && status?.lowercase() in setOf("ended", "canceled", "cancelled")
+        if (release == null && !isOver) {
+            val year = meta.releaseInfo?.take(4)?.toIntOrNull()
+            val thisYear = (1970 + now / 31_556_952_000L).toInt()
+            if (!isShow && year != null && year < thisYear - 1) {
+                isOver = true
+            } else {
+                val t = tmdb.enrich(meta.id, meta.imdbId ?: title.imdbId, isShow, settings.tmdbLanguage)
+                status = status ?: t?.status
+                if (isShow) {
+                    t?.nextEpisode?.let { next ->
+                        val airs = com.nuvio.shared.util.parseReleaseEpochMs(next.airDate)?.takeIf { it > now } ?: return@let
+                        release = airs
+                        video = meta.videos.firstOrNull { it.season == next.season && it.episode == next.episode }
+                            ?: Video(id = "${meta.id}:${next.season}:${next.episode}", title = "Episode ${next.episode}", released = next.airDate,
+                                thumbnail = null, season = next.season, episode = next.episode, overview = null)
+                    }
+                    isOver = status?.lowercase() in setOf("ended", "canceled", "cancelled")
+                } else {
+                    release = com.nuvio.shared.util.parseReleaseEpochMs(t?.releaseDate)
+                }
+            }
+        }
+        val entry = release?.takeIf { it > now }?.let {
+            WatchProgress(
+                contentId = title.id,
+                contentType = title.apiType,
+                videoId = video?.id ?: meta.defaultVideoId,
+                name = meta.name.ifBlank { title.name },
+                poster = title.poster ?: meta.poster,
+                background = meta.backdropUrl ?: title.backdropUrl,
+                logo = meta.logo,
+                season = video?.season,
+                episode = video?.episode,
+                episodeTitle = video?.title,
+                positionMs = 0,
+                durationMs = 0,
+                updatedAtMs = 0,
+                releasedAtMs = it,
+                thumbnail = video?.thumbnail
+            )
+        }
+        return LibraryRelease(entry, nextLibraryCheck(isShow, isOver, release, now))
     }
 
     /** The Upcoming row's card for a show, from its episode list and where it was left. */
@@ -1665,6 +1858,7 @@ class NuvioCore(
             runCatching { refreshUpcoming() }.onFailure { if (it is CancellationException) throw it }
             runCatching { refreshAirDates() }.onFailure { if (it is CancellationException) throw it }
         }
+        refreshLibraryUpcomingInBackground()
         return error
     }
 
@@ -1765,6 +1959,14 @@ class NuvioCore(
 
     private fun toggleLibraryItem(item: SavedItem, imdb: String?, isShow: Boolean): Boolean =
         library.toggle(item).also { saved ->
+            if (saved) {
+                libraryRemoved -= item.id
+                refreshLibraryUpcomingInBackground()
+            } else {
+                libraryRemoved += item.id
+                libraryChecks -= item.id
+                setLibraryUpcoming(libraryUpcoming.value.filterNot { it.contentId == item.id })
+            }
             if (trakt.isConnected && imdb != null) {
                 scope.launch { runCatching { trakt.setShowInWatchlist(imdb, isShow, saved) } }
             }

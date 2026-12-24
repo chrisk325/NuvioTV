@@ -380,6 +380,8 @@ struct CinemaWideFace: View {
 struct CinemaResumeFace: View {
     let progress: WatchProgress
     let label: String
+    /// Still to come: named, as it may never have been opened, and nothing to play yet.
+    var isUpcoming = false
     @Environment(\.isFocused) private var isFocused
 
     var body: some View {
@@ -388,17 +390,20 @@ struct CinemaResumeFace: View {
             ContinueWatchingArtwork(progress: progress)
                 .frame(width: size.width, height: size.height)
                 .clipped()
-            HStack(spacing: 9) {
-                Image(systemName: "play.fill").font(.system(size: 16))
-                if progress.fraction > 0 {
-                    Capsule().fill(.white.opacity(0.35))
-                        .frame(width: 36, height: 5)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(.white).frame(width: max(5, 36 * CGFloat(progress.fraction)), height: 5)
-                        }
+            VStack(alignment: .leading, spacing: 4) {
+                if isUpcoming { Text(progress.name).font(.system(size: 23, weight: .semibold)).lineLimit(1) }
+                HStack(spacing: 9) {
+                    Image(systemName: isUpcoming ? "calendar" : "play.fill").font(.system(size: 16))
+                    if progress.fraction > 0 {
+                        Capsule().fill(.white.opacity(0.35))
+                            .frame(width: 36, height: 5)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(.white).frame(width: max(5, 36 * CGFloat(progress.fraction)), height: 5)
+                            }
+                    }
+                    Text(label).font(.system(size: 21, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
                 }
-                Text(label).font(.system(size: 21, weight: .medium)).lineLimit(1)
-                Spacer(minLength: 0)
             }
             .foregroundStyle(.white.opacity(isFocused ? 1 : 0.72))
             .padding(.horizontal, 16)

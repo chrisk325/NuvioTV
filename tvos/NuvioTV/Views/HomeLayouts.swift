@@ -402,7 +402,7 @@ struct ClassicHomeView: View {
     }
 
     private var showsContinueWatching: Bool {
-        app.settings.showContinueWatching && !app.continueWatching.isEmpty
+        app.settings.showContinueWatching && !(app.resumeItems.isEmpty && app.rowsBelowContinueWatching.isEmpty)
     }
 
     /// The Continue Watching style row right above the catalogs: Next Up when shown, else Continue Watching.
@@ -664,7 +664,7 @@ struct ModernHomeView: View {
     }
 
     private var showsContinueWatching: Bool {
-        app.settings.showContinueWatching && !app.continueWatching.isEmpty
+        app.settings.showContinueWatching && !(app.resumeItems.isEmpty && app.rowsBelowContinueWatching.isEmpty)
     }
 
     /// The Continue Watching style row right above the catalogs: Next Up when shown, else Continue Watching.

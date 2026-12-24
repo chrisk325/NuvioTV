@@ -55,3 +55,21 @@ internal fun upcomingEpisodeAfter(
     }
     return null
 }
+
+/** The first episode of a show still to air, whatever has been watched (specials left out). */
+internal fun firstUnairedEpisode(videos: List<Video>, nowMs: Long): Pair<Video, Long>? =
+    videos.filter { it.season != 0 && it.episode != null }
+        .mapNotNull { video -> parseReleaseEpochMs(video.released)?.takeIf { it > nowMs }?.let { video to it } }
+        .minWithOrNull(compareBy({ it.second }, { it.first.season ?: 0 }, { it.first.episode ?: 0 }))
+
+/**
+ * When a library title is looked up again: a day later at most while something may still come, a
+ * month later for a show that has ended or an old movie without a date, and hardly ever for a
+ * movie that is out.
+ */
+internal fun nextLibraryCheck(isShow: Boolean, isOver: Boolean, releaseMs: Long?, nowMs: Long): Long = when {
+    releaseMs != null && releaseMs > nowMs -> minOf(releaseMs, nowMs + DAY_MS)
+    !isShow && releaseMs != null -> nowMs + 3650 * DAY_MS
+    isOver -> nowMs + 30 * DAY_MS
+    else -> nowMs + DAY_MS
+}

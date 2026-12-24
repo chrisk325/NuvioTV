@@ -132,18 +132,20 @@ struct CatalogRowView: View {
 
 /// "Airs today", "Airs tomorrow", "Airs in 3 days", "Airs 12 Dec" (Android cw_airs_*).
 enum AirDate {
-    static func label(_ epochMs: Int64) -> String {
+    /// Episodes air, movies come out.
+    static func label(_ progress: WatchProgress, _ epochMs: Int64) -> String {
+        let verb = progress.episode == nil ? "Out" : "Airs"
         let date = Date(timeIntervalSince1970: TimeInterval(epochMs) / 1000)
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Airs today" }
-        if calendar.isDateInTomorrow(date) { return "Airs tomorrow" }
+        if calendar.isDateInToday(date) { return "\(verb) today" }
+        if calendar.isDateInTomorrow(date) { return "\(verb) tomorrow" }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()),
                                            to: calendar.startOfDay(for: date)).day ?? 0
-        if days > 1 && days < 7 { return "Airs in \(days) days" }
+        if days > 1 && days < 7 { return "\(verb) in \(days) days" }
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate(
             calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? "d MMM" : "d MMM yyyy")
-        return "Airs \(formatter.string(from: date))"
+        return "\(verb) \(formatter.string(from: date))"
     }
 }
 
@@ -227,9 +229,13 @@ struct ContinueWatchingRow: View {
         var items = HoldMenuItem.opening(preview, details: route(for: progress, app), openRoute)
         items.append(.library(preview, app))
         // Not before it airs (as on Android).
-        if !app.core.isUpcoming(progress: progress) {
-            items.append(HoldMenuItem(title: "Mark as watched", icon: "eye") { app.core.markProgressWatched(progress: progress) })
+        if app.core.isUpcoming(progress: progress) {
+            items.append(HoldMenuItem(title: "Hide from Upcoming", icon: "xmark.circle", startsGroup: true) {
+                app.core.hideUpcoming(progress: progress)
+            })
+            return items
         }
+        items.append(HoldMenuItem(title: "Mark as watched", icon: "eye") { app.core.markProgressWatched(progress: progress) })
         items.append(.removeProgress(progress.contentId, app))
         return items
     }
@@ -255,7 +261,7 @@ struct ContinueWatchingRow: View {
         } else if let e = p.episode?.int32Value {
             text = "\(p.name) · \(prefix)E\(e)"
         }
-        if upcoming, let ms = p.releasedAtMs?.int64Value { text += " · " + AirDate.label(ms) }
+        if upcoming, let ms = p.releasedAtMs?.int64Value { text += " · " + AirDate.label(p, ms) }
         return text
     }
 }
