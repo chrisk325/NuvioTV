@@ -226,7 +226,7 @@ struct ContinueWatchingRow: View {
     @MainActor
     static func menu(for progress: WatchProgress, _ app: AppModel, _ openRoute: RouteOpener) -> [HoldMenuItem] {
         let preview = app.core.previewFor(progress: progress)
-        var items = HoldMenuItem.opening(preview, details: route(for: progress, app), openRoute)
+        var items = HoldMenuItem.opening(preview, details: detailsRoute(for: progress, app), openRoute)
         items.append(.library(preview, app))
         // Not before it airs (as on Android).
         if app.core.isUpcoming(progress: progress) {
@@ -240,14 +240,24 @@ struct ContinueWatchingRow: View {
         return items
     }
 
-    /// Episodes open the details page on that episode; movies on the details page.
+    /// What Select on a card opens. Nothing to look for before a title is out.
     @MainActor
     static func route(for progress: WatchProgress, _ app: AppModel) -> Route {
+        guard app.settings.autoFetchResume, !app.core.isUpcoming(progress: progress) else { return detailsRoute(for: progress, app) }
+        let isEpisode = progress.season != nil || progress.episode != nil
+        return .detailFetch(app.core.previewFor(progress: progress), isEpisode ? episode(progress) : nil)
+    }
+
+    /// Episodes open the details page on that episode; movies on the details page.
+    @MainActor
+    private static func detailsRoute(for progress: WatchProgress, _ app: AppModel) -> Route {
         let preview = app.core.previewFor(progress: progress)
         guard progress.season != nil || progress.episode != nil else { return .detail(preview) }
-        return .detailEpisode(preview, EpisodeTarget(videoId: progress.videoId,
-                                                     season: progress.season?.int32Value,
-                                                     episode: progress.episode?.int32Value))
+        return .detailEpisode(preview, episode(progress))
+    }
+
+    private static func episode(_ progress: WatchProgress) -> EpisodeTarget {
+        EpisodeTarget(videoId: progress.videoId, season: progress.season?.int32Value, episode: progress.episode?.int32Value)
     }
 
     private func subtitle(_ p: WatchProgress) -> String {

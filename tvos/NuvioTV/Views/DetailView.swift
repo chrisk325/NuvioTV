@@ -101,11 +101,16 @@ struct DetailPage: View {
     let onClose: () -> Void
     /// Goes on to the sources of what Play starts as soon as the title is known.
     var playsOnLoad = false
+    /// Looks for the streams of [initialEpisode] (else what Play starts) while Play shows it is
+    /// loading, then opens them.
+    var fetchesOnLoad = false
 
     @State private var meta: Meta?
     /// Episode card the episode row scrolls to (lazy rows only build cards near the visible ones).
     @State private var scrollToEpisode: String?
     @State private var error: String?
+    /// The search for streams Play is waiting for.
+    @State private var fetch: StreamLoad?
     @State private var selectedSeason: Int32 = 1
     @State private var details: DetailContent?
     @State private var ratings: [ExternalRating] = []
@@ -174,6 +179,9 @@ struct DetailPage: View {
             .onChange(of: previewTrailer.isShowing) { _, showing in
                 if !showing, focus == .sound { focus = .play }
             }
+            // Went on to look at the rows, or left: the streams don't open by themselves any more.
+            .onChange(of: showLower) { _, isLower in if isLower { cancelFetch() } }
+            .onDisappear { cancelFetch() }
     }
 
     private func hasTrailer(_ meta: Meta) -> Bool {
@@ -294,14 +302,19 @@ struct DetailPage: View {
                 // Straight to the episodes screen with that episode's card focused.
                 lastEpisodeId = target.id
                 scrollToEpisode = target.id
-                showLower = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focus = .episode(target.id) }
+                if !fetchesOnLoad {
+                    showLower = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focus = .episode(target.id) }
+                }
             }
             if playsOnLoad, let action = playTarget(loaded) {
                 onWiden()
                 DispatchQueue.main.async { openRoute(.streams(action.target)) }
             } else {
                 theme.start(loaded, core: app.core)
+            }
+            if fetchesOnLoad, let wanted = target.map({ StreamTarget(meta: loaded, video: $0) }) ?? playTarget(loaded)?.target {
+                startFetch(wanted)
             }
             // Add-on meta shows immediately; the merged version (TMDB groups that are enabled,
             // add-on data for the rest) replaces it when ready. Kotlin suspend calls stay on the
@@ -318,6 +331,31 @@ struct DetailPage: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    // MARK: Streams looked for from this page
+
+    private func startFetch(_ target: StreamTarget) {
+        let load = StreamLoad(target: target)
+        fetch = load
+        load.onUpdate = { if $0.isComplete { openFetched() } }
+        load.start(app.core)
+    }
+
+    /// On to the streams page with everything found; it takes over a search that is still going.
+    private func openFetched() {
+        guard let load = fetch else { return }
+        // Busy with something else on this page.
+        guard !hasOverlay, !showMdbLists, !isLoadingTrailer, trailer == nil else { return cancelFetch() }
+        fetch = nil
+        load.onUpdate = nil
+        app.streamHandover = load
+        openRoute(.streams(load.target))
+    }
+
+    private func cancelFetch() {
+        fetch?.cancel()
+        fetch = nil
     }
 
     /// The title's trailer, or with [key] one from the Trailers row.
@@ -752,10 +790,24 @@ struct DetailPage: View {
     @ViewBuilder
     private func playButton(_ meta: Meta) -> some View {
         if let action = playTarget(meta) {
-            RouteButton(route: .streams(action.target)) {
-                Label(action.label, systemImage: "play.fill")
+            // While it looks for streams, a press opens what has been found so far.
+            Button {
+                if fetch != nil { openFetched() } else { openRoute(.streams(action.target)) }
+            } label: {
+                ZStack {
+                    Label(action.label, systemImage: "play.fill").opacity(fetch == nil ? 1 : 0)
+                    if fetch != nil {
+                        HStack(spacing: 16) {
+                            SpokeSpinner()
+                            Text("Loading…")
+                        }
+                        .transition(.opacity)
+                    }
+                }
+                .animation(Motion.fade, value: fetch == nil)
             }
             .buttonStyle(HeroPillStyle())
+            .accessibilityLabel(fetch == nil ? action.label : "Loading streams")
             .focused($focus, equals: .play)
             .onMoveDown { goToLower(meta) }
         }
@@ -1012,6 +1064,29 @@ private struct DetailSound: ViewModifier {
                     theme.hold(.scene)
                 }
             }
+    }
+}
+
+/// A small activity indicator in the text's own colour (the system's stays light on a focused pill).
+private struct SpokeSpinner: View {
+    private static let spokes = 8
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { timeline in
+            let lead = Int(timeline.date.timeIntervalSinceReferenceDate * 10) % Self.spokes
+            ZStack {
+                ForEach(0..<Self.spokes, id: \.self) { index in
+                    let age = (lead - index + Self.spokes) % Self.spokes
+                    Capsule()
+                        .frame(width: 4, height: 10)
+                        .offset(y: -11)
+                        .rotationEffect(.degrees(Double(index) * 360 / Double(Self.spokes)))
+                        .opacity(1 - Double(age) * 0.11)
+                }
+            }
+            .frame(width: 32, height: 32)
+        }
+        .accessibilityHidden(true)
     }
 }
 

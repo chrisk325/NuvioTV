@@ -44,6 +44,8 @@ struct DetailView: View {
     var initialEpisode: EpisodeTarget? = nil
     /// The hold menu's Play: on to the sources once the title is known.
     var playsOnLoad = false
+    /// Continue Watching: looks for the episode's streams on this page, then opens them.
+    var fetchesOnLoad = false
 
     /// The title slid to, nil on the one that was opened.
     @State private var current: MetaPreview?
@@ -63,7 +65,7 @@ struct DetailView: View {
 
     private var shown: MetaPreview { current ?? preview }
     /// Straight to an episode: no card.
-    private var opensFramed: Bool { initialEpisode == nil }
+    private var opensFramed: Bool { initialEpisode == nil && !fetchesOnLoad }
     private var isFramed: Bool { opensFramed && !isWide }
 
     var body: some View {
@@ -80,7 +82,8 @@ struct DetailView: View {
                        onNarrow: opensFramed ? { withAnimation(DetailFrame.widen) { isWide = false } } : nil,
                        onPage: { slide($0) },
                        onClose: close,
-                       playsOnLoad: playsOnLoad && current == nil)
+                       playsOnLoad: playsOnLoad && current == nil,
+                       fetchesOnLoad: fetchesOnLoad && current == nil)
                 .id(shown.id)
                 .offset(x: -paging * DetailFrame.pitch)
                 .opacity(1 - min(1, abs(paging) * 1.6))

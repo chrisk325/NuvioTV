@@ -88,7 +88,7 @@ final class CardExpand {
         let framed: Bool
         switch route {
         case .detail(let preview): (title, framed) = (preview, true)
-        case .detailEpisode(let preview, _): (title, framed) = (preview, false)
+        case .detailEpisode(let preview, _), .detailFetch(let preview, _): (title, framed) = (preview, false)
         default: return push()
         }
         finish()

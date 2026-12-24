@@ -288,6 +288,14 @@ class AppSettings(private val store: KeyValueStore) {
         get() = bool("home.splitUpcoming", true)
         set(value) = put("home.splitUpcoming", value)
 
+    /**
+     * Home: a Continue Watching or Next Up card opens the details page, which looks for the episode's
+     * streams right away and goes on to them; off, it opens on the episode's card.
+     */
+    var autoFetchResume: Boolean
+        get() = bool("home.autoFetchResume", true)
+        set(value) = put("home.autoFetchResume", value)
+
     /** Home: the Upcoming row right under Continue Watching, above Next Up (default: Next Up first). */
     var upcomingAboveNextUp: Boolean
         get() = bool("home.upcomingFirst", false)

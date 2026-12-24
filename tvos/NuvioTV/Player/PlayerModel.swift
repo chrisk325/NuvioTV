@@ -532,7 +532,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         isResolvingNext = true
         let regex = settings?.streamAutoPlayRegex ?? ""
         streamSubscription?.cancel()
-        streamSubscription = loadStreams(target, core) { [weak self] update in
+        streamSubscription = core.loadStreams(for: target) { [weak self] update in
             guard let self, self.isResolvingNext else { return }
             // Prefer a binge-group match as soon as it shows up; otherwise wait for all add-ons.
             let bingeMatch = update.groups.flatMap(\.streams).first {
@@ -556,25 +556,6 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         }
     }
 
-    private func loadStreams(_ target: StreamTarget, _ core: NuvioCore, onUpdate: @escaping @MainActor (StreamsUpdate) -> Void) -> CoreSubscription {
-        let (season, episode) = UsenetOpener.numbers(target)
-        return core.loadStreams(
-            type: target.meta.apiType,
-            videoId: target.videoId,
-            embedded: target.video?.streams ?? [],
-            serverVideoId: target.serverVideoId,
-            serverReleased: target.video?.released,
-            contentId: target.meta.id,
-            season: season,
-            episode: episode,
-            runtimeMinutes: Int32(RuntimeText.minutes(video: target.video, meta: target.meta)),
-            catalogTitle: target.meta.name,
-            catalogYear: CatalogYear.of(target.meta)
-        ) { update in
-            MainActor.assumeIsolated { onUpdate(update) }
-        }
-    }
-
     // MARK: Sources, episodes and other titles, from the player's menus
 
     /// The streams listed in the Sources / Episodes menu, and the video they are for.
@@ -593,7 +574,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         choicesSubscription?.cancel()
         choices = nil
         choicesVideoId = target.videoId
-        choicesSubscription = loadStreams(target, core) { [weak self] update in
+        choicesSubscription = core.loadStreams(for: target) { [weak self] update in
             guard let self, self.choicesVideoId == target.videoId else { return }
             self.choices = StreamsUpdate(
                 groups: update.groups.map {

@@ -15,6 +15,8 @@ struct StreamsView: View {
 
     @State private var update: StreamsUpdate?
     @State private var subscription: CoreSubscription?
+    /// A search taken over from the details page, which passes its updates on.
+    @State private var keptLoad: StreamLoad?
     @State private var playback: PlaybackRequest?
     @State private var showUnplayable: AddonStream?
     @State private var autoPlayed = false
@@ -102,6 +104,7 @@ struct StreamsView: View {
         .onDisappear {
             subscription?.cancel()
             subscription = nil
+            keptLoad = nil
             if preparingUsenet != nil { app.core.usenet.engine.cancelOpen() }
             if playback == nil { app.core.usenet.engine.cancelPrefetch() }
         }
@@ -168,6 +171,7 @@ struct StreamsView: View {
     private func retry(keepAutoPlay: Bool = false) {
         subscription?.cancel()
         subscription = nil
+        keptLoad = nil
         update = nil
         focusedFirstStream = false
         if !keepAutoPlay { autoPlayed = false }
@@ -176,27 +180,22 @@ struct StreamsView: View {
 
     private func start() {
         guard subscription == nil else { return }
-        let embedded = target.video?.streams ?? []
-        let (season, episode) = UsenetOpener.numbers(target)
-        subscription = app.core.loadStreams(
-            type: target.meta.apiType,
-            videoId: target.videoId,
-            embedded: embedded,
-            serverVideoId: target.serverVideoId,
-            serverReleased: target.video?.released,
-            contentId: target.meta.id,
-            season: season,
-            episode: episode,
-            runtimeMinutes: Int32(RuntimeText.minutes(video: target.video, meta: target.meta)),
-            catalogTitle: target.meta.name,
-            catalogYear: CatalogYear.of(target.meta)
-        ) { value in
-            MainActor.assumeIsolated {
-                update = value
-                autoPlayIfMatching(value)
-                prefetchFirstUsenet(value)
-            }
+        // The details page may have looked already.
+        if let load = app.streamHandover, load.target == target, let started = load.subscription {
+            app.streamHandover = nil
+            subscription = started
+            load.onUpdate = { receive($0) }
+            if let found = load.update { receive(found) }
+            keptLoad = load
+            return
         }
+        subscription = app.core.loadStreams(for: target) { receive($0) }
+    }
+
+    private func receive(_ value: StreamsUpdate) {
+        update = value
+        autoPlayIfMatching(value)
+        prefetchFirstUsenet(value)
     }
 
     /// Usenet ▸ Prepare first result: opens the first Usenet release shown before it is chosen.

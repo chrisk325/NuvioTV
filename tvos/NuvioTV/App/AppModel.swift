@@ -11,6 +11,8 @@ typealias AddonStream = NuvioShared.Stream
 @MainActor
 final class AppModel: ObservableObject {
     let core: NuvioCore
+    /// Streams the details page has been looking for, on their way to the streams page.
+    var streamHandover: StreamLoad?
 
     @Published private(set) var addons: [Addon] = []
     @Published private(set) var continueWatching: [WatchProgress] = []

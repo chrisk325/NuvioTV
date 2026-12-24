@@ -438,6 +438,8 @@ private struct HomeSettingsPane: View {
 
             Section {
                 Toggle("Continue Watching row", isOn: s.bind({ $0.showContinueWatching }, { $0.showContinueWatching = $1 }))
+                Toggle("Auto fetch the episode from Continue Watching and Up Next section",
+                       isOn: s.bind({ $0.autoFetchResume }, { $0.autoFetchResume = $1; app.objectWillChange.send() }))
                 Toggle("Hide unreleased episodes in Up next",
                        isOn: s.bind({ $0.hideUnreleasedUpNext }, { $0.hideUnreleasedUpNext = $1; app.reloadContinueWatching() }))
                 Toggle("Separate Upcoming row",
@@ -450,7 +452,7 @@ private struct HomeSettingsPane: View {
             } header: {
                 Text("Rows")
             } footer: {
-                Text("Upcoming lists the next episodes of shows you watch and every movie and show in your library with a release date still ahead, watched or not.")
+                Text("With auto fetch on, picking a card there opens the title's details, where Play shows Loading while your add-ons are searched, then the streams open; press Play to see what has been found so far. Upcoming lists the next episodes of shows you watch and every movie and show in your library with a release date still ahead, watched or not.")
             }
 
             Section {

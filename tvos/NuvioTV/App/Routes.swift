@@ -37,6 +37,8 @@ enum Route: Hashable {
     case detailPlay(MetaPreview)
     /// Details of a series, opened on one episode's card (season selected, card focused).
     case detailEpisode(MetaPreview, EpisodeTarget)
+    /// Details that look for the streams of an episode (or the movie) at once, then open them.
+    case detailFetch(MetaPreview, EpisodeTarget?)
     case streams(StreamTarget)
     case catalog(CatalogSlot)
     case person(Int32)
@@ -63,6 +65,8 @@ struct RouteDestination: View {
             DetailView(preview: preview, playsOnLoad: true)
         case .detailEpisode(let preview, let episode):
             DetailView(preview: preview, initialEpisode: episode)
+        case .detailFetch(let preview, let episode):
+            DetailView(preview: preview, initialEpisode: episode, fetchesOnLoad: true)
         case .streams(let target):
             StreamsView(target: target)
         case .catalog(let slot):

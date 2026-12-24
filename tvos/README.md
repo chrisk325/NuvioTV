@@ -14,7 +14,7 @@ tvos/     SwiftUI app (XcodeGen spec) that uses NuvioShared.
 | Area | Apple TV implementation |
 | --- | --- |
 | Add-ons | Install (URL / `stremio://`), enable, reorder, remove, cached manifests; Cinemeta + OpenSubtitles defaults. |
-| Home | The Android layouts — **Cinema** (default: full-screen hero, rankings, feature cards, moods, genres), **Modern** (focus-driven hero + landscape rows), **Classic** (hero carousel + poster rows over a focus backdrop), **Grid** (sectioned poster grids) — hero sources, catalog rows (hideable), paging, "See all" with genre filters, Continue Watching, Upcoming (all of the library), Jellyfin/Emby library rows. |
+| Home | The Android layouts — **Cinema** (default: full-screen hero, rankings, feature cards, moods, genres), **Modern** (focus-driven hero + landscape rows), **Classic** (hero carousel + poster rows over a focus backdrop), **Grid** (sectioned poster grids) — hero sources, catalog rows (hideable), paging, "See all" with genre filters, Continue Watching (optionally straight on to the episode's streams), Upcoming (all of the library), Jellyfin/Emby library rows. |
 | Search | Every add-on search catalog in parallel. On the Cinema layout: letters beside the results, suggestions, browse by genre and mood, recent searches. |
 | Details | Add-on meta (Android candidate rules), TMDB enrichment (logo, cast/crew photos, person pages, collections, "More like this", certification), MDBList ratings, seasons/episodes, watched marks, trailers (playing silently over the artwork, with an unmute button), looping theme music. |
 | Streams | Add-ons in parallel, embedded streams, Jellyfin/Emby copies, debrid cache badges, auto-play regex. |
