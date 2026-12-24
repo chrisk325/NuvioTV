@@ -108,7 +108,7 @@ final class HeroTrailerModel: ObservableObject {
         }
         self.player = player
         let start = position
-        if start > 0 { player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+        if start > 0 { player.seek(to: CMTime(seconds: start, preferredTimescale: 600), completionHandler: { _ in }) }
         if !isPaused { player.play() }
 
         // Shown once frames really play (up to 15 s); a link that doesn't start is dropped.
