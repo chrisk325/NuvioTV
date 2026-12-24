@@ -1899,7 +1899,7 @@ internal fun splitContinueWatchingRows(
     )
 }
 
-private fun List<ContinueWatchingItem>.sortedBySoonestRelease(): List<ContinueWatchingItem> =
+internal fun List<ContinueWatchingItem>.sortedBySoonestRelease(): List<ContinueWatchingItem> =
     sortedWith { a, b ->
         val dateA = parseEpisodeReleaseDate((a as? ContinueWatchingItem.NextUp)?.info?.released)
         val dateB = parseEpisodeReleaseDate((b as? ContinueWatchingItem.NextUp)?.info?.released)

@@ -196,6 +196,16 @@ data class NextUpInfo(
 ) {
     val fromServer: Boolean
         get() = serverItemRef != null
+
+    /** An unreleased movie from the library, which has no season or episode. */
+    val isMovie: Boolean
+        get() = contentType.equals("movie", ignoreCase = true)
+
+    val seasonOrNull: Int?
+        get() = season.takeUnless { isMovie }
+
+    val episodeOrNull: Int?
+        get() = episode.takeUnless { isMovie }
 }
 
 @Immutable

@@ -406,7 +406,11 @@ internal fun buildContinueWatchingItem(
                 item.info.episode
             )
             val episodeTitle = item.info.episodeTitle?.takeIf { it.isNotBlank() }?.localizeEpisodeTitle(context)
-            val episodeLabel = if (episodeTitle != null) "$episodeCode · $episodeTitle" else episodeCode
+            val episodeLabel = when {
+                item.info.isMovie -> localizedContentType(context, item.info.contentType)
+                episodeTitle != null -> "$episodeCode · $episodeTitle"
+                else -> episodeCode
+            }
             HeroPreview(
                 title = item.info.name,
                 logo = item.info.logo,
@@ -414,7 +418,7 @@ internal fun buildContinueWatchingItem(
                     ?: item.info.episodeTitle?.localizeEpisodeTitle(context)
                     ?: item.info.airDateLabel?.let { airsDateTemplate.format(it) },
                 contentTypeText = episodeLabel,
-                isSeries = true,
+                isSeries = !item.info.isMovie,
                 yearText = extractYearOrRange(item.info.releaseInfo),
                 secondaryHighlightText = secondaryHighlightText,
                 imdbText = item.info.imdbRating
@@ -480,7 +484,9 @@ internal fun buildContinueWatchingItem(
                     item.info.season,
                     item.info.episode
                 )
-                if (item.info.hasAired) {
+                if (item.info.isMovie) {
+                    item.info.airDateLabel?.let { airsDateTemplate.format(it) } ?: upcomingLabel
+                } else if (item.info.hasAired) {
                     code
                 } else {
                     item.info.airDateLabel?.let { "$code • ${airsDateTemplate.format(it)}" } ?: "$code • $upcomingLabel"

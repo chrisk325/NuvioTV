@@ -318,6 +318,7 @@ class HomeViewModel @Inject constructor(
     /** Premieres of never watched library series, by content id, as last looked up. */
     internal val libraryPremiereSeries = MutableStateFlow<Map<String, LibraryPremiereSeries>>(emptyMap())
     internal val libraryPremiereRecompute = MutableStateFlow(0)
+    internal val libraryUpcomingTitles = MutableStateFlow<Map<String, LibraryUpcomingTitle>>(emptyMap())
     internal var lastLibraryPremiereRefreshAtMs = 0L
     /** Tracks the active CW pipeline coroutine so it can be cancelled on profile switch. */
     internal var cwPipelineJob: Job? = null
@@ -416,6 +417,7 @@ class HomeViewModel @Inject constructor(
             loadContinueWatching()
             observeContinueWatchingReleases()
             observeLibraryPremiereRefresh()
+            observeLibraryUpcoming()
             watchedSeriesStateHolder.loadFromDisk()
             observeExternalMetaPrefetchPreference()
             observeContinueWatchingSortMode()

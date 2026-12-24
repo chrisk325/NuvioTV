@@ -499,8 +499,8 @@ fun ContinueWatchingCard(
     val nextUp = remember(item) { (item as? ContinueWatchingItem.NextUp)?.info }
     val cardContext = LocalContext.current
     val episodeStr = remember(progress, nextUp, cardContext) {
-        val season = progress?.season ?: nextUp?.season
-        val episode = progress?.episode ?: nextUp?.episode
+        val season = progress?.season ?: nextUp?.seasonOrNull
+        val episode = progress?.episode ?: nextUp?.episodeOrNull
         if (season != null && episode != null) {
             cardContext.getString(R.string.season_episode_format, season, episode)
         } else {
