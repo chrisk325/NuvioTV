@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,9 +98,11 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nuvio.tv.R
+import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
+import com.nuvio.tv.core.player.LocalTrailerPlayerPool
 import com.nuvio.tv.ui.components.BackgroundTrailerRequestEffect
 import com.nuvio.tv.ui.components.glass
 import com.nuvio.tv.ui.components.heroAgeRatingBadgeText
@@ -112,10 +115,13 @@ import com.nuvio.tv.ui.util.localizedContentType
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 
 internal const val CINEMA_PREVIEW_OWNER = "cinema_home_hero"
 private const val AUTO_ADVANCE_MS = 10_000L
+private const val TRAILER_LOOKUP_DELAY_MS = 500L
+private const val TRAILER_START_TIMEOUT_MS = 20_000L
 /** How far a banner picture travels while the edge between two of them crosses the screen. */
 private const val PICTURE_DRIFT = 0.19f
 private const val BACKDROP_REQUEST_WIDTH = 1280
@@ -171,6 +177,10 @@ internal fun CinemaHero(
     showImdbRatings: Boolean,
     isInLibrary: (MetaPreview) -> Boolean,
     scrollFraction: State<Float>,
+    tmdbTrailersEnabled: Boolean,
+    trailerPreviewUrls: Map<String, String>,
+    trailerPreviewAudioUrls: Map<String, String>,
+    onRequestTrailerPreview: (MetaPreview) -> Unit,
     onPlay: (MetaPreview) -> Unit,
     onToggleLibrary: (MetaPreview) -> Unit,
     onOpenDetails: (MetaPreview) -> Unit,
@@ -194,7 +204,11 @@ internal fun CinemaHero(
     val profile = LocalCinemaProfile.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val trailerController = LocalBackgroundTrailerController.current
+    val trailerDelaySeconds = LocalTrailerPlayerPool.current?.startDelaySeconds?.collectAsState()?.value ?: 0
+    // Focus has rested on the title long enough to look its trailer up, and then to play it.
+    var trailerWanted by remember(item.id) { mutableStateOf(false) }
     var trailerReady by remember(item.id) { mutableStateOf(false) }
+    var trailerEnded by remember(item.id) { mutableStateOf(false) }
 
     val latestItem by rememberUpdatedState(item)
     val latestOnPlay by rememberUpdatedState(onPlay)
@@ -204,20 +218,39 @@ internal fun CinemaHero(
     val latestOnActiveItemChanged by rememberUpdatedState(onActiveItemChanged)
 
     LaunchedEffect(index, items) { latestOnActiveItemChanged(item) }
-    LaunchedEffect(item.id, focused, selectedButton) {
+    LaunchedEffect(item.id, focused, selectedButton, trailerDelaySeconds) {
+        trailerWanted = false
         trailerReady = false
         if (!focused || selectedButton == BUTTON_PROFILE) return@LaunchedEffect
-        delay(500)
+        delay(TRAILER_LOOKUP_DELAY_MS)
+        trailerWanted = true
+        delay((trailerDelaySeconds * 1000L - TRAILER_LOOKUP_DELAY_MS).coerceAtLeast(0L))
         trailerReady = true
     }
-    val trailerUrl = remember(item) {
+    val latestOnRequestTrailerPreview by rememberUpdatedState(onRequestTrailerPreview)
+    val directTrailerUrl = remember(item) {
         (item.trailers.firstNotNullOfOrNull { it.url?.trim()?.takeIf(String::isNotEmpty) }
             ?: item.trailerUrls.firstOrNull { it.startsWith("http", ignoreCase = true) })
             ?.takeIf { it.startsWith("http", ignoreCase = true) }
     }
-    val trailerRequest = remember(item.id, trailerUrl, trailerReady, focused, selectedButton) {
-        if (trailerReady && focused && selectedButton != BUTTON_PROFILE && trailerUrl != null) {
-            BackgroundTrailerRequest(videoUrl = trailerUrl, audioUrl = null, muted = true, alpha = { 1f })
+    // With TMDB's trailers on, the title's trailer is looked up there first; the lookup itself falls
+    // back to the title's own trailers, so the direct one isn't started while it runs.
+    val lookUpTrailer = tmdbTrailersEnabled && !ServerItemRef.isServerId(item.id)
+    val lookedUpTrailerUrl = if (lookUpTrailer) trailerPreviewUrls[item.id] else null
+    LaunchedEffect(item.id, lookUpTrailer, trailerWanted, lookedUpTrailerUrl == null) {
+        if (lookUpTrailer && trailerWanted && lookedUpTrailerUrl == null) latestOnRequestTrailerPreview(latestItem)
+    }
+    val trailerUrl = if (lookUpTrailer) lookedUpTrailerUrl else directTrailerUrl
+    val trailerAudioUrl = if (lookUpTrailer) trailerPreviewAudioUrls[item.id] else null
+    val trailerRequest = remember(item.id, trailerUrl, trailerAudioUrl, trailerReady, trailerEnded, focused, selectedButton) {
+        if (trailerReady && !trailerEnded && focused && selectedButton != BUTTON_PROFILE && trailerUrl != null) {
+            BackgroundTrailerRequest(
+                videoUrl = trailerUrl,
+                audioUrl = trailerAudioUrl,
+                muted = true,
+                alpha = { 1f },
+                onEnded = { trailerEnded = true }
+            )
         } else null
     }
     if (trailerController != null) {
@@ -229,11 +262,20 @@ internal fun CinemaHero(
         tween(300, delayMillis = if (playing && selectedButton == BUTTON_PLAY) 3_000 else 0),
         label = "previewForeground"
     )
+    // A trailer that never gets a picture on screen must not hold the hero on its title.
+    LaunchedEffect(trailerRequest, playing) {
+        if (trailerRequest == null || playing) return@LaunchedEffect
+        delay(TRAILER_START_TIMEOUT_MS)
+        trailerEnded = true
+    }
+    // The title has a trailer that is playing or still waiting for its delay to pass.
+    val awaitingTrailer by rememberUpdatedState(trailerController != null && trailerUrl != null && !trailerEnded)
     LaunchedEffect(index, focused) { if (focused) latestOnItemFocus(item) }
     LaunchedEffect(index, focused, items.size, selectedButton == BUTTON_PROFILE) {
         if (!focused || selectedButton == BUTTON_PROFILE || items.size <= 1) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             delay(AUTO_ADVANCE_MS)
+            snapshotFlow { awaitingTrailer }.first { !it }
             activeIndex = (index + 1) % items.size
         }
     }

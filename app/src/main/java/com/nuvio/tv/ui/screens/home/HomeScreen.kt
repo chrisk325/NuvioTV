@@ -643,6 +643,7 @@ private fun ClassicHomeRoute(
         onRequestTrailerPreview = { item ->
             viewModel.requestTrailerPreview(item)
         },
+        onRequestHeroTrailerPreview = remember(viewModel) { viewModel::requestHeroTrailerPreview },
         onItemFocus = { item ->
             viewModel.onItemFocus(item)
         },

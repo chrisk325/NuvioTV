@@ -110,11 +110,16 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
         tmdbSettingsDataStore.settings
             .collectLatest { settings ->
                 val languageChanged = currentTmdbSettings.language != settings.language
+                val trailersChanged = currentTmdbSettings.useTrailers != settings.useTrailers
                 currentTmdbSettings = settings
                 val tmdbEnabledForLayout = settings.enabled && !AioMetadataIntegration.isActive() &&
                     (_uiState.value.homeLayout != HomeLayout.MODERN || settings.modernHomeEnabled)
                 val enrichEnabled = tmdbEnabledForLayout || externalMetaPrefetchEnabled
-                _uiState.update { it.copy(heroEnrichmentEnabled = enrichEnabled) }
+                val tmdbTrailersEnabled = settings.enabled && settings.useTrailers &&
+                    com.nuvio.tv.core.build.AppFeaturePolicy.youTubeTrailerPlaybackEnabled
+                _uiState.update {
+                    it.copy(heroEnrichmentEnabled = enrichEnabled, tmdbTrailersEnabled = tmdbTrailersEnabled)
+                }
                 if (languageChanged) {
                     // Allow re-enrichment with the updated TMDB metadata selection on next focus.
                     prefetchedTmdbIds.clear()
@@ -122,6 +127,13 @@ internal fun HomeViewModel.observeTmdbSettingsPipeline() {
                     _enrichedPreviews.value = emptyMap()
                     _lastEnrichedPreview.value = null
                     clearEnrichmentFailures()
+                }
+                if (trailersChanged) {
+                    // Resolved previews came from the other source; look them up again on next focus.
+                    trailerPreviewNegativeCache.clear()
+                    trailerPreviewUrlsState.clear()
+                    trailerPreviewAudioUrlsState.clear()
+                    trailerPreviewYoutubeKeys.clear()
                 }
                 scheduleUpdateCatalogRows()
             }

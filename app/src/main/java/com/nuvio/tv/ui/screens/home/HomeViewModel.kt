@@ -364,6 +364,8 @@ class HomeViewModel @Inject constructor(
     internal val startupStartedAtMs: Long = SystemClock.elapsedRealtime()
     @Volatile
     internal var startupGracePeriodActive: Boolean = true
+    /** The hero title whose trailer was asked for during the startup grace period. */
+    private var deferredHeroTrailerItem: MetaPreview? = null
     internal var startupAuthNoticeJob: Job? = null
 
     // Lazy catalog loading
@@ -492,6 +494,10 @@ class HomeViewModel @Inject constructor(
             deferredEnrichItem?.let { item ->
                 deferredEnrichItem = null
                 onItemFocusPipeline(item)
+            }
+            deferredHeroTrailerItem?.let { item ->
+                deferredHeroTrailerItem = null
+                requestTrailerPreview(item)
             }
         }
 
@@ -672,6 +678,11 @@ class HomeViewModel @Inject constructor(
     }
 
     fun requestTrailerPreview(item: MetaPreview) = requestTrailerPreviewPipeline(item)
+
+    /** The hero has focus from the start, so a request made too early is kept until it can run. */
+    fun requestHeroTrailerPreview(item: MetaPreview) {
+        if (startupGracePeriodActive) deferredHeroTrailerItem = item else requestTrailerPreview(item)
+    }
 
     fun beginTrailerHandoff(itemId: String) {
         if (!continueTrailerInDetails) return
