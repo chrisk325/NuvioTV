@@ -47,7 +47,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -100,7 +99,8 @@ internal fun rememberPosterWallPosters(
 
 /**
  * A tilted wall of posters whose columns slowly drift past each other. It is a single drawing,
- * so a frame of movement costs no recomposition or layout. [lightweight] halves how often it moves.
+ * so a frame of movement costs no recomposition or layout. [lightweight] halves how often it moves,
+ * and so does [pageScrolling], which leaves those frames to the posters scrolling over the wall.
  */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
@@ -109,8 +109,13 @@ internal fun PosterWall(
     lightweight: Boolean,
     modifier: Modifier = Modifier,
     posterWidth: Dp = 104.dp,
+    pageScrolling: () -> Boolean = { false },
 ) {
-    val drift = rememberPosterWallDrift(moving = posters.isNotEmpty(), lightweight = lightweight)
+    val drift = rememberPosterWallDrift(
+        moving = posters.isNotEmpty(),
+        lightweight = lightweight,
+        pageScrolling = pageScrolling
+    )
     // Crossfades between walls of different titles; new artwork for the same ones just loads in.
     updateTransition(posters, label = "posterWall").Crossfade(
         modifier = modifier.clipToBounds(),
@@ -169,17 +174,26 @@ private fun PosterWallGrid(posters: List<PosterWallPoster>, posterWidth: Dp, dri
 
 /** Distance drifted so far. Only read while drawing, so moving never recomposes anything. */
 @Composable
-private fun rememberPosterWallDrift(moving: Boolean, lightweight: Boolean): FloatState {
+private fun rememberPosterWallDrift(
+    moving: Boolean,
+    lightweight: Boolean,
+    pageScrolling: () -> Boolean,
+): FloatState {
     val drift = remember { mutableFloatStateOf(0f) }
     val speed = with(LocalDensity.current) { PosterWallSpeed.toPx() }
-    LaunchedEffect(moving, speed, lightweight) {
+    LaunchedEffect(moving, speed, lightweight, pageScrolling) {
         if (!moving) return@LaunchedEffect
         // The wall drifts whatever the device's animation setting, and on weak devices too. There
         // it is redrawn on every other frame, which at this speed looks the same.
-        val step = if (lightweight) PosterWallLightStepNanos else 0L
+        // The distance follows the clock, so the speed is the same however often it is redrawn.
         var last = 0L
         while (true) {
             withFrameNanos { now ->
+                val step = when {
+                    pageScrolling() -> if (lightweight) PosterWallLightScrollStepNanos else PosterWallLightStepNanos
+                    lightweight -> PosterWallLightStepNanos
+                    else -> 0L
+                }
                 if (last == 0L) {
                     last = now
                 } else if (now - last >= step) {
@@ -208,7 +222,9 @@ private fun DrawScope.drawPosterWall(
     // How far the tilted grid has to reach from the centre to still cover the corners.
     val reachX = (size.width * cosine + size.height * abs(sine)) / 2f
     val reachY = (size.width * abs(sine) + size.height * cosine) / 2f
-    val tileRadius = hypot(tile.width, tile.height) / 2f
+    // Half the room a tilted poster takes on screen.
+    val tileReachX = (tile.width * cosine + tile.height * abs(sine)) / 2f
+    val tileReachY = (tile.width * abs(sine) + tile.height * cosine) / 2f
     val columns = ceil(reachX * 2f / cellWidth).toInt() + 1
     val left = center.x - columns * cellWidth / 2f
     val travelled = drift % (pattern.period * cellHeight)
@@ -226,8 +242,8 @@ private fun DrawScope.drawPosterWall(
                 val dy = y + tile.height / 2f - center.y
                 val screenX = center.x + dx * cosine - dy * sine
                 val screenY = center.y + dx * sine + dy * cosine
-                if (screenX < -tileRadius || screenX > size.width + tileRadius) continue
-                if (screenY < -tileRadius || screenY > size.height + tileRadius) continue
+                if (screenX < -tileReachX || screenX > size.width + tileReachX) continue
+                if (screenY < -tileReachY || screenY > size.height + tileReachY) continue
                 translate(x, y) { drawTile(tiles[pattern.posterAt(column, row)]) }
             }
         }
@@ -272,3 +288,5 @@ private val PosterWallCorner = 9.dp
 private val PosterWallSpeed = 10.dp
 /** Just under two frames at 60 Hz, so a frame that comes a little early still counts. */
 private const val PosterWallLightStepNanos = 30_000_000L
+/** Likewise for four frames. */
+private const val PosterWallLightScrollStepNanos = 62_000_000L
