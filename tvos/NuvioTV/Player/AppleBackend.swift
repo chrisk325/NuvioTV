@@ -1,4 +1,5 @@
 import AVKit
+import NuvioAether
 import NuvioShared
 import SwiftUI
 import UIKit
@@ -63,6 +64,7 @@ final class AppleBackend: PlayerBackend {
             ?? MPVController.defaultUserAgent
         let item = AVPlayerItem(asset: AVURLAsset(url: request.url, options: assetOptions))
         item.externalMetadata = [Self.metadata(.commonIdentifierTitle, request.title)]
+        item.textStyleRules = options.subtitleLook.aetherStyle.textStyleRules
         itemObserver = item.observe(\.status) { [weak self] item, _ in
             let status = item.status
             let message = item.error?.localizedDescription
@@ -125,9 +127,11 @@ final class AppleBackend: PlayerBackend {
     func addSubtitle(url: String, title: String, lang: String, select: Bool) {}
     func setSubtitleDelay(_ seconds: Double) {}
     func setAudioDelay(_ seconds: Double) {}
-    func setSubtitleScale(_ scale: Double) {}
+    func setSubtitleLook(_ look: SubtitleLook) {
+        options.subtitleLook = look
+        player.currentItem?.textStyleRules = look.aetherStyle.textStyleRules
+    }
     func setDialogueBoost(_ level: Int) {}
-    func setSubtitleBrightness(_ percent: Int, color: String) {}
 
     func setAspect(_ mode: PlayerAspectMode) {
         switch mode {

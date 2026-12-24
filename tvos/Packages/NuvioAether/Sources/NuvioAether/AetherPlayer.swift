@@ -88,6 +88,27 @@ public struct AetherSubtitleStyle: Equatable, Sendable {
     public var overrideStyled = false
 
     public init() {}
+
+    /// The style as rules for subtitles the system draws itself (`AVPlayerItem.textStyleRules`).
+    public var textStyleRules: [AVTextStyleRule] {
+        let text = SubtitleColors.components(color, brightness: brightness)
+        let back = SubtitleColors.components(backgroundColor)
+        var attributes: [String: Any] = [
+            kCMTextMarkupAttribute_ForegroundColorARGB as String: [text.alpha, text.red, text.green, text.blue],
+            kCMTextMarkupAttribute_CharacterBackgroundColorARGB as String: [back.alpha, back.red, back.green, back.blue],
+            kCMTextMarkupAttribute_RelativeFontSize as String: scale * 100,
+            kCMTextMarkupAttribute_BoldStyle as String: bold,
+            kCMTextMarkupAttribute_CharacterEdgeStyle as String:
+                outlineWidth > 0 ? kCMTextMarkupCharacterEdgeStyle_Uniform : kCMTextMarkupCharacterEdgeStyle_None,
+        ]
+        // Left to the system at the default distance, where it also makes room for a second line.
+        if position < AetherSubtitleStyle().position {
+            attributes[kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection as String] =
+                Double(max(0, position))
+        }
+        let rule: AVTextStyleRule? = AVTextStyleRule(textMarkupAttributes: attributes)
+        return rule.map { [$0] } ?? []
+    }
 }
 
 /// Picture fill modes of the player's aspect button.
@@ -331,20 +352,13 @@ public final class AetherPlayer: ObservableObject {
         engine.setAudioDelay(seconds)
     }
 
-    public func setSubtitleScale(_ scale: Double) { style.scale = scale }
+    public func setSubtitleStyle(_ value: AetherSubtitleStyle) { style = value }
 
     public func setDialogueBoost(_ level: Int) {
         guard settings.dialogueBoost != level else { return }
         settings.dialogueBoost = level
         engine?.setAudioShaping(shaping())
     }
-
-    public func setSubtitleBrightness(_ percent: Int, color: String) {
-        style.brightness = percent
-        style.color = color
-    }
-
-    public func setSubtitlePosition(_ position: Int) { style.position = position }
 
     public func setAspect(_ mode: AetherAspect) {
         aspect = mode
@@ -488,26 +502,7 @@ public final class AetherPlayer: ObservableObject {
 
     /// Some HLS streams are played by the system directly, which then draws their subtitles itself.
     /// It takes the viewer's style as rules on the item.
-    private func styleSystemSubtitles(_ item: AVPlayerItem?) {
-        guard let item else { return }
-        let text = SubtitleColors.components(style.color, brightness: style.brightness)
-        let back = SubtitleColors.components(style.backgroundColor)
-        var attributes: [String: Any] = [
-            kCMTextMarkupAttribute_ForegroundColorARGB as String: [text.alpha, text.red, text.green, text.blue],
-            kCMTextMarkupAttribute_CharacterBackgroundColorARGB as String: [back.alpha, back.red, back.green, back.blue],
-            kCMTextMarkupAttribute_RelativeFontSize as String: style.scale * 100,
-            kCMTextMarkupAttribute_BoldStyle as String: style.bold,
-            kCMTextMarkupAttribute_CharacterEdgeStyle as String:
-                style.outlineWidth > 0 ? kCMTextMarkupCharacterEdgeStyle_Uniform : kCMTextMarkupCharacterEdgeStyle_None,
-        ]
-        // Left to the system at the default distance, where it also makes room for a second line.
-        if style.position < AetherSubtitleStyle().position {
-            attributes[kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection as String] =
-                Double(max(0, style.position))
-        }
-        let rule: AVTextStyleRule? = AVTextStyleRule(textMarkupAttributes: attributes)
-        item.textStyleRules = rule.map { [$0] }
-    }
+    private func styleSystemSubtitles(_ item: AVPlayerItem?) { item?.textStyleRules = style.textStyleRules }
 
     private func track(from info: TrackInfo, kind: String, selected: Bool) -> AetherTrack {
         var codec = info.codec.isEmpty ? nil : info.codec

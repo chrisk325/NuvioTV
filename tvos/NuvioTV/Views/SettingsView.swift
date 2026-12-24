@@ -184,15 +184,6 @@ private let audioLanguageOptions: [(String, String)] =
 private let fallbackAudioLanguageOptions: [(String, String)] =
     [("", "None")] + languageOptions.dropFirst()
 
-private let colorOptions: [(String, String)] = [
-    ("#FFFFFF", "White"), ("#FFFF00", "Yellow"), ("#00FFFF", "Cyan"), ("#00FF00", "Green"),
-    ("#FF00FF", "Magenta"), ("#BBBBBB", "Light grey"),
-]
-
-private let backgroundOptions: [(String, String)] = [
-    ("#00000000", "None"), ("#80000000", "Translucent black"), ("#FF000000", "Black"),
-]
-
 private struct PlayerSettingsPane: View {
     @ObservedObject var binder: SettingsBinder
 
@@ -352,20 +343,24 @@ private struct SubtitleSettingsPane: View {
                 Text("The subtitle you pick (or Off) is used again for that show or movie: same language, forced, SDH and source, e.g. SDH for Breaking Bad and forced for Love Island.")
             }
 
-            Section("Style") {
+            Section {
                 NumberRow(title: "Subtitle size", unit: "%", step: 10, range: 50...200,
                           value: s.bind({ Int($0.subtitleSize) }, { $0.subtitleSize = Int32($1) }))
                 NumberRow(title: "Distance from bottom", unit: "%", step: 1, range: 0...50,
                           value: s.bind({ Int($0.subtitleVerticalOffset) }, { $0.subtitleVerticalOffset = Int32($1) }))
                 Toggle("Bold", isOn: s.bind({ $0.subtitleBold }, { $0.subtitleBold = $1 }))
-                ChoiceRow(title: "Text colour", options: colorOptions,
+                ChoiceRow(title: "Text colour", options: SubtitleLook.colors,
                           selection: s.bind({ $0.subtitleTextColor }, { $0.subtitleTextColor = $1 }))
                 NumberRow(title: "Brightness", unit: "%", step: 10, range: 0...100,
                           value: s.bind({ Int($0.subtitleBrightness) }, { $0.subtitleBrightness = Int32($1) }))
                 NumberRow(title: "Outline thickness", unit: "px", step: 1, range: 0...5,
                           value: s.bind({ Int($0.subtitleOutlineWidth) }, { $0.subtitleOutlineWidth = Int32($1) }))
-                ChoiceRow(title: "Background behind text", options: backgroundOptions,
+                ChoiceRow(title: "Background behind text", options: SubtitleLook.backgrounds,
                           selection: s.bind({ $0.subtitleBackgroundColor }, { $0.subtitleBackgroundColor = $1 }))
+            } header: {
+                Text("Style")
+            } footer: {
+                Text("Also in the player, under Subtitles > Style, where changes show right away and are kept.")
             }
 
             Section {

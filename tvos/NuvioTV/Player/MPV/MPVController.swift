@@ -111,15 +111,7 @@ struct MPVSetupOptions {
     var subtitleLanguages = ""     // "en,es"
     var subtitlesEnabled = true
     var useForcedSubtitles = true
-    var subtitleScale = 1.0
-    var subtitleBold = false
-    var subtitleColor = "#FFFFFF"
-    var subtitleBrightness = 100   // % of subtitleColor
-    var subtitleBorderColor = "#000000"
-    var subtitleBorderSize = 2.0
-    var subtitleBackColor = "#00000000"
-    var subtitlePosition = 95      // 0 = top, 100 = bottom
-    var overrideAss = false
+    var subtitleLook = SubtitleLook()
     var subtitleDelay = 0.0        // seconds
     var audioDelay = 0.0           // seconds
     var dialogueBoost = 0          // 0 off … 3 high
@@ -237,17 +229,7 @@ final class MPVController {
             set(option: "sub-font", font.family)
         }
         set(option: "embeddedfonts", "yes")
-        set(option: "sub-scale", String(format: "%.2f", options.subtitleScale))
-        set(option: "sub-bold", options.subtitleBold ? "yes" : "no")
-        set(option: "sub-color", SubtitleBrightness.scaled(options.subtitleColor, options.subtitleBrightness))
-        if options.subtitleBrightness < 100 {
-            set(option: "sub-ass-style-overrides", SubtitleBrightness.assOverride(options.subtitleColor, options.subtitleBrightness))
-        }
-        set(option: "sub-border-color", options.subtitleBorderColor)
-        set(option: "sub-border-size", String(format: "%.1f", options.subtitleBorderSize))
-        set(option: "sub-back-color", options.subtitleBackColor)
-        set(option: "sub-pos", String(options.subtitlePosition))
-        set(option: "sub-ass-override", options.overrideAss ? "force" : "scale")
+        for (name, value) in options.subtitleLook.mpvOptions { set(option: name, value) }
         set(option: "sub-delay", String(format: "%.3f", options.subtitleDelay))
         set(option: "audio-delay", String(format: "%.3f", options.audioDelay))
         set(option: "audio-channels", "auto-safe")
@@ -366,20 +348,17 @@ final class MPVController {
 
     func setSubtitleDelay(_ seconds: Double) { set(property: "sub-delay", String(format: "%.3f", seconds)) }
     func setAudioDelay(_ seconds: Double) { set(property: "audio-delay", String(format: "%.3f", seconds)) }
-    func setSubtitleScale(_ scale: Double) { set(property: "sub-scale", String(format: "%.2f", scale)) }
 
     /// Dialogue enhancer on the audio (no other audio filters are used, so it owns "af").
     func setDialogueBoost(_ level: Int) {
         set(property: "af", DialogueEnhancer.filter(level: level) ?? "")
     }
 
-    /// Text subtitles take the dimmed colour; styled ASS subtitles get it as their main text colour
-    /// (only while dimmed, so 100 % keeps them exactly as authored). Picture subtitles can't be changed.
-    func setSubtitleBrightness(_ percent: Int, color: String) {
-        set(property: "sub-color", SubtitleBrightness.scaled(color, percent))
-        set(property: "sub-ass-style-overrides", percent < 100 ? SubtitleBrightness.assOverride(color, percent) : "")
+    /// Styled ASS subtitles keep their own look unless they are restyled; picture subtitles only
+    /// follow the size and the position.
+    func setSubtitleLook(_ look: SubtitleLook) {
+        for (name, value) in look.mpvOptions { set(property: name, value) }
     }
-    func setSubtitlePosition(_ pos: Int) { set(property: "sub-pos", String(pos)) }
 
     /// Fit, zoom (crop to fill), stretch or a forced aspect ratio. Each mode resets the others.
     func setAspect(_ mode: PlayerAspectMode) {

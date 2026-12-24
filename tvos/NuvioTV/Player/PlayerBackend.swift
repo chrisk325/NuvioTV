@@ -9,7 +9,7 @@ import UIKit
 /// What an engine can do beyond playing, so menus only offer what works.
 struct PlayerFeatures {
     var addonSubtitles = true
-    /// Delays, subtitle size and brightness, dialogue boost.
+    /// Delays, dialogue boost, restyling ASS subtitles.
     var tuning = true
     /// 16:9 and 4:3 forced on the picture.
     var forcedRatios = true
@@ -36,9 +36,8 @@ protocol PlayerBackend: AnyObject {
     func addSubtitle(url: String, title: String, lang: String, select: Bool)
     func setSubtitleDelay(_ seconds: Double)
     func setAudioDelay(_ seconds: Double)
-    func setSubtitleScale(_ scale: Double)
+    func setSubtitleLook(_ look: SubtitleLook)
     func setDialogueBoost(_ level: Int)
-    func setSubtitleBrightness(_ percent: Int, color: String)
     func setAspect(_ mode: PlayerAspectMode)
     func destroy()
 }
@@ -87,17 +86,7 @@ final class AetherBackend: PlayerBackend, AetherPlayerDelegate {
         settings.audioDelay = options.audioDelay
         settings.subtitleDelay = options.subtitleDelay
         settings.cacheSeconds = options.cacheSeconds
-        var style = AetherSubtitleStyle()
-        style.scale = options.subtitleScale
-        style.bold = options.subtitleBold
-        style.color = options.subtitleColor
-        style.brightness = options.subtitleBrightness
-        style.outlineColor = options.subtitleBorderColor
-        style.outlineWidth = options.subtitleBorderSize
-        style.backgroundColor = options.subtitleBackColor
-        style.position = options.subtitlePosition
-        style.overrideStyled = options.overrideAss
-        settings.subtitleStyle = style
+        settings.subtitleStyle = options.subtitleLook.aetherStyle
         player.configure(settings)
         player.delegate = self
         return true
@@ -135,9 +124,8 @@ final class AetherBackend: PlayerBackend, AetherPlayerDelegate {
     }
     func setSubtitleDelay(_ seconds: Double) { player.setSubtitleDelay(seconds) }
     func setAudioDelay(_ seconds: Double) { player.setAudioDelay(seconds) }
-    func setSubtitleScale(_ scale: Double) { player.setSubtitleScale(scale) }
+    func setSubtitleLook(_ look: SubtitleLook) { player.setSubtitleStyle(look.aetherStyle) }
     func setDialogueBoost(_ level: Int) { player.setDialogueBoost(level) }
-    func setSubtitleBrightness(_ percent: Int, color: String) { player.setSubtitleBrightness(percent, color: color) }
 
     func setAspect(_ mode: PlayerAspectMode) {
         switch mode {

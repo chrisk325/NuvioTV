@@ -68,15 +68,14 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
     @Published private(set) var isLoadingAddonSubtitles = false
     @Published var subtitleDelay: Double = 0 { didSet { controller.setSubtitleDelay(subtitleDelay) } }
     @Published var audioDelay: Double = 0 { didSet { controller.setAudioDelay(audioDelay) } }
-    @Published var subtitleScale: Double = 1 { didSet { controller.setSubtitleScale(subtitleScale) } }
-    /// Subtitle brightness 0–100 %, applied at once and kept as the default.
-    @Published var subtitleBrightness: Int = 100 {
+    /// How subtitles look, applied at once and kept as the default (Settings > Subtitles > Style).
+    @Published var subtitleLook = SubtitleLook() {
         didSet {
-            controller.setSubtitleBrightness(subtitleBrightness, color: subtitleColor)
-            settings?.subtitleBrightness = Int32(subtitleBrightness)
+            guard subtitleLook != oldValue else { return }
+            controller.setSubtitleLook(subtitleLook)
+            if let settings { subtitleLook.save(to: settings) }
         }
     }
-    private var subtitleColor = "#FFFFFF"
     /// Dialogue enhancer level (0 off … 3 high), applied at once and kept as the default.
     @Published var dialogueBoost: Int = 0 {
         didSet {
@@ -211,22 +210,12 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             ),
             subtitlesEnabled: s.subtitlesEnabled,
             useForcedSubtitles: s.useForcedSubtitles,
-            subtitleScale: Double(s.subtitleSize) / 100.0,
-            subtitleBold: s.subtitleBold,
-            subtitleColor: s.subtitleTextColor,
-            subtitleBrightness: Int(s.subtitleBrightness),
-            subtitleBorderColor: s.subtitleOutlineColor,
-            subtitleBorderSize: Double(s.subtitleOutlineWidth) * 1.5,
-            subtitleBackColor: s.subtitleBackgroundColor,
-            subtitlePosition: 100 - Int(s.subtitleVerticalOffset),
-            overrideAss: s.overrideAssStyle,
+            subtitleLook: SubtitleLook(s),
             subtitleDelay: Double(s.subtitleDelayMs) / 1000.0,
             audioDelay: Double(s.audioDelayMs) / 1000.0,
             dialogueBoost: Int(s.dialogueBoost)
         )
-        subtitleScale = options.subtitleScale
-        subtitleColor = options.subtitleColor
-        subtitleBrightness = options.subtitleBrightness
+        subtitleLook = options.subtitleLook
         dialogueBoost = options.dialogueBoost
         subtitleDelay = options.subtitleDelay
         audioDelay = options.audioDelay
@@ -488,11 +477,10 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         controller.setAspect(mode)
     }
 
-    /// Persist the current delay/size as the new defaults.
-    func rememberSubtitleTweaks() {
+    /// Persist the current delays as the new defaults.
+    func rememberDelays() {
         settings?.subtitleDelayMs = Int32(subtitleDelay * 1000)
         settings?.audioDelayMs = Int32(audioDelay * 1000)
-        settings?.subtitleSize = Int32(subtitleScale * 100)
     }
 
     // MARK: Live TV zapping

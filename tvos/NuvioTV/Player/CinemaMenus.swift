@@ -105,7 +105,7 @@ struct PlayerMenuView: View {
             rows.append(PlayerMenuRow(id: "delay", title: "Audio delay", value: String(format: "%+.2f s", model.audioDelay),
                                       action: .step { change in
                                           model.audioDelay = ((model.audioDelay + Double(change) * 0.05) * 100).rounded() / 100
-                                          model.rememberSubtitleTweaks()
+                                          model.rememberDelays()
                                       }))
             rows.append(PlayerMenuRow(id: "dialogue", title: "Dialogue boost", value: DialogueEnhancer.levels[model.dialogueBoost],
                                       action: .step { change in
@@ -148,30 +148,65 @@ struct PlayerMenuView: View {
                               action: .run { model.selectSubtitle(track); back() })
             })
         case "style":
-            return Page(title: "Style", rows: [
-                PlayerMenuRow(id: "size", title: "Size", value: "\(Int((model.subtitleScale * 100).rounded()))%", action: .step { change in
-                    model.subtitleScale = min(2, max(0.5, model.subtitleScale + Double(change) * 0.1))
-                    model.rememberSubtitleTweaks()
-                }),
-                PlayerMenuRow(id: "brightness", title: "Brightness", value: "\(model.subtitleBrightness)%", action: .step { change in
-                    model.subtitleBrightness = min(100, max(0, model.subtitleBrightness + change * 10))
-                }),
-            ])
+            return Page(title: "Style", rows: styleRows)
         default:
             var rows = [PlayerMenuRow(id: "toggle", title: "Subtitles", value: current == nil ? "Off" : "On", action: .run { model.toggleSubtitles() })]
             if !tracks.isEmpty {
                 rows.append(PlayerMenuRow(id: "language", title: "Language", value: languageName(shownLanguage), action: .page("language")))
                 rows.append(PlayerMenuRow(id: "track", title: "Subtitle", value: current?.label ?? "None", action: .page("track")))
             }
+            rows.append(PlayerMenuRow(id: "style", title: "Style", value: "\(model.subtitleLook.size)%", action: .page("style")))
             if model.features.tuning {
-                rows.append(PlayerMenuRow(id: "style", title: "Style", action: .page("style")))
                 rows.append(PlayerMenuRow(id: "delay", title: "Delay", value: String(format: "%+.2f s", model.subtitleDelay), action: .step { change in
                     model.subtitleDelay += Double(change) * 0.25
-                    model.rememberSubtitleTweaks()
+                    model.rememberDelays()
                 }))
             }
             return Page(title: model.isLoadingAddonSubtitles ? "Subtitles · looking in your add-ons…" : "Subtitles", rows: rows)
         }
+    }
+
+    /// The Style settings of Settings > Subtitles, seen on the picture as they change.
+    private var styleRows: [PlayerMenuRow] {
+        let look = model.subtitleLook
+        func name(_ value: String, in options: [(String, String)]) -> String {
+            options.first { $0.0.caseInsensitiveCompare(value) == .orderedSame }?.1 ?? "Custom"
+        }
+        func next(_ value: String, in options: [(String, String)], by change: Int) -> String {
+            guard let index = options.firstIndex(where: { $0.0.caseInsensitiveCompare(value) == .orderedSame }) else { return options[0].0 }
+            return options[(index + change + options.count) % options.count].0
+        }
+        func clamp(_ value: Int, _ range: ClosedRange<Int>) -> Int { min(range.upperBound, max(range.lowerBound, value)) }
+        var rows = [
+            PlayerMenuRow(id: "size", title: "Size", value: "\(look.size)%", action: .step { change in
+                model.subtitleLook.size = clamp(look.size + change * 10, 50...200)
+            }),
+            PlayerMenuRow(id: "bold", title: "Bold", value: look.bold ? "On" : "Off", action: .step { _ in
+                model.subtitleLook.bold = !look.bold
+            }),
+            PlayerMenuRow(id: "color", title: "Text colour", value: name(look.color, in: SubtitleLook.colors), action: .step { change in
+                model.subtitleLook.color = next(look.color, in: SubtitleLook.colors, by: change)
+            }),
+            PlayerMenuRow(id: "brightness", title: "Brightness", value: "\(look.brightness)%", action: .step { change in
+                model.subtitleLook.brightness = clamp(look.brightness + change * 10, 0...100)
+            }),
+            PlayerMenuRow(id: "outline", title: "Outline", value: look.outline == 0 ? "Off" : "\(look.outline)", action: .step { change in
+                model.subtitleLook.outline = clamp(look.outline + change, 0...5)
+            }),
+            PlayerMenuRow(id: "background", title: "Background", value: name(look.background, in: SubtitleLook.backgrounds), action: .step { change in
+                model.subtitleLook.background = next(look.background, in: SubtitleLook.backgrounds, by: change)
+            }),
+            PlayerMenuRow(id: "offset", title: "Distance from bottom", value: "\(look.bottomOffset)%", action: .step { change in
+                model.subtitleLook.bottomOffset = clamp(look.bottomOffset + change, 0...50)
+            }),
+        ]
+        if model.features.tuning {
+            rows.append(PlayerMenuRow(id: "restyle", title: "Restyle ASS/SSA", value: look.restylesAss ? "On" : "Off", action: .step { _ in
+                model.subtitleLook.restylesAss = !look.restylesAss
+            }))
+        }
+        rows.append(PlayerMenuRow(id: "reset", title: "Reset to defaults", action: .run { model.subtitleLook = SubtitleLook() }))
+        return rows
     }
 
     // MARK: Sources
