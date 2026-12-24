@@ -2052,6 +2052,17 @@ internal fun PlayerRuntimeController.initializePlayer(
                     ) {
                         currentDiagnostics = currentDiagnostics.copy(dv81DecoderName = decoderName)
                         currentVideoDecoderName = decoderName
+                        // Hi10P and VC-1: the FFmpeg video renderer ignores video effects, so libass
+                        // can't draw into its frames and draws over them instead.
+                        if (FfmpegVideoFallback.isFfmpegVideoDecoderName(decoderName)) {
+                            _uiState.update { state ->
+                                if (state.libassRenderMode == LibassRenderMode.VIDEO_EFFECT) {
+                                    state.copy(libassRenderMode = LibassRenderMode.OVERLAY)
+                                } else {
+                                    state
+                                }
+                            }
+                        }
                         playbackAnalyticsDiagnostics.onVideoDecoderInitialized(
                             eventTime = eventTime,
                             decoderName = decoderName,
