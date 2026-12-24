@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
+import com.nuvio.tv.data.local.TrailerSettings
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
 import com.nuvio.tv.ui.screens.settings.MemoryBudget
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -87,6 +88,10 @@ class TrailerPlayerPool @Inject constructor(
     @Volatile
     private var cachedStartMuted: Boolean = true
 
+    private val _startDelaySeconds = MutableStateFlow(TrailerSettings().delaySeconds)
+    /** The "Trailer Delay" setting: how long a title keeps focus before its trailer starts. */
+    val startDelaySeconds: StateFlow<Int> = _startDelaySeconds.asStateFlow()
+
     // Height cap currently applied to the player's track selection; reset when the player is rebuilt.
     private var appliedMaxHeight: Int? = null
 
@@ -98,6 +103,7 @@ class TrailerPlayerPool @Inject constructor(
                     cachedAllow4k = it.allow4k
                     cachedPlayInBackground = it.playInBackground
                     cachedStartMuted = it.startMuted
+                    _startDelaySeconds.value = it.delaySeconds
                 }
             }
         }

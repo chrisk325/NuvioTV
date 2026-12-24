@@ -213,7 +213,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var trailerPlayInBackground = false
     private var trailerStartMuted = true
 
-    /** A title card plays its trailer inside itself, two seconds after it opens. */
+    /** A title card plays its trailer inside itself. */
     var cardTrailer = false
     private var trailerHasPlayed = false
     private var trailerHandoffActive = false
@@ -3370,7 +3370,7 @@ class MetaDetailsViewModel @Inject constructor(
 
         idleTimerJob = viewModelScope.launch {
             val behind = trailerPlayInBackground || cardTrailer
-            delay(if (cardTrailer) minOf(trailerDelayMs, 2_000L) else trailerDelayMs)
+            delay(trailerDelayMs)
             if (!trailerStartMuted) themeMusicBusy.first { !it }
             setTrailerPlaybackState(
                 isPlaying = !behind,
