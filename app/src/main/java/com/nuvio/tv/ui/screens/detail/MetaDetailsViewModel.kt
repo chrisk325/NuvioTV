@@ -48,6 +48,9 @@ import com.nuvio.tv.domain.repository.WatchProgressRepository
 import com.nuvio.tv.data.local.WatchedItemsPreferences
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
 import com.nuvio.tv.data.mediaserver.ServerItemRef
+import com.nuvio.tv.data.thememusic.ThemeMusic
+import com.nuvio.tv.data.thememusic.ThemeMusicService
+import com.nuvio.tv.data.thememusic.ThemeMusicSource
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.core.util.withAppLocale
 import com.nuvio.tv.core.util.isUnreleased
@@ -87,7 +90,6 @@ import javax.inject.Inject
 private const val TAG = "MetaDetailsViewModel"
 private const val MORE_LIKE_THIS_ARTWORK_TIMEOUT_MS = 4_000L
 private const val AIO_DETAIL_GAPS_TIMEOUT_MS = 5_000L
-private const val THEME_MUSIC_LOOKUP_TIMEOUT_MS = 8_000L
 private const val AIO_DETAIL_ARTWORK_TIMEOUT_MS = 4_000L
 
 /**
@@ -117,7 +119,7 @@ class MetaDetailsViewModel @Inject constructor(
     private val trailerSettingsDataStore: TrailerSettingsDataStore,
     private val trailerPlayerPool: com.nuvio.tv.core.player.TrailerPlayerPool,
     private val backgroundTrailerController: com.nuvio.tv.core.player.BackgroundTrailerController,
-    private val themeMusicService: com.nuvio.tv.data.thememusic.ThemeMusicService,
+    private val themeMusicService: ThemeMusicService,
     private val traktAuthDataStore: TraktAuthDataStore,
     private val traktCommentsService: TraktCommentsService,
     private val traktRelatedService: TraktRelatedService,
@@ -191,10 +193,11 @@ class MetaDetailsViewModel @Inject constructor(
     private var themeMusicJob: Job? = null
     private var themeMusicRequested = false
 
-    /** True from the start of the theme lookup until the theme has played through once; a trailer with sound waits for it. */
+    /** True from the start of the theme lookup until the theme has had its turn; a trailer with sound waits for it. */
     private val themeMusicBusy = MutableStateFlow(false)
-    private val _themeMusicUrl = MutableStateFlow<String?>(null)
-    val themeMusicUrl: StateFlow<String?> = _themeMusicUrl.asStateFlow()
+    private val failedThemeMusicSources = mutableSetOf<ThemeMusicSource>()
+    private val _themeMusic = MutableStateFlow<ThemeMusic?>(null)
+    val themeMusic: StateFlow<ThemeMusic?> = _themeMusic.asStateFlow()
     private var moreLikeThisJob: Job? = null
     private var collectionJob: Job? = null
 
@@ -3316,18 +3319,18 @@ class MetaDetailsViewModel @Inject constructor(
         if (themeMusicRequested || (trailerHandoffActive && !_uiState.value.isTrailerMuted)) return
         themeMusicRequested = true
         themeMusicBusy.value = true
+        startThemeMusic(meta)
+    }
+
+    private fun startThemeMusic(meta: Meta) {
         themeMusicJob = viewModelScope.launch {
-            val url = if (trailerSettingsDataStore.settings.first().themeMusic) {
-                withTimeoutOrNull(THEME_MUSIC_LOOKUP_TIMEOUT_MS) { findThemeMusic(meta) }
-            } else {
-                null
-            }
-            _themeMusicUrl.value = url
-            themeMusicBusy.value = url != null
+            val theme = if (trailerSettingsDataStore.settings.first().themeMusic) findThemeMusic(meta) else null
+            _themeMusic.value = theme
+            if (theme == null) themeMusicBusy.value = false
         }
     }
 
-    private suspend fun findThemeMusic(meta: Meta): String? {
+    private suspend fun findThemeMusic(meta: Meta): ThemeMusic? {
         val tmdbId = try {
             tmdbService.ensureTmdbId(meta.id, meta.apiType, fallbackImdbId = meta.imdbId)?.toIntOrNull()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -3336,7 +3339,7 @@ class MetaDetailsViewModel @Inject constructor(
             null
         } ?: return null
         val year = meta.releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toInt() }
-        return themeMusicService.findThemeUrl(tmdbId, meta.apiType, meta.name, year)
+        return themeMusicService.find(tmdbId, meta.apiType, meta.name, year, failedThemeMusicSources.toSet())
     }
 
     /** The theme keeps looping, but a waiting trailer may now take over from it. */
@@ -3344,11 +3347,20 @@ class MetaDetailsViewModel @Inject constructor(
         themeMusicBusy.value = false
     }
 
-    /** Ends the theme for this visit, because it failed or something else took over. */
+    /** Moves on to the next source when [theme] cannot be played. */
+    fun onThemeMusicFailed(theme: ThemeMusic) {
+        if (_themeMusic.value != theme) return
+        failedThemeMusicSources += theme.source
+        _themeMusic.value = null
+        val meta = _uiState.value.meta
+        if (meta == null) stopThemeMusic() else startThemeMusic(meta)
+    }
+
+    /** Ends the theme for this visit, because something else took over. */
     fun stopThemeMusic() {
         themeMusicRequested = true
         themeMusicJob?.cancel()
-        _themeMusicUrl.value = null
+        _themeMusic.value = null
         themeMusicBusy.value = false
     }
 

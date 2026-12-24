@@ -17,6 +17,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.nuvio.tv.data.thememusic.ThemeMusic
+import com.nuvio.tv.data.trailer.YoutubeChunkedDataSourceFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,31 +28,40 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** A full theme can run for minutes, too long to keep a trailer waiting. */
+private const val MAX_TRAILER_WAIT_MS = 30_000L
+
 /**
- * Loops [url] quietly behind the details page. [paused] holds it while another page covers this
- * one. [onPlayedThrough] is called each time it reaches its end and starts over, [onFailed] when it
- * cannot be played.
+ * Loops [theme] quietly behind the details page. [paused] holds it while another page covers this
+ * one. [onPlayedThrough] is called each time it reaches its end and starts over, and once it has
+ * played long enough that a waiting trailer may take over; [onFailed] when it cannot be played.
  */
 @Composable
 internal fun ThemeMusicEffect(
-    url: String?,
+    theme: ThemeMusic?,
     paused: Boolean,
     onPlayedThrough: () -> Unit,
-    onFailed: () -> Unit
+    onFailed: (ThemeMusic) -> Unit
 ) {
-    if (url == null) return
+    if (theme == null) return
     val context = LocalContext.current
     val currentOnPlayedThrough by rememberUpdatedState(onPlayedThrough)
     val currentOnFailed by rememberUpdatedState(onFailed)
-    val player = remember(url) {
+    val player = remember(theme) {
         ThemeMusicPlayer(
             context.applicationContext,
-            url,
+            theme.url,
             onPlayedThrough = { currentOnPlayedThrough() },
-            onFailed = { currentOnFailed() }
+            onFailed = { currentOnFailed(theme) }
         )
     }
-    LaunchedEffect(player, paused) { player.setPlaying(!paused) }
+    LaunchedEffect(player, paused) {
+        player.setPlaying(!paused)
+        if (!paused) {
+            delay(MAX_TRAILER_WAIT_MS)
+            currentOnPlayedThrough()
+        }
+    }
     DisposableEffect(player) {
         onDispose { player.release() }
     }
@@ -69,6 +81,12 @@ private class ThemeMusicPlayer(
     private val player = ExoPlayer.Builder(context)
         // A short audio clip needs a fraction of the default video-sized buffer.
         .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(BUFFER_BYTES).build())
+        .apply {
+            // YouTube slows down files that are not read in chunks.
+            if ("googlevideo.com/videoplayback" in url) {
+                setMediaSourceFactory(DefaultMediaSourceFactory(YoutubeChunkedDataSourceFactory()))
+            }
+        }
         .build()
         .apply {
             setAudioAttributes(
@@ -78,6 +96,10 @@ private class ThemeMusicPlayer(
                     .build(),
                 /* handleAudioFocus = */ true
             )
+            // Some themes only come with a picture, which is never shown.
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                .build()
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ONE
             addListener(object : Player.Listener {
