@@ -114,12 +114,28 @@ class ThemeMusicService @Inject constructor(
 
     private suspend fun fullTheme(tmdbId: Int, isMovie: Boolean): Lookup {
         if (!AppFeaturePolicy.youTubeTrailerPlaybackEnabled) return Lookup(null, SETTLED)
-        val collection = if (isMovie) "movies" else "tv_shows"
-        val url = "$THEMERR_DB_URL/$collection/themoviedb/$tmdbId.json".toHttpUrl()
-        val youtubeUrl = get(url)?.let(themerrAdapter::fromJson)?.youtubeThemeUrl
-        if (youtubeUrl.isNullOrBlank()) return Lookup(null, SETTLED)
+        val youtubeUrl = if (isMovie) {
+            // A new film often has no theme of its own yet, while its series does.
+            themerrVideo("movies", tmdbId)
+                ?: movieCollectionId(tmdbId)?.let { themerrVideo("movie_collections", it) }
+        } else {
+            themerrVideo("tv_shows", tmdbId)
+        }
+        if (youtubeUrl == null) return Lookup(null, SETTLED)
         val audioUrl = youTubeExtractor.extractAudioUrl(youtubeUrl)
         return Lookup(audioUrl, if (audioUrl == null) FAILURE_PAUSE else STREAM_LIFETIME)
+    }
+
+    /** The YouTube link of a ThemerrDB entry, or null when the title is not listed. */
+    private suspend fun themerrVideo(category: String, tmdbId: Int): String? =
+        get("$THEMERR_DB_URL/$category/themoviedb/$tmdbId.json".toHttpUrl())
+            ?.let(themerrAdapter::fromJson)?.youtubeThemeUrl?.takeIf { it.isNotBlank() }
+
+    /** The collection a movie belongs to, or null when it stands alone. */
+    private suspend fun movieCollectionId(tmdbId: Int): Int? {
+        val movie = tmdbApi.getMovieDetails(tmdbId, tmdbService.apiKey(), "en-US").body()
+            ?: throw IOException("TMDB has no details for movie $tmdbId")
+        return movie.belongsToCollection?.id
     }
 
     private suspend fun soundtrackPreview(tmdbId: Int, title: String, year: Int?, isMovie: Boolean): String? {
