@@ -54,6 +54,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -127,7 +129,8 @@ internal fun DiscoverSection(
     focusResults: Boolean,
     showBuiltInHeader: Boolean = true,
     firstItemFocusRequester: FocusRequester,
-    focusedItemIndex: Int,
+    /** Read outside composition, so moving focus does not recompose the grid. */
+    focusedItemIndex: () -> Int,
     shouldRestoreFocusedItem: Boolean,
     blockFilterFocus: Boolean = false,
     onRestoreFocusedItemHandled: () -> Unit,
@@ -486,7 +489,8 @@ internal fun DiscoverGrid(
     watchedSeriesIds: Set<String> = emptySet(),
     focusResults: Boolean,
     firstItemFocusRequester: FocusRequester,
-    focusedItemIndex: Int,
+    /** Read outside composition, so moving focus does not recompose the grid. */
+    focusedItemIndex: () -> Int,
     shouldRestoreFocusedItem: Boolean,
     onRestoreFocusedItemHandled: () -> Unit,
     onItemFocused: (Int) -> Unit,
@@ -502,12 +506,13 @@ internal fun DiscoverGrid(
 
     var localRestoreFocusedItemIndex by remember { mutableStateOf(-1) }
     var localShouldRestoreFocusedItem by remember { mutableStateOf(false) }
-    val effectiveFocusedItemIndex = if (localShouldRestoreFocusedItem) {
-        localRestoreFocusedItemIndex
-    } else {
-        focusedItemIndex
-    }
     val effectiveShouldRestoreFocusedItem = shouldRestoreFocusedItem || localShouldRestoreFocusedItem
+    // The item focus is to return to, or -1 while there is nothing to restore.
+    val restoreItemIndex = when {
+        localShouldRestoreFocusedItem -> localRestoreFocusedItemIndex
+        shouldRestoreFocusedItem -> focusedItemIndex()
+        else -> -1
+    }
     val actionType = when {
         pendingCount > 0 -> DiscoverGridAction.ShowMore
         isLoadingMore -> DiscoverGridAction.Loading
@@ -528,9 +533,9 @@ internal fun DiscoverGrid(
         )
     }
 
-    LaunchedEffect(effectiveShouldRestoreFocusedItem, effectiveFocusedItemIndex, totalCells) {
+    LaunchedEffect(effectiveShouldRestoreFocusedItem, restoreItemIndex, totalCells) {
         if (!effectiveShouldRestoreFocusedItem) return@LaunchedEffect
-        if (effectiveFocusedItemIndex !in 0 until totalCells) {
+        if (restoreItemIndex !in 0 until totalCells) {
             if (localShouldRestoreFocusedItem) {
                 localShouldRestoreFocusedItem = false
                 localRestoreFocusedItemIndex = -1
@@ -567,23 +572,24 @@ internal fun DiscoverGrid(
     // Infinite scroll: load more well before the user reaches the end. Results already fetched
     // but not yet shown can be revealed even while the next page is still loading.
     val shouldAutoLoad = items.isNotEmpty() && (pendingCount > 0 || (canLoadMore && !isLoadingMore))
-    LaunchedEffect(gridState.firstVisibleItemIndex, items.size, shouldAutoLoad) {
+    val latestOnLoadMore by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(gridState, items.size, shouldAutoLoad) {
         if (!shouldAutoLoad) return@LaunchedEffect
-        val visibleItems = gridState.layoutInfo.visibleItemsInfo
-        val lastVisible = visibleItems.lastOrNull()?.index ?: return@LaunchedEffect
-        val aheadThreshold = maxOf(DISCOVER_LOAD_MORE_MIN_AHEAD, visibleItems.size * DISCOVER_LOAD_MORE_SCREENS_AHEAD)
-        if (lastVisible >= items.size - 1 - aheadThreshold) {
-            onLoadMore()
+        // Followed from here: read in composition, each row scrolled past would recompose the grid.
+        snapshotFlow { gridState.firstVisibleItemIndex }.collect {
+            val visibleItems = gridState.layoutInfo.visibleItemsInfo
+            val lastVisible = visibleItems.lastOrNull()?.index ?: return@collect
+            val aheadThreshold = maxOf(DISCOVER_LOAD_MORE_MIN_AHEAD, visibleItems.size * DISCOVER_LOAD_MORE_SCREENS_AHEAD)
+            if (lastVisible >= items.size - 1 - aheadThreshold) {
+                latestOnLoadMore()
+            }
         }
     }
 
     // Per-item FocusRequesters for focusRestorer on the grid.
-    // Pre-create the requester for the focused item so focusRestorer can use it
+    // The focused item's one is made on demand, as focusRestorer can ask for it
     // even before the grid items are composed (first return from navigation).
     val itemFocusRequesters = remember { mutableMapOf<Int, FocusRequester>() }
-    val focusedItemRequester = remember(focusedItemIndex) {
-        itemFocusRequesters.getOrPut(focusedItemIndex) { FocusRequester() }
-    }
 
     // Column the user was navigating in at the moment fast-scroll engaged.
     // Captured on drag-start (see onFastScrollingChanged below) because the
@@ -625,7 +631,7 @@ internal fun DiscoverGrid(
                 }
             )
             .fillMaxSize()
-            .focusRestorer { focusedItemRequester }
+            .focusRestorer { itemFocusRequesters.getOrPut(focusedItemIndex()) { FocusRequester() } }
             .then(if (cinema) Modifier.dpadRepeatThrottle() else Modifier.dpadVerticalFastScroll(
                 scrollableState = gridState,
                 onFastScrollingChanged = { active ->
@@ -636,7 +642,7 @@ internal fun DiscoverGrid(
                     if (active) {
                         fastScrollStartColumn = gridState.layoutInfo
                             .visibleItemsInfo
-                            .firstOrNull { it.index == focusedItemIndex }
+                            .firstOrNull { it.index == focusedItemIndex() }
                             ?.column
                     }
                 },
@@ -687,7 +693,7 @@ internal fun DiscoverGrid(
         ) { index, item ->
             val itemFocusReq = remember(index) { itemFocusRequesters.getOrPut(index) { FocusRequester() } }
             val focusReq = when {
-                effectiveShouldRestoreFocusedItem && index == effectiveFocusedItemIndex -> restoreFocusRequester
+                index == restoreItemIndex -> restoreFocusRequester
                 focusResults && index == 0 -> firstItemFocusRequester
                 else -> itemFocusReq
             }
@@ -736,7 +742,7 @@ internal fun DiscoverGrid(
             ) {
                 val actionIndex = items.size
                 val focusReq = when {
-                    effectiveShouldRestoreFocusedItem && actionIndex == effectiveFocusedItemIndex -> restoreFocusRequester
+                    actionIndex == restoreItemIndex -> restoreFocusRequester
                     focusResults && items.isEmpty() -> firstItemFocusRequester
                     else -> null
                 }

@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.search
 
 import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
@@ -70,7 +72,9 @@ fun DiscoverScreen(
     com.nuvio.tv.core.cache.PosterCachePrefetchEffect(uiState.discoverResults)
     val lifecycleOwner = LocalLifecycleOwner.current
     val discoverFirstItemFocusRequester = remember { FocusRequester() }
+    // Read only through [focusedItemIndex]: read here, every D-pad press would recompose the page.
     var discoverFocusedItemIndex by rememberSaveable { mutableStateOf(0) }
+    val focusedItemIndex = remember { { discoverFocusedItemIndex } }
     var restoreDiscoverFocus by rememberSaveable { mutableStateOf(false) }
     var pendingDiscoverRestoreOnResume by rememberSaveable { mutableStateOf(false) }
 
@@ -114,10 +118,7 @@ fun DiscoverScreen(
     ) {
         if (cinema) {
             // The focused title's picture, blurred, behind the grid.
-            val backdrop = remember(uiState.discoverResults, discoverFocusedItemIndex) {
-                uiState.discoverResults.getOrNull(discoverFocusedItemIndex)?.focusBackdropUrl()
-            }
-            com.nuvio.tv.ui.components.CinemaFocusBackdrop(backdrop)
+            DiscoverFocusBackdrop(uiState.discoverResults, focusedItemIndex)
         }
         if (uiState.discoverLocation == DiscoverLocation.OFF) {
             EmptyScreenState(
@@ -129,7 +130,7 @@ fun DiscoverScreen(
             val filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
             // Another selection starts at the top; coming back from a title keeps the place.
             val gridState = key(filterKey) { com.nuvio.tv.ui.components.rememberPosterGridState() }
-            DiscoverPosterWall(uiState, filterKey, startInset, showsTitle = showBuiltInHeader)
+            DiscoverPosterWall(uiState, filterKey, gridState, startInset, showsTitle = showBuiltInHeader)
             DiscoverSection(
                 feed = remember(viewModel) {
                     com.nuvio.tv.ui.screens.detail.CinemaFeed(
@@ -144,7 +145,7 @@ fun DiscoverScreen(
                 focusResults = false,
                 showBuiltInHeader = showBuiltInHeader,
                 firstItemFocusRequester = discoverFirstItemFocusRequester,
-                focusedItemIndex = discoverFocusedItemIndex,
+                focusedItemIndex = focusedItemIndex,
                 shouldRestoreFocusedItem = restoreDiscoverFocus,
                 blockFilterFocus = restoreDiscoverFocus || pendingDiscoverRestoreOnResume,
                 onRestoreFocusedItemHandled = { restoreDiscoverFocus = false },
@@ -193,11 +194,21 @@ fun DiscoverScreen(
     }
 }
 
+/** On its own, so that moving focus recomposes this and not the page around it. */
+@Composable
+private fun DiscoverFocusBackdrop(items: List<MetaPreview>, focusedItemIndex: () -> Int) {
+    val index = focusedItemIndex()
+    com.nuvio.tv.ui.components.CinemaFocusBackdrop(
+        remember(items, index) { items.getOrNull(index)?.focusBackdropUrl() }
+    )
+}
+
 /** The drifting posters behind the pinned header, dissolving into the page above the grid. */
 @Composable
 private fun DiscoverPosterWall(
     uiState: SearchUiState,
     filterKey: String,
+    gridState: LazyGridState,
     startInset: Dp,
     showsTitle: Boolean
 ) {
@@ -210,6 +221,7 @@ private fun DiscoverPosterWall(
     PosterWall(
         posters = posters,
         lightweight = CinemaDevice.isLowEnd(context),
+        pageScrolling = remember(gridState) { { gridState.isScrollInProgress } },
         modifier = Modifier
             .bleed(start = startInset)
             .fillMaxWidth()

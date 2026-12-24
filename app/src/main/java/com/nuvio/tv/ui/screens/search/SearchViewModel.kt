@@ -33,6 +33,7 @@ import com.nuvio.tv.domain.repository.CatalogRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,10 +43,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -165,7 +168,12 @@ class SearchViewModel @Inject constructor(
         posterOptions.bind(viewModelScope)
         aioArtwork.observe(
             scope = viewModelScope,
-            previews = _uiState.map { state ->
+            // The state changes for much else than its previews, which are long lists to go through.
+            previews = _uiState.distinctUntilChanged { old, new ->
+                old.catalogRows === new.catalogRows &&
+                    old.discoverResults === new.discoverResults &&
+                    old.pendingDiscoverResults === new.pendingDiscoverResults
+            }.map { state ->
                 state.catalogRows.flatMap { it.items.take(AIO_ARTWORK_ITEMS_PER_ROW) } +
                     state.discoverResults + state.pendingDiscoverResults
             }
@@ -1259,54 +1267,48 @@ class SearchViewModel @Inject constructor(
                 extraArgs = extraArgs,
                 supportsSkip = selectedCatalog.supportsSkip,
                 posterScreen = com.nuvio.tv.core.poster.CustomPosterScreen.SEARCH
-            ).collect { result ->
+            // A page arrives while the user scrolls, so the main thread is kept out of preparing it.
+            ).flowOn(Dispatchers.Default).collect { result ->
                 if (_uiState.value.discoverLocation == DiscoverLocation.OFF) return@collect
                 when (result) {
                     is NetworkResult.Success -> {
                         val incoming = result.data.items
-                        val existing = if (reset) {
-                            emptyList()
-                        } else {
-                            _uiState.value.discoverResults + _uiState.value.pendingDiscoverResults
-                        }
-                        val existingKeys = existing.asSequence()
-                            .map { "${it.apiType}:${it.id}" }
-                            .toSet()
-                        val hasNewUniqueIncoming = incoming.any { item ->
-                            "${item.apiType}:${item.id}" !in existingKeys
-                        }
-                        val merged = if (reset) incoming else (existing + incoming)
-                        val rawDeduped = merged.distinctBy { "${it.apiType}:${it.id}" }
-                        val deduped = if (hideUnreleasedContent) {
-                            val today = LocalDate.now()
-                            rawDeduped.filterNot { it.isUnreleased(today) }
-                        } else {
-                            rawDeduped
-                        }
-                        // Read now, not at request time: more results may have been revealed
-                        // from the buffer while this page was loading.
-                        val visibleCountBeforeRequest = _uiState.value.discoverResults.size
-                        val shouldRevealBatch = !reset && revealBatchAfterNextDiscoverFetch
-                        val visibleLimit = if (reset) {
-                            DISCOVER_INITIAL_LIMIT
-                        } else if (shouldRevealBatch) {
-                            (visibleCountBeforeRequest + DISCOVER_SHOW_MORE_BATCH)
-                                .coerceAtLeast(DISCOVER_INITIAL_LIMIT)
-                        } else {
-                            visibleCountBeforeRequest.coerceAtLeast(DISCOVER_INITIAL_LIMIT)
-                        }
-                        val visible = deduped.take(visibleLimit)
-                        val pending = deduped.drop(visibleLimit)
-                        val shouldStopPagination = !reset && !hasNewUniqueIncoming
-                        _uiState.update {
-                            it.copy(
-                                discoverLoading = false,
-                                discoverLoadingMore = false,
-                                discoverResults = visible,
-                                pendingDiscoverResults = pending,
-                                discoverHasMore = if (shouldStopPagination) false else result.data.hasMore,
-                                discoverPage = if (shouldStopPagination) it.discoverPage else currentPage
-                            )
+                        val hideUnreleased = hideUnreleasedContent
+                        while (true) {
+                            // Read now, not at request time: more results may have been revealed
+                            // from the buffer while this page was loading.
+                            val before = _uiState.value
+                            val revealBatch = !reset && revealBatchAfterNextDiscoverFetch
+                            val visibleCount = before.discoverResults.size
+                            val visibleLimit = if (revealBatch) visibleCount + DISCOVER_SHOW_MORE_BATCH else visibleCount
+                            val page = withContext(Dispatchers.Default) {
+                                mergeDiscoverPage(
+                                    existing = if (reset) emptyList() else before.discoverResults + before.pendingDiscoverResults,
+                                    incoming = incoming,
+                                    visibleLimit = if (reset) DISCOVER_INITIAL_LIMIT else visibleLimit.coerceAtLeast(DISCOVER_INITIAL_LIMIT),
+                                    hideUnreleased = hideUnreleased
+                                )
+                            }
+                            // Results revealed, or given their artwork, while merging: merge into those.
+                            val now = _uiState.value
+                            val outdated = !reset && (
+                                now.discoverResults !== before.discoverResults ||
+                                    now.pendingDiscoverResults !== before.pendingDiscoverResults ||
+                                    revealBatchAfterNextDiscoverFetch != revealBatch
+                                )
+                            if (outdated) continue
+                            val shouldStopPagination = !reset && !page.hasNewTitles
+                            _uiState.update {
+                                it.copy(
+                                    discoverLoading = false,
+                                    discoverLoadingMore = false,
+                                    discoverResults = page.visible,
+                                    pendingDiscoverResults = page.pending,
+                                    discoverHasMore = if (shouldStopPagination) false else result.data.hasMore,
+                                    discoverPage = if (shouldStopPagination) it.discoverPage else currentPage
+                                )
+                            }
+                            break
                         }
                         revealBatchAfterNextDiscoverFetch = false
                     }
@@ -1369,6 +1371,34 @@ internal fun resolveDiscoverCatalog(
     catalogs.firstOrNull { it.key == preferredKey }
         ?: catalogs.firstOrNull { it.key == currentKey }
         ?: catalogs.firstOrNull()
+
+internal class DiscoverPage(
+    val visible: List<MetaPreview>,
+    val pending: List<MetaPreview>,
+    val hasNewTitles: Boolean
+)
+
+/** [existing] with a page of [incoming] titles added, without repeats, split at [visibleLimit]. */
+internal fun mergeDiscoverPage(
+    existing: List<MetaPreview>,
+    incoming: List<MetaPreview>,
+    visibleLimit: Int,
+    hideUnreleased: Boolean
+): DiscoverPage {
+    val seen = HashSet<String>()
+    val merged = ArrayList<MetaPreview>(existing.size + incoming.size)
+    existing.filterTo(merged) { seen.add("${it.apiType}:${it.id}") }
+    val known = merged.size
+    incoming.filterTo(merged) { seen.add("${it.apiType}:${it.id}") }
+    val hasNewTitles = merged.size > known
+    val shown = if (hideUnreleased) {
+        val today = LocalDate.now()
+        merged.filterNot { it.isUnreleased(today) }
+    } else {
+        merged
+    }
+    return DiscoverPage(shown.take(visibleLimit), shown.drop(visibleLimit), hasNewTitles)
+}
 
 /** The genre a tile on Home asked Discover to open on. Taken once. */
 internal object DiscoverRequest {
