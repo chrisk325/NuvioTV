@@ -86,8 +86,12 @@ internal data class StreamCandidate(
 internal enum class PlaybackSourceKind {
     ADAPTIVE,
     HLS_MANIFEST,
-    PROGRESSIVE
+    PROGRESSIVE,
+    AUDIO
 }
+
+private val AUDIO_SOURCE_PREFERENCE =
+    listOf(PlaybackSourceKind.AUDIO, PlaybackSourceKind.PROGRESSIVE, PlaybackSourceKind.HLS_MANIFEST)
 
 private data class ManifestBestVariant(
     val url: String,
@@ -123,6 +127,7 @@ private class ClientStreams {
         PlaybackSourceKind.ADAPTIVE -> playableVideo(adaptiveVideo).isNotEmpty() && adaptiveAudio.isNotEmpty()
         PlaybackSourceKind.HLS_MANIFEST -> manifestUrls.isNotEmpty()
         PlaybackSourceKind.PROGRESSIVE -> progressive.isNotEmpty()
+        PlaybackSourceKind.AUDIO -> adaptiveAudio.isNotEmpty()
     }
 }
 
@@ -319,7 +324,7 @@ class InAppYouTubeExtractor internal constructor(
         youtubeUrl: String,
         maxVideoHeight: Int = Int.MAX_VALUE
     ): TrailerPlaybackSource? =
-        extract(youtubeUrl, singleUrl = false, maxVideoHeight = maxVideoHeight)
+        extract(youtubeUrl, sourcePreference(singleUrl = false), maxVideoHeight)
 
     /**
      * Returns one URL that carries both video and audio, for players that take a single URL
@@ -327,11 +332,18 @@ class InAppYouTubeExtractor internal constructor(
      * every quality and lists the audio as its own rendition, then a progressive file.
      */
     suspend fun extractSingleUrl(youtubeUrl: String): String? =
-        extract(youtubeUrl, singleUrl = true)?.videoUrl
+        extract(youtubeUrl, sourcePreference(singleUrl = true))?.videoUrl
+
+    /**
+     * Returns the URL of the sound alone, or of a file or playlist that also carries the picture
+     * when the video has no playable separate audio.
+     */
+    suspend fun extractAudioUrl(youtubeUrl: String): String? =
+        extract(youtubeUrl, AUDIO_SOURCE_PREFERENCE)?.videoUrl
 
     private suspend fun extract(
         youtubeUrl: String,
-        singleUrl: Boolean,
+        kinds: List<PlaybackSourceKind>,
         maxVideoHeight: Int = Int.MAX_VALUE
     ): TrailerPlaybackSource? = withContext(Dispatchers.IO) {
         if (youtubeUrl.isBlank()) return@withContext null
@@ -348,12 +360,12 @@ class InAppYouTubeExtractor internal constructor(
         var source: TrailerPlaybackSource? = null
         try {
             source = try {
-                attemptExtraction(youtubeUrl, forceRefreshConfig = false, singleUrl, maxVideoHeight)
+                attemptExtraction(youtubeUrl, forceRefreshConfig = false, kinds, maxVideoHeight)
             } catch (e: StaleConfigException) {
                 // Only a stale visitor id is fixed by a fresh watch page. Other failures would
                 // fail the same way again, and every extra request counts toward YouTube's limit.
                 Log.d(TAG, "Every client asked to sign in, retrying with a fresh watch config")
-                attemptExtraction(youtubeUrl, forceRefreshConfig = true, singleUrl, maxVideoHeight)
+                attemptExtraction(youtubeUrl, forceRefreshConfig = true, kinds, maxVideoHeight)
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             // A timeout is a failed attempt, not a cancellation of the caller.
@@ -386,16 +398,16 @@ class InAppYouTubeExtractor internal constructor(
     private suspend fun attemptExtraction(
         youtubeUrl: String,
         forceRefreshConfig: Boolean,
-        singleUrl: Boolean,
+        kinds: List<PlaybackSourceKind>,
         maxVideoHeight: Int
     ): TrailerPlaybackSource? = withTimeout(EXTRACTOR_TIMEOUT_MS) {
-        extractPlaybackSourceInternal(youtubeUrl, forceRefreshConfig, singleUrl, maxVideoHeight)
+        extractPlaybackSourceInternal(youtubeUrl, forceRefreshConfig, kinds, maxVideoHeight)
     }
 
     private suspend fun extractPlaybackSourceInternal(
         youtubeUrl: String,
         forceRefreshConfig: Boolean,
-        singleUrl: Boolean,
+        kinds: List<PlaybackSourceKind>,
         maxVideoHeight: Int
     ): TrailerPlaybackSource? {
         val videoId = extractVideoId(youtubeUrl) ?: return null
@@ -456,7 +468,7 @@ class InAppYouTubeExtractor internal constructor(
 
         // Ask the clients one at a time and stop once the first source kind we'd use is
         // covered. The rest are only asked if that source turns out to be unplayable.
-        val preferredKind = sourcePreference(singleUrl).first()
+        val preferredKind = kinds.first()
         while (pendingClients.hasNext() && !streams.covers(preferredKind, ::playableVideo)) {
             queryNextClient()
         }
@@ -474,14 +486,14 @@ class InAppYouTubeExtractor internal constructor(
             return null
         }
 
-        pickPlaybackSource(streams, singleUrl, maxVideoHeight)?.let { return it }
+        pickPlaybackSource(streams, kinds, maxVideoHeight)?.let { return it }
         if (!pendingClients.hasNext()) return null
 
         Log.d(TAG, "No playable source from the first clients, asking the rest")
         while (pendingClients.hasNext()) {
             queryNextClient()
         }
-        return pickPlaybackSource(streams, singleUrl, maxVideoHeight)
+        return pickPlaybackSource(streams, kinds, maxVideoHeight)
     }
 
     private fun addClientStreams(client: YouTubeClient, streamingData: Map<*, *>, streams: ClientStreams) {
@@ -575,10 +587,10 @@ class InAppYouTubeExtractor internal constructor(
 
     private suspend fun pickPlaybackSource(
         streams: ClientStreams,
-        singleUrl: Boolean,
+        kinds: List<PlaybackSourceKind>,
         maxVideoHeight: Int
     ): TrailerPlaybackSource? {
-        for (kind in sourcePreference(singleUrl)) {
+        for (kind in kinds) {
             kotlinx.coroutines.yield()
             val source = when (kind) {
                 // Adaptive video + audio (best quality, separate streams)
@@ -603,6 +615,10 @@ class InAppYouTubeExtractor internal constructor(
                 // Progressive (combined video+audio, usually low quality)
                 PlaybackSourceKind.PROGRESSIVE ->
                     sortCandidates(streams.progressive).firstOrNull()?.url?.let { resolveReachableUrl(it) }
+                        ?.let { TrailerPlaybackSource(videoUrl = it, audioUrl = null) }
+                PlaybackSourceKind.AUDIO ->
+                    pickBestForClient(streams.adaptiveAudio, PREFERRED_SEPARATE_CLIENT)?.url
+                        ?.let { resolveReachableUrl(it) }
                         ?.let { TrailerPlaybackSource(videoUrl = it, audioUrl = null) }
             }
             if (source != null) return source
