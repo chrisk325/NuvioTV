@@ -258,9 +258,6 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
     private fun score(o: JsonObject): String? =
         o.str("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 }?.let { ((it * 10).toInt() / 10.0).toString() }
 
-    /** A show's TheTVDB id (names its theme in Plex's archive). */
-    internal suspend fun tvdbId(tmdbId: Int): Int? = get("tv/$tmdbId/external_ids")?.int("tvdb_id")?.takeIf { it > 0 }
-
     /** The title in English, whatever language the page shows. */
     internal suspend fun englishTitle(tmdbId: Int, isShow: Boolean): String? =
         get("${if (isShow) "tv" else "movie"}/$tmdbId?language=en-US")?.let { it.nonBlank("title") ?: it.nonBlank("name") }

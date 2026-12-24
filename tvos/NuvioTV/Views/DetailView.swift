@@ -301,7 +301,7 @@ struct DetailPage: View {
                 onWiden()
                 DispatchQueue.main.async { openRoute(.streams(action.target)) }
             } else {
-                startThemeMusic(loaded)
+                theme.start(loaded, core: app.core)
             }
             // Add-on meta shows immediately; the merged version (TMDB groups that are enabled,
             // add-on data for the rest) replaces it when ready. Kotlin suspend calls stay on the
@@ -317,16 +317,6 @@ struct DetailPage: View {
             ratings = (try? await app.core.ratings(meta: meta ?? loaded)) ?? []
         } catch {
             self.error = error.localizedDescription
-        }
-    }
-
-    /// The title's theme, looked up once per visit.
-    private func startThemeMusic(_ meta: Meta) {
-        let player = theme
-        let core = app.core
-        Task { @MainActor in
-            guard let link = (try? await core.themeMusicUrl(meta: meta)) ?? nil else { return }
-            player.start(link)
         }
     }
 

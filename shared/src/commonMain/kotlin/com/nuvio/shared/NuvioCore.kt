@@ -119,7 +119,7 @@ private const val LIBRARY_CHECKS_KEY = "upcoming.library.checks"
 private const val LOCAL_SEEDS_KEY = "upcoming.seeds.local"
 private const val MAX_LOCAL_SEEDS = 300
 private const val MAX_DETAIL_TRAILERS = 20
-/** Longest wait for a title's theme music. */
+/** Longest wait for the TMDB id a title's theme music is looked up by. */
 private const val THEME_MUSIC_LOOKUP_MS = 8_000L
 private const val AIR_DATE_PARALLEL = 6
 private const val AIR_DATE_RETRIES = 2
@@ -594,22 +594,22 @@ class NuvioCore(
         return (own + named).distinctBy { it.key }.take(MAX_DETAIL_TRAILERS)
     }
 
-    private val themeMusic = com.nuvio.shared.thememusic.ThemeMusicService(httpClient, tmdb)
+    private val themeMusic by lazy { com.nuvio.shared.thememusic.ThemeMusicService(httpClient, tmdb, youtube) }
 
     /**
-     * The link of a short piece of theme music for the details page (Settings > Home > Theme
-     * music), or null: switched off, none found, or not answered within eight seconds.
+     * The theme music for the details page (Settings > Home > Theme music), or null: switched off
+     * or none found. [failed]: the sources whose theme wouldn't play, so the next one is tried.
      */
     @Throws(Exception::class)
-    suspend fun themeMusicUrl(meta: Meta): String? {
+    suspend fun themeMusic(meta: Meta, failed: List<com.nuvio.shared.thememusic.ThemeMusicSource>): com.nuvio.shared.thememusic.ThemeMusic? {
         if (!settings.themeMusic || !tmdb.isConfigured) return null
-        return withTimeoutOrNull(THEME_MUSIC_LOOKUP_MS) {
+        val tmdbId = withTimeoutOrNull(THEME_MUSIC_LOOKUP_MS) {
             val imdb = (meta.imdbId ?: meta.id).takeIf { it.startsWith("tt") }?.substringBefore(':')
-            val tmdbId = if (meta.id.startsWith("tmdb:")) meta.id.removePrefix("tmdb:").substringBefore(':').toIntOrNull()
-                else imdb?.let { tmdb.findByImdb(it, meta.isSeriesLike) }
-            val year = meta.releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toInt() }
-            tmdbId?.let { themeMusic.findThemeUrl(it, meta.isSeriesLike, meta.name, year) }
-        }
+            if (meta.id.startsWith("tmdb:")) meta.id.removePrefix("tmdb:").substringBefore(':').toIntOrNull()
+            else imdb?.let { tmdb.findByImdb(it, meta.isSeriesLike) }
+        } ?: return null
+        val year = meta.releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toInt() }
+        return themeMusic.find(tmdbId, meta.isSeriesLike, meta.name, year, failed.toSet())
     }
 
     /**

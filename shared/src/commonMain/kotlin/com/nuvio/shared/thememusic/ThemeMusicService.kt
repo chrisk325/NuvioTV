@@ -5,63 +5,126 @@ import com.nuvio.shared.data.asObject
 import com.nuvio.shared.data.objects
 import com.nuvio.shared.data.str
 import com.nuvio.shared.tmdb.TmdbService
+import com.nuvio.shared.trailer.YouTubeExtractor
+import com.nuvio.shared.util.currentTimeMillis
 import com.nuvio.shared.util.encodeUrlComponent
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
-import io.ktor.client.request.head
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Finds a short piece of theme music for a title: a show's opening from Plex's theme archive, else
- * (and for every movie) the preview clip of its soundtrack's main theme from the iTunes store.
- * Port of the Android app's ThemeMusicService.
- */
-internal class ThemeMusicService(private val http: HttpClient, private val tmdb: TmdbService) {
-    /** Finished lookups by title; an empty value records that a title has no theme. */
-    private val cache = LinkedHashMap<String, String>()
+/** Where a theme comes from, in the order they are tried. */
+enum class ThemeMusicSource(internal val lookupTimeoutMs: Long) {
+    /** The full theme picked by the ThemerrDB community, played from YouTube. */
+    THEMERR(10_000L),
 
-    suspend fun findThemeUrl(tmdbId: Int, isShow: Boolean, title: String, year: Int?): String? {
-        val key = "${if (isShow) "tv" else "movie"}:$tmdbId"
-        cache[key]?.let { return it.ifEmpty { null } }
-        return try {
-            val url = (if (isShow) showTheme(tmdbId) else null) ?: soundtrackPreview(tmdbId, title, year, isShow)
-            cache[key] = url.orEmpty()
-            if (cache.size > CACHE_ENTRIES) cache.remove(cache.keys.first())
-            url
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null // Not cached, so the title is tried again on the next visit.
+    /** A short preview clip of the soundtrack's main theme from the iTunes store. */
+    ITUNES(6_000L)
+}
+
+/** A theme to play. [userAgent]: YouTube's links only play for the app they were given to. */
+data class ThemeMusic(val url: String, val source: ThemeMusicSource, val userAgent: String? = null)
+
+/** Finds the theme music of a movie or show. Port of the Android app's ThemeMusicService. */
+internal class ThemeMusicService(
+    private val http: HttpClient,
+    private val tmdb: TmdbService,
+    private val youtube: YouTubeExtractor,
+    private val now: () -> Long = { currentTimeMillis() }
+) {
+    /** The answer of one source, null when it has no theme, and how long it holds. */
+    private class Lookup(val theme: ThemeMusic?, val expiresAt: Long)
+
+    private val cache = LinkedHashMap<String, Lookup>()
+
+    /** The title's theme from the first source not in [failed] that has one, or null when none does. */
+    suspend fun find(
+        tmdbId: Int,
+        isShow: Boolean,
+        title: String,
+        year: Int?,
+        failed: Set<ThemeMusicSource> = emptySet()
+    ): ThemeMusic? {
+        for (source in ThemeMusicSource.entries) {
+            val key = "$isShow:$tmdbId:$source"
+            if (source in failed) {
+                remember(key, Lookup(null, now() + FAILURE_PAUSE_MS))
+                continue
+            }
+            val lookup = cache[key]?.takeIf { now() < it.expiresAt }
+                ?: lookUp(source, tmdbId, isShow, title, year)?.also { remember(key, it) }
+            lookup?.theme?.let { return it }
         }
+        return null
     }
 
-    private suspend fun showTheme(tmdbId: Int): String? = try {
-        tmdb.tvdbId(tmdbId)?.let { "$SHOW_THEMES_URL/$it.mp3" }?.takeIf { http.head(it).status.isSuccess() }
+    private fun remember(key: String, lookup: Lookup) {
+        cache[key] = lookup
+        if (cache.size > CACHE_ENTRIES) cache.remove(cache.keys.first())
+    }
+
+    /** Null when the source could not be asked, so the title is tried again on the next visit. */
+    private suspend fun lookUp(source: ThemeMusicSource, tmdbId: Int, isShow: Boolean, title: String, year: Int?): Lookup? = try {
+        withTimeoutOrNull(source.lookupTimeoutMs) {
+            when (source) {
+                ThemeMusicSource.THEMERR -> fullTheme(tmdbId, isShow)
+                ThemeMusicSource.ITUNES -> Lookup(
+                    soundtrackPreview(tmdbId, title, year, isShow)?.let { ThemeMusic(it, source) }, now() + SETTLED_MS
+                )
+            }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
         null
+    }
+
+    private suspend fun fullTheme(tmdbId: Int, isShow: Boolean): Lookup {
+        val collection = if (isShow) "tv_shows" else "movies"
+        val videoId = get("$THEMERR_DB_URL/$collection/themoviedb/$tmdbId.json")
+            ?.let { AddonJson.parseToJsonElement(it).asObject()?.str("youtube_theme_url") }
+            ?.let(YouTubeExtractor::videoId)
+            ?: return Lookup(null, now() + SETTLED_MS)
+        val found = youtube.singleUrl(videoId) ?: return Lookup(null, now() + FAILURE_PAUSE_MS)
+        // The playlist's sound alone when it is listed apart. Not YouTube's separate audio files, as
+        // on Android: those are often WebM, which Apple's player can't open.
+        return Lookup(ThemeMusic(found.audioUrl ?: found.url, ThemeMusicSource.THEMERR, found.userAgent), now() + STREAM_LIFETIME_MS)
     }
 
     private suspend fun soundtrackPreview(tmdbId: Int, title: String, year: Int?, isShow: Boolean): String? {
         // Albums are listed under the English title, which the page may not be showing.
         val englishTitle = tmdb.englishTitle(tmdbId, isShow) ?: title
-        val response = http.get(
+        val body = get(
             "$ITUNES_SEARCH_URL?term=${encodeUrlComponent("$englishTitle soundtrack")}" +
                 "&media=music&entity=song&country=US&limit=100"
-        )
-        check(response.status.isSuccess()) { "Soundtrack search returned ${response.status.value}" }
-        val tracks = AddonJson.parseToJsonElement(response.bodyAsText()).asObject()?.objects("results").orEmpty().map {
+        ) ?: return null
+        val tracks = AddonJson.parseToJsonElement(body).asObject()?.objects("results").orEmpty().map {
             ITunesTrack(it.str("trackName"), it.str("collectionName"), it.str("previewUrl"), it.str("primaryGenreName"), it.str("releaseDate"))
         }
         return pickThemeTrack(tracks, englishTitle, year, isMovie = !isShow)?.previewUrl
     }
 
+    /** The body at [url], or null when there is nothing there. */
+    private suspend fun get(url: String): String? {
+        val response = http.get(url)
+        if (response.status.value == 404) return null
+        check(response.status.isSuccess()) { "Theme lookup returned ${response.status.value}" }
+        return response.bodyAsText()
+    }
+
     private companion object {
         const val CACHE_ENTRIES = 200
-        const val SHOW_THEMES_URL = "https://tvthemes.plexapp.com"
+        const val THEMERR_DB_URL = "https://themerr.lizardbyte.dev/ThemerrDB"
         const val ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
+        const val SETTLED_MS = 24 * 3_600_000L
+        /** YouTube's links stop working after about six hours. */
+        const val STREAM_LIFETIME_MS = 3 * 3_600_000L
+        /** Whatever kept a theme from playing may pass, so it is tried again after a while. */
+        const val FAILURE_PAUSE_MS = 10 * 60_000L
     }
 }

@@ -467,7 +467,7 @@ private struct HomeSettingsPane: View {
             } header: {
                 Text("Details page")
             } footer: {
-                Text("Theme music plays a title's theme or soundtrack over and over while its details are open. Auto-play trailers shows the trailer in place of the artwork, without sound until you unmute it; the theme music plays on until then. Trakt comments show while you are signed in to Trakt. Season posters show seasons as posters instead of text tabs when available (from the add-on, or from TMDB with Metadata > Season posters).")
+                Text("Theme music plays a title's theme over and over while its details are open: the full theme from ThemerrDB, or a short soundtrack preview when it has none. Auto-play trailers shows the trailer in place of the artwork, without sound until you unmute it; the theme music plays on until then. Trakt comments show while you are signed in to Trakt. Season posters show seasons as posters instead of text tabs when available (from the add-on, or from TMDB with Metadata > Season posters).")
             }
         }
         .padding(.horizontal, 30)

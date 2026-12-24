@@ -1,10 +1,12 @@
 import AVFoundation
 import Combine
 import SwiftUI
+import NuvioShared
 
 /// Plays a title's theme over and over while its details page is open (Settings > Home > Theme
 /// music): at half volume, fading in, and fading out while something else is on. It carries on
-/// where it was once nothing holds it any more.
+/// where it was once nothing holds it any more. A theme that won't play gives way to the next
+/// source's (ThemerrDB's full theme, then a preview clip from iTunes).
 @MainActor
 final class ThemeMusicPlayer: ObservableObject {
     private static let volume: Float = 0.5
@@ -15,8 +17,9 @@ final class ThemeMusicPlayer: ObservableObject {
     private var player: AVPlayer?
     private var observers: Set<AnyCancellable> = []
     private var fade: Task<Void, Never>?
-    /// The link wouldn't play: silent for this visit.
-    private var failed = false
+    /// Sources whose theme wouldn't play on this visit.
+    private var failed: [ThemeMusicSource] = []
+    private var isLooking = false
 
     /// What keeps the theme quiet.
     enum Hold {
@@ -31,9 +34,27 @@ final class ThemeMusicPlayer: ObservableObject {
     }
     private var holds: Set<Hold> = []
 
-    func start(_ link: String) {
-        guard !failed, player == nil, let url = URL(string: link) else { return }
-        let item = AVPlayerItem(url: url)
+    /// Looks up the title's theme and plays it.
+    func start(_ meta: Meta, core: NuvioCore) {
+        guard player == nil, !isLooking else { return }
+        isLooking = true
+        Task { @MainActor in
+            let theme = (try? await core.themeMusic(meta: meta, failed: failed)) ?? nil
+            isLooking = false
+            if let theme { play(theme, meta: meta, core: core) }
+        }
+    }
+
+    private func play(_ theme: ThemeMusic, meta: Meta, core: NuvioCore) {
+        guard let url = URL(string: theme.url) else { return }
+        var options: [String: Any] = [:]
+        if let agent = theme.userAgent {
+            options["AVURLAssetHTTPHeaderFieldsKey"] = ["User-Agent": agent]
+            options[AVURLAssetHTTPUserAgentKey] = agent
+        }
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+        // Some themes only come with a picture, which is never shown: the smallest one will do.
+        item.preferredPeakBitRate = 400_000
         let player = AVPlayer(playerItem: item)
         player.volume = 0
         player.allowsExternalPlayback = false
@@ -43,9 +64,14 @@ final class ThemeMusicPlayer: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.startOver() }
             .store(in: &observers)
+        let giveWay: () -> Void = { [weak self] in self?.tryNext(after: theme.source, item, meta, core) }
         NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.giveUp() }
+            .sink { _ in giveWay() }
+            .store(in: &observers)
+        item.publisher(for: \.status)
+            .receive(on: DispatchQueue.main)
+            .sink { status in if status == .failed { giveWay() } }
             .store(in: &observers)
         self.player = player
         resume()
@@ -73,12 +99,14 @@ final class ThemeMusicPlayer: ObservableObject {
         resume()
     }
 
-    private func giveUp() {
-        failed = true
+    private func tryNext(after source: ThemeMusicSource, _ item: AVPlayerItem, _ meta: Meta, _ core: NuvioCore) {
+        guard player?.currentItem === item else { return }
+        failed.append(source)
         fade?.cancel()
         player?.pause()
         player = nil
         observers = []
+        start(meta, core: core)
     }
 
     private func resume() {
