@@ -123,6 +123,7 @@ fun ClassicHomeContent(
     isCatalogItemWatched: (MetaPreview) -> Boolean = { false },
     onCatalogItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },
     onRequestTrailerPreview: (MetaPreview) -> Unit,
+    onRequestHeroTrailerPreview: (MetaPreview) -> Unit = {},
     onItemFocus: (MetaPreview) -> Unit = {},
     catalogSeeAllLabel: String? = null,
     onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
@@ -974,6 +975,10 @@ fun ClassicHomeContent(
                             uiState.posterLibraryMembership[homeItemStatusKey(item.id, item.apiType)] == true
                         },
                         scrollFraction = cinemaHeroFraction,
+                        tmdbTrailersEnabled = uiState.tmdbTrailersEnabled,
+                        trailerPreviewUrls = stableTrailerPreviewUrls.value,
+                        trailerPreviewAudioUrls = stableTrailerPreviewAudioUrls.value,
+                        onRequestTrailerPreview = onRequestHeroTrailerPreview,
                         onPlay = onHeroPlay,
                         onToggleLibrary = onHeroToggleLibrary,
                         onOpenDetails = { item ->

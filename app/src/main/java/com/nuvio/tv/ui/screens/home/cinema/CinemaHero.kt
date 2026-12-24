@@ -97,6 +97,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nuvio.tv.R
+import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
@@ -171,6 +172,10 @@ internal fun CinemaHero(
     showImdbRatings: Boolean,
     isInLibrary: (MetaPreview) -> Boolean,
     scrollFraction: State<Float>,
+    tmdbTrailersEnabled: Boolean,
+    trailerPreviewUrls: Map<String, String>,
+    trailerPreviewAudioUrls: Map<String, String>,
+    onRequestTrailerPreview: (MetaPreview) -> Unit,
     onPlay: (MetaPreview) -> Unit,
     onToggleLibrary: (MetaPreview) -> Unit,
     onOpenDetails: (MetaPreview) -> Unit,
@@ -210,14 +215,24 @@ internal fun CinemaHero(
         delay(500)
         trailerReady = true
     }
-    val trailerUrl = remember(item) {
+    val latestOnRequestTrailerPreview by rememberUpdatedState(onRequestTrailerPreview)
+    val directTrailerUrl = remember(item) {
         (item.trailers.firstNotNullOfOrNull { it.url?.trim()?.takeIf(String::isNotEmpty) }
             ?: item.trailerUrls.firstOrNull { it.startsWith("http", ignoreCase = true) })
             ?.takeIf { it.startsWith("http", ignoreCase = true) }
     }
-    val trailerRequest = remember(item.id, trailerUrl, trailerReady, focused, selectedButton) {
+    // With TMDB's trailers on, the title's trailer is looked up there first; the lookup itself falls
+    // back to the title's own trailers, so the direct one isn't started while it runs.
+    val lookUpTrailer = tmdbTrailersEnabled && !ServerItemRef.isServerId(item.id)
+    val lookedUpTrailerUrl = if (lookUpTrailer) trailerPreviewUrls[item.id] else null
+    LaunchedEffect(item.id, lookUpTrailer, trailerReady, lookedUpTrailerUrl == null) {
+        if (lookUpTrailer && trailerReady && lookedUpTrailerUrl == null) latestOnRequestTrailerPreview(latestItem)
+    }
+    val trailerUrl = if (lookUpTrailer) lookedUpTrailerUrl else directTrailerUrl
+    val trailerAudioUrl = if (lookUpTrailer) trailerPreviewAudioUrls[item.id] else null
+    val trailerRequest = remember(item.id, trailerUrl, trailerAudioUrl, trailerReady, focused, selectedButton) {
         if (trailerReady && focused && selectedButton != BUTTON_PROFILE && trailerUrl != null) {
-            BackgroundTrailerRequest(videoUrl = trailerUrl, audioUrl = null, muted = true, alpha = { 1f })
+            BackgroundTrailerRequest(videoUrl = trailerUrl, audioUrl = trailerAudioUrl, muted = true, alpha = { 1f })
         } else null
     }
     if (trailerController != null) {
