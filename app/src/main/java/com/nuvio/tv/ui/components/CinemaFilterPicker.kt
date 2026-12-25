@@ -1,7 +1,6 @@
 package com.nuvio.tv.ui.components
 
 import android.view.WindowManager
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,7 +18,6 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -170,12 +168,12 @@ internal fun FilterChoices(
     var closing by remember { mutableStateOf(false) }
     val dismiss = { if (!closing) closing = true }
     // Keep the dialog alive through confirmation and collapse, consuming duplicate OK events.
-    val progress = remember { Animatable(0f) }
+    val growth = remember { MenuGrowth() }
     LaunchedEffect(closing) {
-        if (!closing) progress.animateTo(1f, CinemaTokens.choiceExpand)
+        if (!closing) growth.open()
         else {
             if (pending != null) delay(150)
-            progress.animateTo(0f, CinemaTokens.menuClose)
+            growth.close()
             val choice = pending
             if (choice == null) onDismiss() else onSelect(choice)
         }
@@ -192,7 +190,7 @@ internal fun FilterChoices(
         val state = rememberLazyListState(initialFirstVisibleItemIndex = initial)
         LaunchedEffect(initial) { start.requestFocusAfterFrames() }
         BoxWithConstraints(
-            Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.36f * progress.value) }
+            Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.36f * growth.value.coerceIn(0f, 1f)) }
                 .onPreviewKeyEvent { closing }
         ) {
             val width = with(density) { anchor.width.toDp() }.coerceIn(minWidth.coerceAtMost(maxWidth), maxWidth)
@@ -207,21 +205,14 @@ internal fun FilterChoices(
                 modifier = Modifier.align(Alignment.TopCenter).absoluteOffset { IntOffset(x, y) }
                     .width(width).heightIn(max = cap)
                     .semantics { paneTitle = title }
-                    .graphicsLayer {
-                        val t = progress.value.coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin(0.5f, 0f)
-                        alpha = (t * 2f).coerceAtMost(1f)
-                        scaleX = 0.96f + 0.04f * t
-                        scaleY = 0.68f + 0.32f * t
-                    }
-                    .glassPanel(glass, RoundedCornerShape(27.dp)),
+                    .glassMenuPanel(glass, 27.dp, growth),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 itemsIndexed(options, key = { index, item -> "$index-${item.value}" }) { index, option ->
                     FilterChoiceRow(
                         option, option.value == (pending?.value ?: selectedValue),
-                        { CinemaTokens.choiceCheckAlpha(progress.value) },
+                        { CinemaTokens.choiceCheckAlpha(growth.value) },
                         if (index == initial) Modifier.focusRequester(start) else Modifier
                     ) {
                         if (!closing) {

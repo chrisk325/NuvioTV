@@ -156,6 +156,16 @@ fun Modifier.glassPanel(snapshot: State<GlassSnapshot?>, shape: Shape): Modifier
         }
 }
 
+/** The blurred page itself, filling a window that covers the screen. Nothing until it is ready. */
+internal fun Modifier.pageStill(snapshot: State<GlassSnapshot?>): Modifier = drawBehind {
+    val page = snapshot.value ?: return@drawBehind
+    drawImage(
+        image = page.image,
+        dstSize = IntSize(page.screenWidth, page.screenHeight),
+        filterQuality = FilterQuality.Low
+    )
+}
+
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

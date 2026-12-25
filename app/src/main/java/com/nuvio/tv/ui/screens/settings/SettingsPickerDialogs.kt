@@ -135,6 +135,7 @@ internal fun ColorSelectionDialog(
     var alphaPercent by remember { mutableIntStateOf((selectedColor.alpha * 100f).roundToInt().coerceIn(0, 100)) }
 
     NuvioDialog(
+        menuBounce = true,
         onDismiss = onDismiss,
         title = title,
         suppressFirstKeyUp = false

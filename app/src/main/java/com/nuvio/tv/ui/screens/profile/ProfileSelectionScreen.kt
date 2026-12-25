@@ -710,6 +710,7 @@ fun ProfileSelectionScreen(
                 runCatching { primaryDialogFocusRequester.requestFocus() }
             }
             NuvioDialog(
+                menuBounce = true,
                 onDismiss = { longPressedProfile = null },
                 title = stringResource(R.string.profile_selection_options_title),
                 width = 360.dp,

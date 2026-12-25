@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -58,6 +59,9 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.CinemaMenuScroll
+import com.nuvio.tv.ui.components.drawMenuFill
+import com.nuvio.tv.ui.components.menuGrowth
+import com.nuvio.tv.ui.components.rememberMenuGrowth
 import com.nuvio.tv.ui.theme.CinemaTokens
 
 /** One line of a player menu. */
@@ -117,7 +121,7 @@ internal fun Modifier.playerSideSheet(): Modifier {
 
 private val MenuFill = Color(0xF01B1D21)
 private val MenuMuted = Color(0xFF8D8F8E)
-private val MenuShape = RoundedCornerShape(25.dp)
+private val MenuCorner = 25.dp
 
 private fun CinemaMenuRow.takesFocus() = this !is CinemaMenuRow.Note && this !is CinemaMenuRow.Divider
 
@@ -133,15 +137,18 @@ internal fun CinemaPlayerMenu(
     open: Boolean,
     modifier: Modifier = Modifier,
     startKey: String? = null,
-    width: Dp = 360.dp
+    width: Dp = 360.dp,
+    /** The point of the menu that it grows out of. */
+    growsFrom: TransformOrigin = TransformOrigin(0.9f, 1f),
+    /** False closes it. True without [open] keeps it on screen beneath a dialog that has the focus. */
+    shown: Boolean = open
 ) {
     val isOpen by rememberUpdatedState(open)
+    val growth = rememberMenuGrowth(shown, growsFrom)
     Column(
         modifier = modifier
             .width(width)
-            .clip(MenuShape)
-            .background(MenuFill)
-            .border(0.75.dp, Color.White.copy(alpha = 0.06f), MenuShape)
+            .menuGrowth(growth, MenuCorner, rim = Color.White.copy(alpha = 0.06f)) { drawMenuFill(MenuFill) }
             .padding(8.dp)
             .focusProperties { onExit = { if (isOpen) cancelFocusChange() } }
             .focusGroup()

@@ -679,6 +679,8 @@ dependencies {
         exclude(group = "org.jetbrains.compose.ui")
         exclude(group = "org.jetbrains.compose.foundation")
     }
+    // Liquid glass. The 2.0 releases need compileSdk 37.
+    implementation("io.github.kyant0:backdrop:1.0.5")
 
     implementation(libs.gson)
 

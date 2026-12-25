@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +60,8 @@ fun NuvioDialog(
     containerCornerRadius: Dp = NuvioTheme.radii.xl,
     contentPadding: Dp = NuvioTheme.spacing.xl,
     contentSpacing: Dp = NuvioTheme.spacing.lg,
+    /** For dialogs that are menus or pickers: open with the bounce of a pop-up menu. */
+    menuBounce: Boolean = false,
     backgroundContent: @Composable BoxScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -92,9 +97,11 @@ fun NuvioDialog(
         ) {
         Box(
             modifier = Modifier
+                // The window is only as large as its content, so the bounce needs room inside it.
+                .then(if (menuBounce) Modifier.padding(MenuDialogRoom) else Modifier)
                 .width(width)
                 .heightIn(max = maxDialogHeight)
-                .cinemaPopIn()
+                .then(if (menuBounce) Modifier.menuPopIn() else Modifier.cinemaPopIn())
                 .then(if (cinema) Modifier else Modifier.clip(containerShape))
                 .then(backgroundModifier)
                 .then(
@@ -157,6 +164,8 @@ fun NuvioDialog(
     }
 }
 
+private val MenuDialogRoom = 20.dp
+
 @Composable
 internal fun NuvioDialogWindow(
     onDismissRequest: () -> Unit,
@@ -194,24 +203,27 @@ internal fun NuvioDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
-    val glass = rememberGlassSnapshot(cinema && expanded)
-    val shape = RoundedCornerShape(if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.PanelRadius else 14.dp)
+    val corner = if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.PanelRadius else 14.dp
+    val fill = NuvioTheme.colors.BackgroundCard
+    val border = NuvioTheme.colors.Border
+    val borderWidth = NuvioTheme.spacing.hairline
     CinemaMenuScroll {
-        androidx.compose.material3.DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = onDismissRequest,
-            offset = offset,
-            modifier = if (cinema) modifier.glassPanel(glass, shape) else modifier,
-            shape = shape,
-            containerColor = if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.GlassPanelFallback
-                else NuvioTheme.colors.BackgroundCard,
-            tonalElevation = 0.dp,
-            shadowElevation = NuvioTheme.spacing.sm,
-            border = if (cinema) null else androidx.compose.foundation.BorderStroke(
-                NuvioTheme.spacing.hairline, NuvioTheme.colors.Border
-            ),
-            content = content
-        )
+        MenuPopup(expanded = expanded, onDismissRequest = onDismissRequest, offset = offset) { growth ->
+            // Taken here, so that it lasts until the menu has finished closing.
+            val glass = rememberGlassSnapshot(cinema)
+            Column(
+                modifier = modifier
+                    .then(
+                        if (cinema) Modifier.glassMenuPanel(glass, corner, growth)
+                        else Modifier.menuGrowth(growth, corner, border, borderWidth) { drawMenuFill(fill) }
+                    )
+                    // As wide as the longest row, so that rows can fill the width.
+                    .width(IntrinsicSize.Max)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 8.dp),
+                content = content
+            )
+        }
     }
 }
 

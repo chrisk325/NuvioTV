@@ -1260,6 +1260,7 @@ fun ContinueWatchingOptionsDialog(
     }
 
     NuvioDialog(
+        menuBounce = true,
         onDismiss = onDismiss,
         title = title,
         subtitle = stringResource(R.string.cw_dialog_subtitle)

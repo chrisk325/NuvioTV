@@ -57,8 +57,12 @@ import coil3.compose.AsyncImage
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.NuvioDialogWindow
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nuvio.tv.ui.components.glassPanel
+import com.nuvio.tv.ui.components.liquidGlass
+import com.nuvio.tv.ui.components.pageStill
 import com.nuvio.tv.ui.components.rememberGlassSnapshot
+import com.nuvio.tv.ui.components.rememberLiquidGlassBackdrop
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -77,7 +81,7 @@ private val Hint = cinemaText(11.5f, 15f)
 
 /**
  * The whole description of an episode, in Cinema's glass: the episode's picture fills the screen
- * blurred, and a glass card carries the sharp still, the name, the air date, IMDb rating and
+ * blurred, and a card of liquid glass carries the sharp still, the name, the air date, IMDb rating and
  * runtime, then the text. Up and Down scroll a long description; Back closes it.
  */
 @Composable
@@ -128,32 +132,38 @@ internal fun CinemaEpisodeSynopsis(
             }
         }
 
+        val liquid = rememberLiquidGlassBackdrop()
         val scrollState = rememberScrollState()
         val scroller = rememberSmoothScroller(scrollState)
         val textFocus = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { textFocus.requestFocus() } }
 
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }) {
-            // The episode's own picture, blurred and dimmed, behind everything.
-            if (blurred != null) {
-                AsyncImage(
-                    model = blurred,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f }
+            // The episode's own picture, blurred and dimmed, behind everything. Without one it is the
+            // page. The card's glass is made from this layer.
+            Box(Modifier.fillMaxSize().then(if (liquid != null) Modifier.layerBackdrop(liquid) else Modifier)) {
+                if (blurred != null) {
+                    AsyncImage(
+                        model = blurred,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f }
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize().pageStill(glass))
+                }
+                Box(
+                    Modifier.fillMaxSize().drawBehind {
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.8f)),
+                                center = center,
+                                radius = size.maxDimension * 0.7f
+                            )
+                        )
+                    }
                 )
             }
-            Box(
-                Modifier.fillMaxSize().drawBehind {
-                    drawRect(
-                        Brush.radialGradient(
-                            listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.8f)),
-                            center = center,
-                            radius = size.maxDimension * 0.7f
-                        )
-                    )
-                }
-            )
 
             Column(
                 Modifier
@@ -165,9 +175,11 @@ internal fun CinemaEpisodeSynopsis(
                         scaleY = scale.value
                     }
                     .then(
-                        // Over the blurred still the card is a frosted pane of it; without a
-                        // picture it is the app's glass over the page.
-                        if (blurred != null) {
+                        // Liquid glass over the picture. Where that is not available the card is a
+                        // frosted pane of the still, or the app's glass over the page.
+                        if (liquid != null) {
+                            Modifier.liquidGlass(liquid, CardShape, tint = Color.White.copy(alpha = 0.10f))
+                        } else if (blurred != null) {
                             Modifier
                                 .clip(CardShape)
                                 .background(Color.White.copy(alpha = 0.07f))

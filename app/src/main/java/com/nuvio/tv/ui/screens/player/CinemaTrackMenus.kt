@@ -302,6 +302,7 @@ internal fun CinemaSubtitleMenu(uiState: PlayerUiState, onEvent: (PlayerEvent) -
             page = page,
             rows = rows,
             open = visible && !syncOpen,
+            shown = visible,
             startKey = cameFrom.takeIf { page == SubtitlePage.ROOT },
             modifier = menuPlace(if (uiState.audioTracks.isNotEmpty()) 2 else 1)
         )

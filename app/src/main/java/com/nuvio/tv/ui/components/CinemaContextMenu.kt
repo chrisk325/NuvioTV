@@ -224,9 +224,8 @@ fun CinemaContextMenu(
         AmbientDialogEffect(onDismiss)
 
         val scope = rememberCoroutineScope()
-        val scale = remember { Animatable(0.82f) }
+        val growth = rememberMenuGrowth()
         val fade = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { scale.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 620f)) }
         LaunchedEffect(Unit) { fade.animateTo(1f, CinemaTokens.libraryFade) }
         val pageBlur = animateFloatAsState(if (glass.value != null) 1f else 0f, tween(160), label = "menuPageBlur")
         val firstItem = remember { FocusRequester() }
@@ -234,7 +233,6 @@ fun CinemaContextMenu(
 
         // The Select that opened the menu is still held down, so ignore it until it is pressed again.
         var ready by remember { mutableStateOf(false) }
-        var origin by remember { mutableStateOf(TransformOrigin.Center) }
         var closing by remember { mutableStateOf(false) }
 
         // Puts the card back before the menu goes, then does what was asked.
@@ -245,12 +243,14 @@ fun CinemaContextMenu(
                 coroutineScope {
                     launch { grow.animateTo(0f, CardReturn) }
                     launch { fade.animateTo(0f, CardReturn) }
+                    launch { growth.close() }
                 }
                 action()
                 // An action that keeps the menu open must not leave an invisible window with the focus.
                 delay(400)
                 closing = false
                 launch { grow.animateTo(1f, CardGrowSpring) }
+                launch { growth.open() }
                 fade.animateTo(1f, CinemaTokens.libraryFade)
             }
         }
@@ -284,13 +284,7 @@ fun CinemaContextMenu(
             content = {
                 Column(
                     modifier = Modifier
-                        .graphicsLayer {
-                            alpha = fade.value
-                            scaleX = scale.value
-                            scaleY = scale.value
-                            transformOrigin = origin
-                        }
-                        .glassPanel(glass, RoundedCornerShape(24.dp))
+                        .glassMenuPanel(glass, 24.dp, growth)
                         .padding(vertical = 10.dp)
                 ) {
                     // The raised card says what the menu is for; without one the title has to.
@@ -339,7 +333,7 @@ fun CinemaContextMenu(
             )
             val menuSize = Size(menu.width.toFloat(), menu.height.toFloat())
             if (anchor == null) {
-                origin = TransformOrigin.Center
+                growth.origin = TransformOrigin.Center
                 return@Layout layout(constraints.maxWidth, constraints.maxHeight) {
                     menu.place((constraints.maxWidth - menu.width) / 2, (constraints.maxHeight - menu.height) / 2)
                 }
@@ -350,7 +344,7 @@ fun CinemaContextMenu(
                 anchor.size
             }
             val placement = placeCinemaMenu(screen, anchor.center, size, menuSize, edge, gap)
-            origin = TransformOrigin(
+            growth.origin = TransformOrigin(
                 if (placement.menuOnRight) 0f else 1f,
                 ((placement.card.center.y - placement.menu.y) / menuSize.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
             )

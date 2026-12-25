@@ -47,6 +47,7 @@ fun PlayManualOverrideDialog(
     }
 
     NuvioDialog(
+        menuBounce = true,
         onDismiss = onDismiss,
         title = title,
         subtitle = subtitle

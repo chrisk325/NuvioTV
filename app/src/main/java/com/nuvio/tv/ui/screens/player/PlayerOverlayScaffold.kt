@@ -1,17 +1,12 @@
 package com.nuvio.tv.ui.screens.player
 
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import com.nuvio.tv.ui.theme.CinemaTokens
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -34,8 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 
-private val PanelCorner = TransformOrigin(0.94f, 0.92f)
-
 @Composable
 internal fun PlayerOverlayScaffold(
     visible: Boolean,
@@ -45,7 +38,7 @@ internal fun PlayerOverlayScaffold(
     dismissOnCenter: Boolean = false,
     dismissOnBackgroundClick: Boolean = false,
     overlayTint: Color = Color.Black.copy(alpha = 0.34f),
-    /** The content brings its own panel: leave the picture alone and grow from the corner. */
+    /** The content brings its own panel: leave the picture alone and let the panel animate itself. */
     asPanel: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(),
     topEndContent: (@Composable () -> Unit)? = null,
@@ -53,10 +46,9 @@ internal fun PlayerOverlayScaffold(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(animationSpec = tween(if (asPanel) 180 else 250)) +
-            if (asPanel) scaleIn(CinemaTokens.menuOpen, 0.9f, PanelCorner) else EnterTransition.None,
-        exit = fadeOut(animationSpec = tween(200)) +
-            if (asPanel) scaleOut(CinemaTokens.menuClose, 0.9f, PanelCorner) else ExitTransition.None,
+        // A panel is a menu that brings its own opening and closing.
+        enter = if (asPanel) EnterTransition.None else fadeIn(animationSpec = tween(250)),
+        exit = fadeOut(animationSpec = tween(200)),
         modifier = modifier
     ) {
         val focusRequester = remember { FocusRequester() }
