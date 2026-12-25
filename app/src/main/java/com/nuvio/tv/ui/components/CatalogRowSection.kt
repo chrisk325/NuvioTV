@@ -303,22 +303,29 @@ internal fun CatalogRowSection(
 
     val cinema = LocalCinemaStyle.current
     // Load the focused title's artwork before it is pressed, so its card grows sharp.
+    val rowFocused = remember { mutableStateOf(false) }
     var artworkAhead by remember { mutableStateOf<String?>(null) }
     if (cinema) {
         val context = LocalContext.current
-        LaunchedEffect(artworkAhead) {
-            val url = artworkAhead ?: return@LaunchedEffect
-            kotlinx.coroutines.delay(250)
-            val screen = context.resources.displayMetrics
-            coil3.SingletonImageLoader.get(context).execute(
-                coil3.request.ImageRequest.Builder(context)
-                    .data(url)
-                    .size(screen.widthPixels, screen.heightPixels)
-                    .build()
-            )
+        val rowsMoving = com.nuvio.tv.ui.screens.home.LocalVerticalRowsScrolling.current
+        LaunchedEffect(rowsMoving) {
+            // A screen-sized decode per row passed would compete with the scroll, so only the row
+            // the page comes to rest on loads one.
+            androidx.compose.runtime.snapshotFlow {
+                artworkAhead.takeIf { rowFocused.value && !rowsMoving.value }
+            }.collectLatest { url ->
+                if (url == null) return@collectLatest
+                kotlinx.coroutines.delay(250)
+                val screen = context.resources.displayMetrics
+                coil3.SingletonImageLoader.get(context).execute(
+                    coil3.request.ImageRequest.Builder(context)
+                        .data(url)
+                        .size(screen.widthPixels, screen.heightPixels)
+                        .build()
+                )
+            }
         }
     }
-    val rowFocused = remember { mutableStateOf(false) }
     val sideInset = if (LocalCinemaStyle.current) CinemaTokens.SideMargin else NuvioTheme.spacing.xxxl
     Column(modifier = modifier.fillMaxWidth().onFocusChanged { rowFocused.value = it.hasFocus }.then(
         if (blockingFocusExit.value) {

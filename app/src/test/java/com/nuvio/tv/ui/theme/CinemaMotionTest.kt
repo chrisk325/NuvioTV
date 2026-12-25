@@ -1,7 +1,9 @@
 package com.nuvio.tv.ui.theme
 
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.VectorConverter
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,15 +86,26 @@ class CinemaMotionTest {
     }
 
     @Test
-    fun verticalHomeScrollMatchesReferenceTravel() {
-        val scroll = CinemaTokens.homeScroll
+    fun verticalHomeScrollEasesInAndLandsPromptly() {
+        val spec = CinemaTokens.homeScroll.vectorize(Float.VectorConverter)
+        val target = AnimationVector1D(0f)
         for (fps in listOf(30, 60)) {
-            val step = scroll.easing.transform(1000f / fps / scroll.durationMillis)
-            var remaining = 1f
-            repeat(fps / 10) { remaining *= 1f - step }
-            assertEquals(0.5f, remaining, 0.005f)
+            val frame = 1_000_000_000L / fps
+            var value = AnimationVector1D(560f)
+            var velocity = AnimationVector1D(0f)
+            val steps = mutableListOf<Float>()
+            // As bring-into-view does: each frame starts from what is left, at the carried velocity.
+            while (value.value != 0f && steps.size < 1_000) {
+                val next = spec.getValueFromNanos(frame, value, target, velocity)
+                velocity = spec.getVelocityFromNanos(frame, value, target, velocity)
+                steps += value.value - next.value
+                value = next
+            }
+            assertTrue(steps.all { it >= 0f })
+            assertTrue("starts from rest", steps[0] < steps[1])
+            assertEquals(0.53f, steps.take(fps / 10).sum() / 560f, 0.02f)
+            assertTrue("took ${steps.size} frames at $fps", steps.size <= fps * 7 / 10)
         }
-        assertEquals(0.83f, scroll.easing.transform(0.25f), 0.01f)
     }
 
     @Test
