@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -253,7 +254,7 @@ fun ClassicHomeContent(
             } },
             restore = { rows -> rows.mapValuesTo(mutableMapOf()) { (_, value) ->
                 val position = value as IntArray
-                LazyListState(position[0], position[1])
+                com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(position[0], position[1])
             } }
         )
     ) { mutableMapOf<String, LazyListState>() }
@@ -459,17 +460,19 @@ fun ClassicHomeContent(
         }
     }
 
-    // Do not launch metadata requests for every poster passed on a held D-pad.
+    // Do not launch metadata requests for every poster passed on a held D-pad, nor publish their
+    // results into the page while the rows are still moving.
     val settledItem = remember { mutableStateOf<MetaPreview?>(null) }
-    LaunchedEffect(leanHome) {
-        if (leanHome) snapshotFlow { settledItem.value }.collectLatest { item ->
+    LaunchedEffect(cinema, columnListState) {
+        if (cinema) snapshotFlow { settledItem.value }.collectLatest { item ->
             if (item != null) {
                 delay(220)
+                snapshotFlow { columnListState.isScrollInProgress }.first { !it }
                 latestOnItemFocus(item)
             }
         }
     }
-    val handleMetaFocus: (MetaPreview) -> Unit = remember(leanHome, uiState.classicFocusGradientEnabled, uiState.focusedPosterBackdropExpandEnabled, uiState.focusedPosterBackdropTrailerEnabled, globalLandscape) {
+    val handleMetaFocus: (MetaPreview) -> Unit = remember(cinema, uiState.classicFocusGradientEnabled, uiState.focusedPosterBackdropExpandEnabled, uiState.focusedPosterBackdropTrailerEnabled, globalLandscape) {
         { item ->
             if (uiState.classicFocusGradientEnabled) {
                 focusedArtwork = item.toClassicFocusArtwork(uiState.focusedPosterBackdropExpandEnabled, useLandscape = globalLandscape)
@@ -477,7 +480,7 @@ fun ClassicHomeContent(
             if (uiState.focusedPosterBackdropTrailerEnabled) {
                 focusedCatalogItem = item
             }
-            if (leanHome) settledItem.value = item else latestOnItemFocus(item)
+            if (cinema) settledItem.value = item else latestOnItemFocus(item)
         }
     }
 
@@ -518,6 +521,7 @@ fun ClassicHomeContent(
     // Lazy catalog loading: trigger load when rows approach visibility
     val latestOnRequestLazyCatalogLoad = rememberUpdatedState(onRequestLazyCatalogLoad)
     val latestVisibleHomeRows = rememberUpdatedState(visibleHomeRows)
+    val latestHomeRowKeys = rememberUpdatedState(lazyHomeRowKeys)
     LaunchedEffect(columnListState) {
         val prefetchAhead = 1
         snapshotFlow {
@@ -534,7 +538,7 @@ fun ClassicHomeContent(
             if (cinema) {
                 // Other rows sit between the catalogues here, so find them by key, not by position.
                 val onScreen = columnListState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
-                val shown = rows.indices.filter { rows[it].listKey(it) in onScreen }
+                val shown = rows.indices.filter { latestHomeRowKeys.value.getOrElse(it) { "" } in onScreen }
                 val first = shown.firstOrNull() ?: 0
                 val last = shown.lastOrNull() ?: 0
                 for (rowIdx in first..last + 2) {
@@ -785,7 +789,9 @@ fun ClassicHomeContent(
         val requester = rowFocusRequesters.getOrPut(extra.key) { FocusRequester() }
         val anchor = CinemaRowAnchor(
             listState = rowStates.getOrPut(extra.key) {
-                LazyListState(focusState.catalogRowScrollStates[extra.key] ?: 0)
+                com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
+                    firstVisibleItemIndex = focusState.catalogRowScrollStates[extra.key] ?: 0
+                )
             },
             focusRequester = requester,
             focusIndex = if (restoring) focusState.focusedItemIndex else -1,
@@ -1433,7 +1439,7 @@ fun ClassicHomeContent(
             }
         } else {
             visibleHomeRows.forEachIndexed { index, homeRow ->
-                item(key = homeRow.listKey(index), contentType = homeRow.listType()) {
+                item(key = lazyHomeRowKeys[index], contentType = homeRow.listType()) {
                     catalogRowContent(index, homeRow)
                 }
                 for (extra in cinemaExtrasAfter(index, visibleHomeRows.size)) {
@@ -1513,12 +1519,6 @@ private fun CollectionFolder.toClassicFocusArtwork(useBackdrop: Boolean): Classi
         },
         seed = "$id|$title"
     )
-}
-
-private fun HomeRow.listKey(index: Int): String = when (this) {
-    is HomeRow.Catalog -> "${row.stableKey()}_$index"
-    is HomeRow.CollectionRow -> "collection_${collection.id}"
-    is HomeRow.PlaceholderCatalog -> "${stableCatalogKey}_$index"
 }
 
 private fun HomeRow.listType(): String = when (this) {
