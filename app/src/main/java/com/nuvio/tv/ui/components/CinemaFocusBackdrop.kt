@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -25,16 +26,18 @@ import androidx.compose.ui.unit.IntSize
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.transformations
+import coil3.transform.Transformation
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.util.BlurTransformation
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /** The picture a focused title lends the page behind it: its backdrop, else its art. */
 fun MetaPreview.focusBackdropUrl(): String? =
     listOf(background, landscapePoster, poster).firstOrNull { !it.isNullOrBlank() }
 
-/** Decoded small: a blur this strong keeps no detail, so a small bitmap is all it needs. */
+/** Decoded small: a blur this wide keeps no detail, so a small bitmap is all it needs. */
 private const val DECODE_WIDTH = 480
 private const val DECODE_HEIGHT = 270
 
@@ -44,18 +47,58 @@ private const val SETTLE_MS = 280L
 /** How much smaller than the screen the shading is painted. It is all soft gradients. */
 private const val SHADE_DOWNSCALE = 8f
 
+/** The brightness every picture is brought to: light enough for glass, dark enough for white text. */
+private const val MIN_LUMA = 0.22f
+private const val MAX_LUMA = 0.38f
+
+/** How far a picture of brightness [luma] has to go towards white (above 0) or black (below 0). */
+internal fun pageToneShift(luma: Float): Float = when {
+    luma < MIN_LUMA -> (MIN_LUMA - luma) / (1f - luma)
+    luma > MAX_LUMA -> -(1f - MAX_LUMA / luma)
+    else -> 0f
+}
+
+/** Evens out the brightness of the pictures, so that a white poster does not swallow the text over it. */
+private class PageToneTransformation : Transformation() {
+    override val cacheKey: String = "page_tone_v1"
+
+    override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
+        val width = input.width
+        val height = input.height
+        val pixels = IntArray(width * height)
+        input.getPixels(pixels, 0, width, 0, 0, width, height)
+        var sum = 0.0
+        for (pixel in pixels) {
+            sum += 0.299 * (pixel shr 16 and 0xFF) + 0.587 * (pixel shr 8 and 0xFF) + 0.114 * (pixel and 0xFF)
+        }
+        val shift = pageToneShift((sum / (pixels.size * 255.0)).toFloat())
+        if (shift == 0f) return input
+        val target = if (shift > 0f) 255f else 0f
+        val amount = abs(shift)
+        val tone = IntArray(256) { (it + (target - it) * amount).toInt().coerceIn(0, 255) }
+        for (index in pixels.indices) {
+            val pixel = pixels[index]
+            pixels[index] = (pixel and (0xFF shl 24)) or
+                (tone[pixel shr 16 and 0xFF] shl 16) or
+                (tone[pixel shr 8 and 0xFF] shl 8) or
+                tone[pixel and 0xFF]
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+}
+
 private fun DrawScope.drawBackdropShade() {
-    drawRect(Color.Black.copy(alpha = 0.45f))
+    drawRect(Color.Black.copy(alpha = 0.12f))
     drawRect(
         Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.25f),
+            0f to Color.Black.copy(alpha = 0.15f),
             0.5f to Color.Transparent,
-            1f to Color.Black.copy(alpha = 0.55f)
+            1f to Color.Black.copy(alpha = 0.35f)
         )
     )
     drawRect(
         Brush.radialGradient(
-            listOf(Color.Transparent, Color.Black.copy(alpha = 0.4f)),
+            listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f)),
             center = center,
             radius = size.maxDimension * 0.75f
         )
@@ -63,11 +106,11 @@ private fun DrawScope.drawBackdropShade() {
 }
 
 /**
- * Cinema's page backdrop: the focused title's picture, heavily blurred and darkened, filling the
+ * A page's backdrop: the focused title's picture, lightly blurred and evened out, filling the
  * screen behind a page. It changes only once focus rests, and crossfades between titles.
  */
 @Composable
-fun CinemaFocusBackdrop(url: String?, modifier: Modifier = Modifier) {
+fun CinemaFocusBackdrop(url: String?, modifier: Modifier = Modifier, fadeMillis: Int = 650) {
     var shown by remember { mutableStateOf(url) }
     LaunchedEffect(url) {
         if (url != shown) {
@@ -77,14 +120,14 @@ fun CinemaFocusBackdrop(url: String?, modifier: Modifier = Modifier) {
     }
     val context = LocalContext.current
     Box(modifier.fillMaxSize()) {
-        Crossfade(targetState = shown, animationSpec = tween(650), label = "cinemaFocusBackdrop") { picture ->
+        Crossfade(targetState = shown, animationSpec = tween(fadeMillis), label = "cinemaFocusBackdrop") { picture ->
             if (picture != null) {
                 val request = remember(picture) {
                     ImageRequest.Builder(context)
                         .data(picture)
                         .size(DECODE_WIDTH, DECODE_HEIGHT)
-                        .memoryCacheKey("cinema_focus_backdrop_$picture")
-                        .transformations(BlurTransformation(radius = 40, downscale = 2))
+                        .memoryCacheKey("page_backdrop_$picture")
+                        .transformations(BlurTransformation(radius = 24, downscale = 2), PageToneTransformation())
                         .build()
                 }
                 AsyncImage(

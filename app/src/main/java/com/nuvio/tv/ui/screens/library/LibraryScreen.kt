@@ -1,9 +1,9 @@
 package com.nuvio.tv.ui.screens.library
 
+import com.nuvio.tv.ui.components.ArtworkPage
+import com.nuvio.tv.ui.components.GlassPill
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.components.cinemaFocusWithin
-import com.nuvio.tv.ui.components.cinemaFocusShape
-import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.CinemaFilterOption as LibraryOption
 import com.nuvio.tv.ui.components.CinemaFilterPicker
@@ -44,8 +44,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -55,9 +53,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import com.nuvio.tv.ui.components.NuvioDropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
@@ -78,22 +73,17 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
@@ -105,7 +95,6 @@ import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import com.nuvio.tv.ui.components.tv.Surface
 import androidx.tv.material3.Text
@@ -113,6 +102,7 @@ import com.nuvio.tv.core.cloud.CloudLibraryFile
 import com.nuvio.tv.core.cloud.CloudLibraryItem
 import com.nuvio.tv.core.cloud.CloudLibraryItemType
 import com.nuvio.tv.core.cloud.CloudLibraryPlaybackInfo
+import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.LibraryListTab
 import com.nuvio.tv.domain.model.LibrarySourceMode
 import com.nuvio.tv.domain.model.PosterShape
@@ -357,42 +347,28 @@ fun LibraryScreen(
             trailing = when (viewMode) {
                 LibraryViewMode.Cloud -> {
                     {
-                        Button(
+                        GlassPill(
+                            text = if (uiState.cloudLibrary.isRefreshing) {
+                                stringResource(R.string.library_syncing_btn)
+                            } else {
+                                stringResource(R.string.cloud_library_refresh)
+                            },
                             onClick = viewModel::refreshCloudLibrary,
-                            enabled = !uiState.cloudLibrary.isRefreshing,
-                            colors = ButtonDefaults.colors(
-                                containerColor = NuvioTheme.colors.BackgroundCard,
-                                contentColor = NuvioTheme.colors.TextPrimary
-                            )
-                        ) {
-                            Text(
-                                if (uiState.cloudLibrary.isRefreshing) {
-                                    stringResource(R.string.library_syncing_btn)
-                                } else {
-                                    stringResource(R.string.cloud_library_refresh)
-                                }
-                            )
-                        }
+                            enabled = !uiState.cloudLibrary.isRefreshing
+                        )
                     }
                 }
                 LibraryViewMode.Servers -> {
                     {
-                        Button(
+                        GlassPill(
+                            text = if (serverShelvesRefreshing) {
+                                stringResource(R.string.library_syncing_btn)
+                            } else {
+                                stringResource(R.string.library_servers_refresh)
+                            },
                             onClick = serversViewModel::refresh,
-                            enabled = !serverShelvesRefreshing && serverShelves != null,
-                            colors = ButtonDefaults.colors(
-                                containerColor = NuvioTheme.colors.BackgroundCard,
-                                contentColor = NuvioTheme.colors.TextPrimary
-                            )
-                        ) {
-                            Text(
-                                if (serverShelvesRefreshing) {
-                                    stringResource(R.string.library_syncing_btn)
-                                } else {
-                                    stringResource(R.string.library_servers_refresh)
-                                }
-                            )
-                        }
+                            enabled = !serverShelvesRefreshing && serverShelves != null
+                        )
                     }
                 }
                 else -> null
@@ -473,18 +449,15 @@ fun LibraryScreen(
     val homeMotion = cinemaPosters || (cinema && viewMode == LibraryViewMode.Servers)
     val usualSpec = LocalBringIntoViewSpec.current
 
-    // Cinema: the focused title's picture, blurred, behind the grid.
-    val cinemaBackdrop = if (cinemaPosters) {
-        val key = lastFocusedPosterKey
-        remember(key, uiState.visibleItems) {
-            uiState.visibleItems.firstOrNull { "${it.type}:${it.id}" == key }
-                ?.toMetaPreview()?.focusBackdropUrl()
-        }
-    } else {
-        null
-    }
-    Box(Modifier.fillMaxSize().then(if (cinema) Modifier.background(CinemaTokens.Page) else Modifier)) {
-    if (cinema) com.nuvio.tv.ui.components.CinemaFocusBackdrop(cinemaBackdrop)
+    ArtworkPage(
+        background = {
+            LibraryBackdrop(
+                items = if (viewMode == LibraryViewMode.Saved) uiState.visibleItems else emptyList(),
+                focusedKey = { lastFocusedPosterKey }
+            )
+        },
+        startInset = com.nuvio.tv.LocalRootContentInset.current
+    ) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides if (homeMotion) homeSpec else usualSpec) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Landscape posters on: wide cards with AIOMetadata's landscape art. A server's titles stay upright.
@@ -506,7 +479,6 @@ fun LibraryScreen(
         state = gridState,
         modifier = Modifier
             .fillMaxSize()
-            .then(if (cinema) Modifier else Modifier.v2PageAtmosphere(NuvioTheme.colors.Background))
             .focusRestorer {
                 val lastKey = lastFocusedPosterKey
                 (if (lastKey != null && lastKey in posterFocusRequesters) {
@@ -910,6 +882,20 @@ fun LibraryScreen(
     )
 }
 
+/**
+ * The focused title's picture, blurred, behind the grid; the first title's before that. On its own,
+ * so that moving focus recomposes this and not the page.
+ */
+@Composable
+private fun LibraryBackdrop(items: List<LibraryEntry>, focusedKey: () -> String?) {
+    val key = focusedKey()
+    val picture = remember(items, key) {
+        (items.firstOrNull { "${it.type}:${it.id}" == key } ?: items.firstOrNull())
+            ?.toMetaPreview()?.focusBackdropUrl()
+    }
+    com.nuvio.tv.ui.components.CinemaFocusBackdrop(picture ?: HeroBackdropState.fallbackArtwork)
+}
+
 internal val LibraryTop = 85.dp
 internal val LibraryPoster = PosterCardDefaults.Style.copy(width = 130.dp, height = 195.dp, cornerRadius = 11.dp)
 
@@ -936,33 +922,17 @@ private fun LibraryViewModeRow(
                     LibraryViewMode.Cloud -> R.string.library_source_cloud
                     LibraryViewMode.Servers -> R.string.library_source_servers
                 })
-                if (LocalCinemaStyle.current) {
-                    com.nuvio.tv.ui.components.CinemaLibraryTab(
-                        title = label,
-                        symbol = when (mode) {
-                            LibraryViewMode.Saved -> CinemaGlyphs.Bookmark
-                            LibraryViewMode.Cloud -> CinemaGlyphs.CloudDown
-                            LibraryViewMode.Servers -> CinemaGlyphs.Server
-                        },
-                        chosen = selected,
-                        modifier = if (selected) Modifier.focusRequester(primaryFocusRequester) else Modifier,
-                        onClick = { onSelected(mode) }
-                    )
-                } else Button(
-                    onClick = { onSelected(mode) },
-                    modifier = Modifier
-                        .then(if (selected) Modifier.focusRequester(primaryFocusRequester) else Modifier)
-                        .semantics {
-                            role = Role.Tab
-                            this.selected = selected
-                        },
-                    colors = ButtonDefaults.colors(
-                        containerColor = if (selected) NuvioTheme.colors.FocusBackground else NuvioTheme.colors.BackgroundCard,
-                        contentColor = NuvioTheme.colors.TextPrimary
-                    )
-                ) {
-                    Text(label)
-                }
+                com.nuvio.tv.ui.components.CinemaLibraryTab(
+                    title = label,
+                    symbol = when (mode) {
+                        LibraryViewMode.Saved -> CinemaGlyphs.Bookmark
+                        LibraryViewMode.Cloud -> CinemaGlyphs.CloudDown
+                        LibraryViewMode.Servers -> CinemaGlyphs.Server
+                    },
+                    chosen = selected,
+                    modifier = if (selected) Modifier.focusRequester(primaryFocusRequester) else Modifier,
+                    onClick = { onSelected(mode) }
+                )
             }
         }
         trailing?.invoke()
@@ -1072,12 +1042,12 @@ private fun CloudLibrarySearchRow(
                 .focusRequester(fieldFocusRequester)
                 .cinemaFocusWithin(RoundedCornerShape(NuvioTheme.radii.md)),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
-                focusedContainerColor = NuvioTheme.colors.BackgroundCard
+                containerColor = CinemaTokens.GlassFill,
+                focusedContainerColor = CinemaTokens.GlassFill
             ),
             border = ClickableSurfaceDefaults.border(
                 border = Border(
-                    border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
+                    border = BorderStroke(NuvioTheme.spacing.hairline, CinemaTokens.GlassEdge),
                     shape = RoundedCornerShape(NuvioTheme.radii.md)
                 ),
                 focusedBorder = Border(
@@ -1148,18 +1118,13 @@ private fun CloudLibrarySearchRow(
         }
 
         if (query.isNotEmpty()) {
-            Button(
+            GlassPill(
+                text = stringResource(R.string.cloud_library_search_clear),
                 onClick = {
                     onQueryChange("")
                     editing = false
-                },
-                colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    contentColor = NuvioTheme.colors.TextPrimary
-                )
-            ) {
-                Text(stringResource(R.string.cloud_library_search_clear))
-            }
+                }
+            )
         }
     }
 }
@@ -1198,11 +1163,11 @@ private fun CloudLibraryCard(
         modifier = Modifier.fillMaxWidth(),
         shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
-            focusedContainerColor = NuvioTheme.colors.FocusBackground
+            containerColor = CinemaTokens.GlassFill,
+            focusedContainerColor = CinemaTokens.GlassFillStrong
         ),
         border = CardDefaults.border(
-            border = Border(border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border), shape = RoundedCornerShape(10.dp)),
+            border = Border(border = BorderStroke(NuvioTheme.spacing.hairline, CinemaTokens.GlassEdge), shape = RoundedCornerShape(10.dp)),
             focusedBorder = Border(border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs), shape = RoundedCornerShape(10.dp))
         ),
         scale = CardDefaults.scale(focusedScale = 1.02f)
@@ -1565,180 +1530,14 @@ private fun LibraryDropdownPicker(
     onExpandedChange: (Boolean) -> Unit,
     onSelect: (LibraryOption) -> Unit
 ) {
-    if (LocalCinemaStyle.current) {
-        CinemaFilterPicker(
-            title, symbol, value, selectedValue, expanded, options,
-            onExpandedChange, onSelect, blockFocus = false,
-            modifier = modifier.then(
-                if (upFocusRequester != null) Modifier.focusProperties { up = upFocusRequester } else Modifier
-            )
+    CinemaFilterPicker(
+        title, symbol, value, selectedValue, expanded, options,
+        onExpandedChange, onSelect, blockFocus = false,
+        modifier = modifier.then(
+            if (upFocusRequester != null) Modifier.focusProperties { up = upFocusRequester } else Modifier
         )
-        return
-    }
-    var isFocused by remember { mutableStateOf(false) }
-    var anchorSize by remember { mutableStateOf(IntSize.Zero) }
-    // Seed focused option with the current selection so reopen highlights the right row
-    // even before focus lands (fixes #2848 / incomplete #2507 race on TV).
-    var focusedOptionValue by remember(expanded) {
-        mutableStateOf(if (expanded) selectedValue else null)
-    }
-    val selectedItemFocusRequester = remember { FocusRequester() }
-    val selectedBringIntoViewRequester = remember { BringIntoViewRequester() }
-
-    // Popup content attaches focus targets a few frames after expand. A fixed 50ms
-    // delay was flaky on TV and left focus on the first item for non-top selections.
-    LaunchedEffect(expanded, selectedValue) {
-        if (!expanded || selectedValue == null) return@LaunchedEffect
-        var focused = selectedItemFocusRequester.requestFocusAfterFrames(frames = 3)
-        var attempt = 0
-        while (!focused && attempt < 6) {
-            delay(32)
-            focused = runCatching { selectedItemFocusRequester.requestFocus() }.getOrDefault(false)
-            attempt++
-        }
-        if (!focused) return@LaunchedEffect
-        runCatching { selectedBringIntoViewRequester.bringIntoView() }
-        // Material DropdownMenu may still move initial focus to the first item after
-        // the popup settles; re-assert once so long lists keep the real selection.
-        delay(48)
-        if (runCatching { selectedItemFocusRequester.requestFocus() }.getOrDefault(false)) {
-            runCatching { selectedBringIntoViewRequester.bringIntoView() }
-        }
-    }
-
-    Box(modifier = modifier) {
-        Card(
-            onClick = { onExpandedChange(!expanded) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (upFocusRequester != null) {
-                        Modifier.focusProperties { up = upFocusRequester }
-                    } else {
-                        Modifier
-                    }
-                )
-                .onSizeChanged { anchorSize = it }
-                .onFocusChanged { isFocused = it.isFocused },
-            shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
-            colors = CardDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
-                focusedContainerColor = NuvioTheme.colors.FocusBackground
-            ),
-            border = CardDefaults.border(
-                border = androidx.tv.material3.Border(
-                    border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
-                    shape = RoundedCornerShape(14.dp)
-                ),
-                focusedBorder = androidx.tv.material3.Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                    shape = RoundedCornerShape(14.dp)
-                )
-            ),
-            scale = CardDefaults.scale(
-                focusedScale = 1.0f,
-                pressedScale = 1.0f
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NuvioTheme.colors.TextTertiary
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = value,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NuvioTheme.colors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        imageVector = if (expanded) CinemaGlyphs.ChevronUp else CinemaGlyphs.ChevronDown,
-                        contentDescription = if (expanded) stringResource(R.string.cd_collapse, title) else stringResource(R.string.cd_expand, title),
-                        tint = if (isFocused) NuvioTheme.colors.FocusRing else NuvioTheme.colors.TextSecondary
-                    )
-                }
-            }
-        }
-
-        NuvioDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = {
-                focusedOptionValue = null
-                onExpandedChange(false)
-            },
-            modifier = Modifier
-                .width(with(LocalDensity.current) { anchorSize.width.toDp() })
-                .heightIn(max = 320.dp)
-        ) {
-            options.forEach { option ->
-                val isSelected = option.value == selectedValue
-                val isOptionFocused = option.value == focusedOptionValue
-                val itemTextColor = com.nuvio.tv.ui.components.menuInk(isOptionFocused)
-                val itemBackgroundColor = com.nuvio.tv.ui.components.menuFill(isOptionFocused, isSelected)
-
-                DropdownMenuItem(
-                    modifier = Modifier
-                        .then(
-                            if (isSelected) {
-                                Modifier
-                                    .focusRequester(selectedItemFocusRequester)
-                                    .bringIntoViewRequester(selectedBringIntoViewRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .padding(horizontal = 6.dp, vertical = NuvioTheme.spacing.xxs)
-                        .background(
-                            color = itemBackgroundColor,
-                            shape = RoundedCornerShape(if (LocalCinemaStyle.current) 24.dp else 10.dp)
-                        )
-                        .semantics {
-                            // The current option is only distinguished by a background tint,
-                            // so expose the selection state explicitly.
-                            role = Role.RadioButton
-                            this.selected = isSelected
-                        }
-                        .onFocusChanged { state ->
-                            val hasFocus = state.isFocused || state.hasFocus
-                            focusedOptionValue = when {
-                                hasFocus -> option.value
-                                focusedOptionValue == option.value -> null
-                                else -> focusedOptionValue
-                            }
-                        }
-                        .cinemaFocusShape(RoundedCornerShape(if (LocalCinemaStyle.current) 24.dp else 10.dp)),
-                    text = {
-                        Text(
-                            text = option.label,
-                            color = itemTextColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    onClick = { onSelect(option) },
-                    colors = MenuDefaults.itemColors(
-                        textColor = itemTextColor,
-                        disabledTextColor = NuvioTheme.colors.TextDisabled
-                    )
-                )
-            }
-        }
-    }
+    )
 }
-
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -1754,27 +1553,17 @@ private fun LibraryActionsRow(
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
         if (showManageLists) {
-            Button(
+            GlassPill(
+                text = stringResource(R.string.library_manage_lists),
                 onClick = onManageLists,
-                enabled = !pending && !isSyncing,
-                colors = ButtonDefaults.colors(
-                    containerColor = NuvioTheme.colors.BackgroundCard,
-                    contentColor = NuvioTheme.colors.TextPrimary
-                )
-            ) {
-                Text(stringResource(R.string.library_manage_lists))
-            }
-        }
-        Button(
-            onClick = onRefresh,
-            enabled = !pending && !isSyncing,
-            colors = ButtonDefaults.colors(
-                containerColor = NuvioTheme.colors.BackgroundCard,
-                contentColor = NuvioTheme.colors.TextPrimary
+                enabled = !pending && !isSyncing
             )
-        ) {
-            Text(if (isSyncing) stringResource(R.string.library_syncing_btn) else stringResource(R.string.library_sync_btn))
         }
+        GlassPill(
+            text = if (isSyncing) stringResource(R.string.library_syncing_btn) else stringResource(R.string.library_sync_btn),
+            onClick = onRefresh,
+            enabled = !pending && !isSyncing
+        )
     }
 }
 

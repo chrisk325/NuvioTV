@@ -93,6 +93,8 @@ import com.nuvio.tv.reshaped.livetv.LiveTvUiState
 import com.nuvio.tv.ui.components.CinemaContextMenu
 import com.nuvio.tv.ui.components.CinemaMenuItem
 import com.nuvio.tv.ui.components.NuvioDialog
+import com.nuvio.tv.ui.components.glass
+import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.components.NuvioScrollDefaults
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -179,10 +181,10 @@ private val RowShape = RoundedCornerShape(14.dp)
 private val CategoryShape = RoundedCornerShape(10.dp)
 
 @Composable
-private fun panelColor() = NuvioTheme.colors.TextPrimary.copy(alpha = 0.035f)
+private fun panelColor() = Color.Black.copy(alpha = 0.26f)
 
 @Composable
-private fun panelBorder() = NuvioTheme.colors.TextPrimary.copy(alpha = 0.07f)
+private fun panelBorder() = NuvioTheme.colors.TextPrimary.copy(alpha = 0.12f)
 
 @Composable
 private fun Modifier.liveTvPanel(): Modifier = this
@@ -590,11 +592,11 @@ private fun LiveTvChipButton(text: String, selected: Boolean, onClick: () -> Uni
         modifier = Modifier.onFocusChanged { focused = it.isFocused },
         shape = CardDefaults.shape(LiveTvPillShape),
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.TextPrimary.copy(alpha = if (selected) 0.14f else 0.06f),
+            containerColor = Color.Transparent,
             focusedContainerColor = NuvioTheme.colors.TextPrimary,
         ),
         border = CardDefaults.border(
-            border = Border(BorderStroke(1.dp, NuvioTheme.colors.TextPrimary.copy(alpha = 0.10f)), shape = LiveTvPillShape),
+            border = Border.None,
             focusedBorder = Border.None,
         ),
         scale = CardDefaults.scale(focusedScale = 1.03f),
@@ -604,7 +606,9 @@ private fun LiveTvChipButton(text: String, selected: Boolean, onClick: () -> Uni
             style = MaterialTheme.typography.labelLarge,
             color = if (focused) Color.Black else NuvioTheme.colors.TextPrimary.copy(alpha = 0.9f),
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+            modifier = Modifier
+                .glass(LiveTvPillShape, if (selected) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill) { if (focused) 1f else 0f }
+                .padding(horizontal = 16.dp, vertical = 9.dp),
         )
     }
 }
@@ -980,8 +984,8 @@ private fun LiveTvBrowseChannelRow(
             },
         shape = CardDefaults.shape(RowShape),
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.TextPrimary.copy(alpha = if (previewing || moving) 0.09f else 0.045f),
-            focusedContainerColor = NuvioTheme.colors.TextPrimary.copy(alpha = 0.13f),
+            containerColor = NuvioTheme.colors.TextPrimary.copy(alpha = if (previewing || moving) 0.18f else 0.08f),
+            focusedContainerColor = NuvioTheme.colors.TextPrimary.copy(alpha = 0.24f),
         ),
         border = CardDefaults.border(
             border = Border(

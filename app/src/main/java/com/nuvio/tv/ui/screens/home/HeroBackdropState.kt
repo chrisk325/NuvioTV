@@ -17,6 +17,18 @@ object HeroBackdropState {
     var atmosphereUrl by mutableStateOf<String?>(null)
         private set
 
+    /** Artwork of Home's titles, for pages whose own content has none. */
+    var pageArtwork by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    /** One picture for a page that has none of its own yet. */
+    val fallbackArtwork: String?
+        get() = lastDisplayedUrl ?: pageArtwork.firstOrNull()
+
+    fun offerPageArtwork(urls: List<String>) {
+        if (urls.isNotEmpty() && urls != pageArtwork) pageArtwork = urls
+    }
+
     fun update(url: String?) {
         currentHeroBackdropUrl = url
         if (!url.isNullOrBlank()) {

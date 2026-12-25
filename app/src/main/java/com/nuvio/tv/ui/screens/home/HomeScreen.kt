@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.components.menuArtwork
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -109,6 +110,16 @@ fun HomeScreen(
         uiState.catalogRows.flatMap { row -> row.items }
     }
     com.nuvio.tv.core.cache.PosterCachePrefetchEffect(homePosterCacheItems)
+    LaunchedEffect(uiState.heroItems, uiState.catalogRows) {
+        HeroBackdropState.offerPageArtwork(
+            uiState.heroItems.asSequence()
+                .plus(uiState.catalogRows.asSequence().flatMap { it.items.asSequence() })
+                .mapNotNull { it.focusBackdropUrl() }
+                .distinct()
+                .take(com.nuvio.tv.ui.components.ARTWORK_PAGE_TITLES)
+                .toList()
+        )
+    }
     val heroBackgroundCacheTargets = remember(uiState.heroItems) {
         uiState.heroItems.mapNotNull { item ->
             item.backdropUrl?.takeIf { it.isNotBlank() }?.let { url ->

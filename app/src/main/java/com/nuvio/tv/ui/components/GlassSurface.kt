@@ -59,8 +59,22 @@ internal fun rememberButtonBackdrop(enabled: Boolean): HazeState? =
         !com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(LocalContext.current)
     ) remember { HazeState() } else null
 
-/** Blur just the artwork beneath a button. Its text and focus ring stay sharp. */
+/**
+ * Blur just the artwork beneath a button. Its text and focus ring stay sharp. On an [ArtworkPage]
+ * it is liquid glass.
+ */
 internal fun Modifier.buttonBlur(shape: Shape): Modifier = composed {
+    val page = LocalArtworkPage.current?.backdrop
+    if (page != null) {
+        // Kept, as a new one would build the glass again in every frame of a focus change.
+        val pill = remember(page, shape) {
+            Modifier.liquidGlass(
+                page, shape, tint = Color.Transparent,
+                blurRadius = 8.dp, refractionHeight = 12.dp, refractionAmount = 26.dp
+            )
+        }
+        return@composed this.then(pill)
+    }
     val source = LocalButtonBackdrop.current ?: return@composed this
     clip(shape).hazeEffect(state = source) {
         blurRadius = 24.dp

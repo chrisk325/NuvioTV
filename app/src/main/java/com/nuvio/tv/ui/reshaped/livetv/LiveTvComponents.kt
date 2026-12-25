@@ -3,7 +3,11 @@
 package com.nuvio.tv.ui.reshaped.livetv
 
 import android.view.KeyEvent
+import com.nuvio.tv.ui.components.GlassPill
+import com.nuvio.tv.ui.components.LocalArtworkPage
 import com.nuvio.tv.ui.components.cinemaFocusWithin
+import com.nuvio.tv.ui.components.glass
+import com.nuvio.tv.ui.theme.CinemaTokens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -77,7 +81,10 @@ import coil3.request.crossfade
 
 internal val LiveTvPillShape = RoundedCornerShape(100.dp)
 
-/** A compact pill button in the app's quiet style: a faint glass fill and hairline, white when focused. */
+/**
+ * A compact pill button in the app's quiet style: a faint glass fill and hairline, white when focused.
+ * On the Live TV page it is liquid glass.
+ */
 @Composable
 internal fun LiveTvPillButton(
     text: String,
@@ -88,6 +95,10 @@ internal fun LiveTvPillButton(
     icon: ImageVector? = null,
     iconDescription: String? = null,
 ) {
+    if (LocalArtworkPage.current != null) {
+        GlassPill(text, onClick, modifier, selected, enabled, icon, iconDescription)
+        return
+    }
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -148,7 +159,8 @@ internal fun LiveTvTextField(
     // The field keeps its own cursor; the text itself follows [value].
     var fieldValue by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     if (fieldValue.text != value) fieldValue = TextFieldValue(value, TextRange(value.length))
-    val shape = RoundedCornerShape(12.dp)
+    val onArtwork = LocalArtworkPage.current != null
+    val shape = RoundedCornerShape(if (onArtwork) 20.dp else 12.dp)
     Card(
         onClick = { inputFocusRequester.requestFocus(); keyboardController?.show() },
         modifier = modifier
@@ -178,17 +190,25 @@ internal fun LiveTvTextField(
             // Stays round the field's card while the text inside it is being edited.
             .cinemaFocusWithin(shape),
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.TextPrimary.copy(alpha = 0.05f),
-            focusedContainerColor = NuvioTheme.colors.TextPrimary.copy(alpha = 0.08f),
+            containerColor = if (onArtwork) Color.Transparent else NuvioTheme.colors.TextPrimary.copy(alpha = 0.05f),
+            focusedContainerColor = if (onArtwork) Color.Transparent else NuvioTheme.colors.TextPrimary.copy(alpha = 0.08f),
         ),
         border = CardDefaults.border(
-            border = Border(BorderStroke(1.dp, NuvioTheme.colors.TextPrimary.copy(alpha = 0.10f)), shape = shape),
+            border = if (onArtwork) Border.None else Border(BorderStroke(1.dp, NuvioTheme.colors.TextPrimary.copy(alpha = 0.10f)), shape = shape),
             focusedBorder = Border(NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs), shape = shape),
         ),
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1f),
     ) {
-        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+        Box(
+            modifier = (
+                if (onArtwork) {
+                    Modifier.fillMaxWidth().glass(shape, if (focused) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill)
+                } else {
+                    Modifier
+                }
+            ).padding(horizontal = 14.dp, vertical = 9.dp),
+        ) {
             BasicTextField(
                 value = fieldValue,
                 onValueChange = { next ->

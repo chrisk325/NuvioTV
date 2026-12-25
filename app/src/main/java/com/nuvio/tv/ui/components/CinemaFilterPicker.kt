@@ -88,7 +88,7 @@ internal fun CinemaLibraryTab(
 /**
  * A pill that opens its choices in a glass menu over it. With [wrapValue] the pill is as wide as
  * its value needs, up to the room it has; otherwise it fills the width it is given.
- * [overArtwork] makes it dark glass, to stay readable with pictures behind it.
+ * [overArtwork] makes it dark glass where pictures behind it cannot be blurred, to stay readable.
  */
 @Composable
 internal fun CinemaFilterPicker(
@@ -124,7 +124,8 @@ internal fun CinemaFilterPicker(
                 .graphicsLayer { scaleX = scale.value; scaleY = scaleX }
                 .glass(
                     RoundedCornerShape(50),
-                    if (overArtwork) CinemaTokens.GlassControl else CinemaTokens.GlassFill
+                    if (overArtwork && LocalArtworkPage.current?.backdrop == null) CinemaTokens.GlassControl
+                    else CinemaTokens.GlassFill
                 ) { light }
                 .onFocusChanged { focused = it.isFocused }
                 .focusProperties { canFocus = !blockFocus }

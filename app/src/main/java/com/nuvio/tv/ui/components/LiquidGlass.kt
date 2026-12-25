@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -30,15 +31,22 @@ internal fun rememberLiquidGlassBackdrop(): LayerBackdrop? =
     }
 
 /** Kyant liquid glass: blurred, richer in colour and, from Android 13, bent at the edges. */
-internal fun Modifier.liquidGlass(backdrop: LayerBackdrop, shape: Shape, tint: Color): Modifier = drawBackdrop(
+internal fun Modifier.liquidGlass(
+    backdrop: LayerBackdrop,
+    shape: Shape,
+    tint: Color,
+    blurRadius: Dp = 16.dp,
+    refractionHeight: Dp = 24.dp,
+    refractionAmount: Dp = 56.dp
+): Modifier = drawBackdrop(
     backdrop = backdrop,
     shape = { shape },
     effects = {
         vibrancy()
-        blur(16.dp.toPx())
+        blur(blurRadius.toPx())
         lens(
-            refractionHeight = 24.dp.toPx().coerceAtMost(size.minDimension / 2f),
-            refractionAmount = 56.dp.toPx()
+            refractionHeight = refractionHeight.toPx().coerceAtMost(size.minDimension / 2f),
+            refractionAmount = refractionAmount.toPx()
         )
     },
     highlight = { Highlight.Default },

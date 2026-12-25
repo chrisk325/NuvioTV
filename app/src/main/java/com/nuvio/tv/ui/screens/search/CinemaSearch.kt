@@ -5,7 +5,9 @@ import com.nuvio.tv.ui.screens.detail.CinemaShelf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.nuvio.tv.ui.components.ArtworkPage
 import com.nuvio.tv.ui.components.focusBackdropUrl
+import com.nuvio.tv.ui.components.glass
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -351,10 +353,13 @@ internal fun CinemaSearchPage(
     var backdropItem by remember { mutableStateOf<MetaPreview?>(null) }
     LaunchedEffect(searching) { if (!searching) backdropItem = null }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(CinemaTokens.Page)
+    ArtworkPage(
+        background = {
+            com.nuvio.tv.ui.components.CinemaFocusBackdrop(
+                remember(backdropItem) { backdropItem?.focusBackdropUrl() }
+            )
+        },
+        modifier = Modifier
             .onPreviewKeyEvent { event ->
                 // A real keyboard types straight into the search.
                 val native = event.nativeKeyEvent
@@ -374,9 +379,6 @@ internal fun CinemaSearchPage(
                 true
             }
     ) {
-        com.nuvio.tv.ui.components.CinemaFocusBackdrop(
-            remember(backdropItem) { backdropItem?.focusBackdropUrl() }
-        )
         Box(
             Modifier
                 .fillMaxSize()
@@ -1113,33 +1115,35 @@ private fun Filters(
     ) {
         val rule = Modifier.padding(top = 19.dp).weight(1f).height(1.dp).background(Hairline)
         Box(rule)
-        Row(
-            modifier
-                .height(39.dp)
-                .searchShadow(RoundedCornerShape(19.5.dp), CinemaTokens.RowFill, platter = true)
-                .background(CinemaTokens.RowFill, RoundedCornerShape(19.5.dp))
-                .padding(3.dp)
-                .focusGroup()
-        ) {
-            SearchFilter.entries.forEachIndexed { index, entry ->
-                Plate(
-                    requester = requester("filter:${entry.name}"),
-                    onClick = {},
-                    shape = RoundedCornerShape(16.5.dp),
-                    rest = if (entry == filter) Chosen else Color.Transparent,
-                    focusedColor = Lit,
-                    onFocus = { onFilter(entry) },
-                    modifier = Modifier
-                        .then(if (index == 0) Modifier.onMove(startKey(), toKeys) else Modifier)
-                        .fillMaxHeight()
-                ) { focused ->
-                    Text(
-                        stringResource(entry.label),
-                        style = cinemaText(13.5f, 17f, FontWeight.Bold),
-                        color = if (focused) CinemaTokens.TextOnLight else Color.White,
-                        maxLines = 1,
-                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 15.dp)
-                    )
+        Box(modifier.height(39.dp)) {
+            // Behind the tabs, not around them: glass clips what it holds, and a focused tab grows.
+            Box(Modifier.matchParentSize().glass(RoundedCornerShape(19.5.dp), CinemaTokens.GlassFill))
+            Row(
+                Modifier
+                    .fillMaxHeight()
+                    .padding(3.dp)
+                    .focusGroup()
+            ) {
+                SearchFilter.entries.forEachIndexed { index, entry ->
+                    Plate(
+                        requester = requester("filter:${entry.name}"),
+                        onClick = {},
+                        shape = RoundedCornerShape(16.5.dp),
+                        rest = if (entry == filter) Chosen else Color.Transparent,
+                        focusedColor = Lit,
+                        onFocus = { onFilter(entry) },
+                        modifier = Modifier
+                            .then(if (index == 0) Modifier.onMove(startKey(), toKeys) else Modifier)
+                            .fillMaxHeight()
+                    ) { focused ->
+                        Text(
+                            stringResource(entry.label),
+                            style = cinemaText(13.5f, 17f, FontWeight.Bold),
+                            color = if (focused) CinemaTokens.TextOnLight else Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 15.dp)
+                        )
+                    }
                 }
             }
         }

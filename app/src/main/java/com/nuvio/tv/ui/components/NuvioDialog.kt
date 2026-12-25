@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,14 +73,14 @@ fun NuvioDialog(
         if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.PanelRadius else containerCornerRadius
     )
     val v2 = com.nuvio.tv.ui.v2.appearance.LocalV2Appearance.current != null
-    val glass = rememberGlassSnapshot(active = cinema)
-    val backgroundModifier = if (cinema) {
+    // Blurred glass in every layout, except where a dialog brings a background of its own.
+    val glassy = cinema || (!v2 && containerBrush == null)
+    val glass = rememberGlassSnapshot(active = glassy)
+    val backgroundModifier = if (glassy) {
         Modifier.glassPanel(glass, containerShape)
-    } else if (v2 && containerBrush == null) {
+    } else if (containerBrush == null) {
         // Nuvio V2: dialogs use the modal glass material of the selected visual style.
         Modifier.nuvioGlass(GlassRole.MODAL, shape = containerShape)
-    } else if (containerBrush == null) {
-        Modifier.background(NuvioTheme.colors.BackgroundElevated, containerShape)
     } else {
         Modifier.background(containerBrush, containerShape)
     }
@@ -102,10 +103,10 @@ fun NuvioDialog(
                 .width(width)
                 .heightIn(max = maxDialogHeight)
                 .then(if (menuBounce) Modifier.menuPopIn() else Modifier.cinemaPopIn())
-                .then(if (cinema) Modifier else Modifier.clip(containerShape))
+                .then(if (glassy) Modifier else Modifier.clip(containerShape))
                 .then(backgroundModifier)
                 .then(
-                    if (cinema || (v2 && containerBorderColor == null)) {
+                    if (cinema || containerBorderColor == null && (v2 || glassy)) {
                         Modifier
                     } else {
                         Modifier.border(
@@ -173,7 +174,8 @@ internal fun NuvioDialogWindow(
     content: @Composable () -> Unit
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        CinemaMenuScroll(content)
+        // A window of its own: the artwork of the page beneath cannot be sampled from here.
+        CompositionLocalProvider(LocalArtworkPage provides null) { CinemaMenuScroll(content) }
     }
 }
 
@@ -204,19 +206,13 @@ internal fun NuvioDropdownMenu(
 ) {
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val corner = if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.PanelRadius else 14.dp
-    val fill = NuvioTheme.colors.BackgroundCard
-    val border = NuvioTheme.colors.Border
-    val borderWidth = NuvioTheme.spacing.hairline
     CinemaMenuScroll {
         MenuPopup(expanded = expanded, onDismissRequest = onDismissRequest, offset = offset) { growth ->
             // Taken here, so that it lasts until the menu has finished closing.
-            val glass = rememberGlassSnapshot(cinema)
+            val glass = rememberGlassSnapshot(true)
             Column(
                 modifier = modifier
-                    .then(
-                        if (cinema) Modifier.glassMenuPanel(glass, corner, growth)
-                        else Modifier.menuGrowth(growth, corner, border, borderWidth) { drawMenuFill(fill) }
-                    )
+                    .glassMenuPanel(glass, corner, growth)
                     // As wide as the longest row, so that rows can fill the width.
                     .width(IntrinsicSize.Max)
                     .verticalScroll(rememberScrollState())

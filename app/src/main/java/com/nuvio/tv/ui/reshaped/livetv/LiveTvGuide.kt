@@ -90,10 +90,11 @@ import kotlin.math.roundToInt
 private val MINUTE_WIDTH = 6.dp
 private val ROW_HEIGHT = 56.dp
 private val CHANNEL_COLUMN = 220.dp
-private val CELL = Color(0xFF1A1A1D)
-private val CELL_PAST = Color(0xFF141416)
-private val CELL_NOW = Color(0xFF26262A)
-private val CHANNEL_SELECTED = Color(0xFF2C2C31)
+// See-through, over the page's blurred artwork.
+private val CELL = Color.White.copy(alpha = 0.10f)
+private val CELL_PAST = Color.White.copy(alpha = 0.05f)
+private val CELL_NOW = Color.White.copy(alpha = 0.20f)
+private val CHANNEL_SELECTED = Color.White.copy(alpha = 0.22f)
 private val NOW_LINE = Color.White.copy(alpha = 0.55f)
 /** The space between two cells of a row. */
 private val CELL_GAP = 4.dp
