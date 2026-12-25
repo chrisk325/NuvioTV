@@ -35,6 +35,9 @@ enum class ThemeMusicSource(internal val lookupTimeoutMs: Long) {
     /** The full theme picked by the ThemerrDB community, played from YouTube. */
     THEMERR(lookupTimeoutMs = 10_000L),
 
+    /** The theme of the film's series, for when the film has none of its own or it cannot be played. */
+    THEMERR_COLLECTION(lookupTimeoutMs = 10_000L),
+
     /** A short preview clip of the soundtrack's main theme from the iTunes store. */
     ITUNES(lookupTimeoutMs = 6_000L)
 }
@@ -99,7 +102,10 @@ class ThemeMusicService @Inject constructor(
     ): Lookup? = try {
         withTimeoutOrNull(source.lookupTimeoutMs) {
             when (source) {
-                ThemeMusicSource.THEMERR -> fullTheme(tmdbId, isMovie)
+                ThemeMusicSource.THEMERR ->
+                    fullTheme { themerrVideo(if (isMovie) "movies" else "tv_shows", tmdbId) }
+                ThemeMusicSource.THEMERR_COLLECTION ->
+                    fullTheme { if (isMovie) collectionVideo(tmdbId) else null }
                 ThemeMusicSource.ITUNES -> Lookup(soundtrackPreview(tmdbId, title, year, isMovie), SETTLED)
             }
         }
@@ -112,19 +118,15 @@ class ThemeMusicService @Inject constructor(
         null
     }
 
-    private suspend fun fullTheme(tmdbId: Int, isMovie: Boolean): Lookup {
+    private suspend fun fullTheme(findVideo: suspend () -> String?): Lookup {
         if (!AppFeaturePolicy.youTubeTrailerPlaybackEnabled) return Lookup(null, SETTLED)
-        val youtubeUrl = if (isMovie) {
-            // A new film often has no theme of its own yet, while its series does.
-            themerrVideo("movies", tmdbId)
-                ?: movieCollectionId(tmdbId)?.let { themerrVideo("movie_collections", it) }
-        } else {
-            themerrVideo("tv_shows", tmdbId)
-        }
-        if (youtubeUrl == null) return Lookup(null, SETTLED)
+        val youtubeUrl = findVideo() ?: return Lookup(null, SETTLED)
         val audioUrl = youTubeExtractor.extractAudioUrl(youtubeUrl)
         return Lookup(audioUrl, if (audioUrl == null) FAILURE_PAUSE else STREAM_LIFETIME)
     }
+
+    private suspend fun collectionVideo(tmdbId: Int): String? =
+        movieCollectionId(tmdbId)?.let { themerrVideo("movie_collections", it) }
 
     /** The YouTube link of a ThemerrDB entry, or null when the title is not listed. */
     private suspend fun themerrVideo(category: String, tmdbId: Int): String? =
