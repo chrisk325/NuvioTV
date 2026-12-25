@@ -12,13 +12,11 @@ import com.nuvio.tv.ui.screens.detail.CinemaShelf
 import com.nuvio.tv.ui.components.cinemaFill
 import com.nuvio.tv.ui.components.CinemaFilterOption as DiscoverOption
 import com.nuvio.tv.ui.components.CinemaFilterPicker
-import com.nuvio.tv.ui.components.FilterChoices
 import com.nuvio.tv.ui.util.dpadRepeatThrottle
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
 import android.view.KeyEvent as AndroidKeyEvent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -39,9 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -67,7 +63,6 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -80,9 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,8 +84,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import com.nuvio.tv.ui.theme.CinemaDevice
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
-import com.nuvio.tv.ui.util.contentTextDirection
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -100,7 +91,6 @@ import androidx.tv.material3.Border
 import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.ui.res.stringResource
@@ -382,99 +372,11 @@ private fun DiscoverDropdownPicker(
     blockFocus: Boolean = false,
     minMenuWidth: Dp = 200.dp
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val cinema = LocalCinemaStyle.current
-    if (cinema) {
-        CinemaFilterPicker(
-            title, symbol, value, selectedValue, expanded, options,
-            onExpandedChange, onSelect, blockFocus, modifier,
-            wrapValue = true, overArtwork = true, minMenuWidth = minMenuWidth
-        )
-        return
-    }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 520f),
-        label = "discoverChevronMotion"
+    CinemaFilterPicker(
+        title, symbol, value, selectedValue, expanded, options,
+        onExpandedChange, onSelect, blockFocus, modifier,
+        wrapValue = true, overArtwork = true, minMenuWidth = minMenuWidth
     )
-    val focusScale by animateFloatAsState(
-        targetValue = if (isFocused) 1.035f else 1f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f),
-        label = "discoverPickerFocus"
-    )
-    var bounds by remember { mutableStateOf(Rect.Zero) }
-    Box(modifier = modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
-        Card(
-            onClick = { if (options.isNotEmpty()) onExpandedChange(true) },
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = focusScale
-                    scaleY = focusScale
-                }
-                .onFocusChanged { state ->
-                    isFocused = state.isFocused
-                }
-                .then(
-                    if (blockFocus) Modifier.focusProperties { canFocus = false }
-                    else Modifier
-                ),
-            shape = CardDefaults.shape(shape = RoundedCornerShape(14.dp)),
-            colors = CardDefaults.colors(
-                containerColor = cinemaFill(NuvioTheme.colors.BackgroundCard),
-                focusedContainerColor = NuvioTheme.colors.FocusBackground
-            ),
-            border = CardDefaults.border(
-                border = Border(
-                    border = BorderStroke(NuvioTheme.spacing.hairline, NuvioTheme.colors.Border),
-                    shape = RoundedCornerShape(14.dp)
-                ),
-                focusedBorder = Border(
-                    border = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs),
-                    shape = RoundedCornerShape(14.dp)
-                )
-            ),
-            scale = CardDefaults.scale(
-                focusedScale = 1.0f,
-                pressedScale = 1.0f
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)
-            ) {
-                Text(
-                    text = title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NuvioTheme.colors.TextTertiary
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = value,
-                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            textDirection = value.contentTextDirection()
-                        ),
-                        color = NuvioTheme.colors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        imageVector = CinemaGlyphs.ChevronDown,
-                        contentDescription = if (expanded) stringResource(R.string.cd_collapse, title) else stringResource(R.string.cd_expand, title),
-                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevronRotation },
-                        tint = if (isFocused) NuvioTheme.colors.FocusRing else NuvioTheme.colors.TextSecondary
-                    )
-                }
-            }
-        }
-
-        // The menu is its own window with real focus on its rows, unlike a popup drawn in place.
-        if (expanded && options.isNotEmpty()) {
-            FilterChoices(title, options, selectedValue, bounds, { onExpandedChange(false) }, onSelect, minMenuWidth)
-        }
-    }
 }
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)

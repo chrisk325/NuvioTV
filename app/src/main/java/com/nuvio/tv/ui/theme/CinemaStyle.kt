@@ -82,7 +82,6 @@ object CinemaTokens {
     fun menuFocus(focused: Boolean) = if (focused) tween<Float>(75, easing = easeIn)
         else tween<Float>(150, easing = easeOut)
     val heroDot = tween<Float>(280, easing = easeOut)
-    val choiceExpand = travel(25f, 185f)
     val choicePress = travel(50f, 300f)
     val choiceRelease = travel(20f, 150f)
     fun choiceCheckAlpha(progress: Float) = ((progress - 0.7f) / 0.3f).coerceIn(0f, 1f)

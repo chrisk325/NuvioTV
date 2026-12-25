@@ -482,12 +482,7 @@ internal fun CinemaMoreMenu(
         startKey = if (speeds) null else "start",
         modifier = modifier
             .padding(end = cinemaMenuInset(0), bottom = CinemaMenuLift)
-            .graphicsLayer {
-                alpha = grow.value
-                scaleX = 0.9f + 0.1f * grow.value
-                scaleY = scaleX
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.9f, 1f)
-            }
+            .graphicsLayer { alpha = grow.value }
     )
 }
 

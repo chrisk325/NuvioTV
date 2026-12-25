@@ -1363,6 +1363,7 @@ fun SeasonOptionsDialog(
     }
 
     NuvioDialog(
+        menuBounce = true,
         onDismiss = onDismiss,
         title = if (season == 0) stringResource(R.string.episodes_specials) else stringResource(R.string.episodes_season, season),
         subtitle = stringResource(R.string.episodes_season_actions)

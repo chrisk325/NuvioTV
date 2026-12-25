@@ -53,7 +53,6 @@ class CinemaMotionTest {
 
     @Test
     fun choiceCheckmarkAppearsOnlyAtTheEndOfExpansion() {
-        checkSpring(CinemaTokens.choiceExpand, 25f, 185f)
         checkSpring(CinemaTokens.choicePress, 50f, 300f)
         checkSpring(CinemaTokens.choiceRelease, 20f, 150f)
         assertEquals(0f, CinemaTokens.choiceCheckAlpha(0.7f), 0.001f)

@@ -1010,6 +1010,7 @@ internal fun <T> SettingsSingleChoiceDialog(
     }
 
     NuvioDialog(
+        menuBounce = true,
         onDismiss = onDismiss,
         title = title,
         subtitle = subtitle,
@@ -1118,6 +1119,7 @@ internal fun <T> SettingsMultiChoiceDialog(
     }
 
     NuvioDialog(
+        menuBounce = true,
         onDismiss = onDismiss,
         title = title,
         subtitle = subtitle,

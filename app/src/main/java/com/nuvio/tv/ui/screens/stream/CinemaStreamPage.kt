@@ -905,7 +905,7 @@ private fun SourceMenuPanel(
     val which = menu ?: last ?: return
     val open = animateFloatAsState(
         if (menu != null && last != null) 1f else 0f,
-        tween(if (menu != null) 220 else 140),
+        tween(if (menu != null) 80 else 180),
         label = "sourceMenu",
         finishedListener = { if (it == 0f) last = null }
     )
@@ -917,16 +917,11 @@ private fun SourceMenuPanel(
         rows = rows(which),
         open = menu != null,
         width = 226.dp,
+        growsFrom = TransformOrigin(0.8f, 0f),
         modifier = Modifier
             .padding(top = 100.dp)
             .offset { IntOffset((right - width).roundToInt(), 0) }
-            .graphicsLayer {
-                alpha = open.value
-                val scale = 0.94f + 0.06f * open.value
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(0.8f, 0f)
-            }
+            .graphicsLayer { alpha = open.value }
     )
 }
 

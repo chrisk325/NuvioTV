@@ -591,10 +591,17 @@ fun LiveTvScreen(
         browse.focusedUrl = channel.streamUrl
         setListView(false)
     }
-    Box(
+    // On Demand's own posters; channels have no artwork, so their page borrows Home's.
+    var vodArtwork by remember { mutableStateOf(emptyList<String>()) }
+    com.nuvio.tv.ui.components.ArtworkPage(
+        background = {
+            com.nuvio.tv.ui.components.CyclingArtworkBackdrop(
+                vodArtwork.takeIf { section == LiveTvSection.OnDemand && it.isNotEmpty() }
+                    ?: com.nuvio.tv.ui.screens.home.HeroBackdropState.pageArtwork
+            )
+        },
+        startInset = com.nuvio.tv.LocalRootContentInset.current,
         modifier = Modifier
-            .fillMaxSize()
-            .background(NuvioTheme.colors.Background)
             .onFocusChanged { screenFocused = it.hasFocus }
             .onPreviewKeyEvent { event ->
                 if (event.key != Key.Guide) return@onPreviewKeyEvent false
@@ -618,6 +625,7 @@ fun LiveTvScreen(
                     onSection = openSection,
                     onPlay = launchVod,
                     onAddSource = { showSourceDialog = true },
+                    onArtwork = { vodArtwork = it },
                     modifier = pageModifier,
                 )
             }

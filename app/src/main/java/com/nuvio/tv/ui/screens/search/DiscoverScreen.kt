@@ -4,19 +4,15 @@ import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.focusBackdropUrl
-import com.nuvio.tv.ui.v2.appearance.v2PageAtmosphere
+import com.nuvio.tv.ui.components.ArtworkPage
 import com.nuvio.tv.ui.theme.CinemaGlyphs
-import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.screens.library.LibraryPoster
 import com.nuvio.tv.ui.screens.library.LibraryTop
 
-import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -108,18 +104,20 @@ fun DiscoverScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(
-                if (cinema) Modifier.background(CinemaTokens.Page)
-                else Modifier.v2PageAtmosphere(NuvioTheme.colors.Background)
-            )
-    ) {
-        if (cinema) {
-            // The focused title's picture, blurred, behind the grid.
+    val filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
+    // Another selection starts at the top; coming back from a title keeps the place.
+    val gridState = key(filterKey) { com.nuvio.tv.ui.components.rememberPosterGridState() }
+    ArtworkPage(
+        background = {
+            // The focused title's picture, blurred, and over it the drifting posters. The filters are
+            // glass over both.
             DiscoverFocusBackdrop(uiState.discoverResults, focusedItemIndex)
-        }
+            if (uiState.discoverLocation != DiscoverLocation.OFF) {
+                DiscoverPosterWall(uiState, filterKey, gridState, showsTitle = showBuiltInHeader)
+            }
+        },
+        startInset = startInset
+    ) {
         if (uiState.discoverLocation == DiscoverLocation.OFF) {
             EmptyScreenState(
                 title = stringResource(R.string.discover_disabled_title),
@@ -127,10 +125,6 @@ fun DiscoverScreen(
                 icon = CinemaGlyphs.Search
             )
         } else {
-            val filterKey = "${uiState.selectedDiscoverType}|${uiState.selectedDiscoverCatalogKey}|${uiState.selectedDiscoverGenre}"
-            // Another selection starts at the top; coming back from a title keeps the place.
-            val gridState = key(filterKey) { com.nuvio.tv.ui.components.rememberPosterGridState() }
-            DiscoverPosterWall(uiState, filterKey, gridState, startInset, showsTitle = showBuiltInHeader)
             DiscoverSection(
                 feed = remember(viewModel) {
                     com.nuvio.tv.ui.screens.detail.CinemaFeed(
@@ -199,7 +193,7 @@ fun DiscoverScreen(
 private fun DiscoverFocusBackdrop(items: List<MetaPreview>, focusedItemIndex: () -> Int) {
     val index = focusedItemIndex()
     com.nuvio.tv.ui.components.CinemaFocusBackdrop(
-        remember(items, index) { items.getOrNull(index)?.focusBackdropUrl() }
+        remember(items, index) { items.getOrNull(index)?.focusBackdropUrl() } ?: HeroBackdropState.fallbackArtwork
     )
 }
 
@@ -209,7 +203,6 @@ private fun DiscoverPosterWall(
     uiState: SearchUiState,
     filterKey: String,
     gridState: LazyGridState,
-    startInset: Dp,
     showsTitle: Boolean
 ) {
     val context = LocalContext.current
@@ -223,7 +216,6 @@ private fun DiscoverPosterWall(
         lightweight = CinemaDevice.isLowEnd(context),
         pageScrolling = remember(gridState) { { gridState.isScrollInProgress } },
         modifier = Modifier
-            .bleed(start = startInset)
             .fillMaxWidth()
             .height(if (showsTitle) DiscoverWallWithTitle else DiscoverWall)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

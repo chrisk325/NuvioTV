@@ -656,6 +656,8 @@ internal fun LiveTvOnDemandPage(
     onSection: (LiveTvSection) -> Unit,
     onPlay: (LiveTvVodPlayback) -> Unit,
     onAddSource: () -> Unit,
+    /** The posters shown, for the page's background. */
+    onArtwork: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val vodSources = remember(uiState.sources) { uiState.vodSources() }
@@ -688,6 +690,15 @@ internal fun LiveTvOnDemandPage(
         value = withContext(Dispatchers.Default) {
             filterLiveTvVodItems(catalog?.items.orEmpty(), categoryId, query)
         }
+    }
+    LaunchedEffect(items) {
+        onArtwork(
+            items.asSequence()
+                .mapNotNull { it.posterUrl?.takeIf(String::isNotBlank) }
+                .distinct()
+                .take(com.nuvio.tv.ui.components.ARTWORK_PAGE_TITLES)
+                .toList()
+        )
     }
 
     Column(modifier = modifier.fillMaxSize().backToChannels { onSection(LiveTvSection.Channels) }) {

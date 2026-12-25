@@ -99,6 +99,7 @@ fun PosterOptionsDialog(
     }
 
     NuvioDialog(
+        menuBounce = true,
         onDismiss = onDismiss,
         title = title,
         subtitle = stringResource(R.string.home_poster_dialog_subtitle)

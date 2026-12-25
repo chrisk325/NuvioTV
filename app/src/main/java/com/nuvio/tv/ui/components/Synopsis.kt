@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -165,12 +166,18 @@ fun SynopsisDescription(
     }
 }
 
+private val SynopsisGlassShape = RoundedCornerShape(28.dp)
+
 @Composable
 fun SynopsisOverlay(
     title: String,
     description: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** Puts the text on a sheet of liquid glass over the blurred page. */
+    liquidGlass: Boolean = false
 ) {
+    val page = rememberGlassSnapshot(active = liquidGlass)
+    val backdrop = if (liquidGlass) rememberLiquidGlassBackdrop() else null
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     val contentFocusRequester = remember { FocusRequester() }
@@ -218,22 +225,35 @@ fun SynopsisOverlay(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         AmbientDialogEffect(onDismiss)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF070707),
-                            Color(0xFF101010),
-                            Color(0xFF151515)
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF070707),
+                                Color(0xFF101010),
+                                Color(0xFF151515)
+                            )
                         )
                     )
-                )
-                .padding(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xl)
-        ) {
+                    .then(if (liquidGlass) Modifier.pageStill(page) else Modifier)
+            )
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xl)
+                    .then(
+                        when {
+                            backdrop != null ->
+                                Modifier.liquidGlass(backdrop, SynopsisGlassShape, tint = Color.Black.copy(alpha = 0.35f))
+                            liquidGlass -> Modifier.glassPanel(page, SynopsisGlassShape)
+                            else -> Modifier
+                        }
+                    )
+                    .then(if (liquidGlass) Modifier.padding(NuvioTheme.spacing.xl) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
             ) {
                 Text(

@@ -325,7 +325,8 @@ internal fun EpisodeOptionsOverlay(
         com.nuvio.tv.ui.components.SynopsisOverlay(
             title = listOfNotNull(episodeLabel, title).filter { it.isNotBlank() }.joinToString(" · "),
             description = description,
-            onDismiss = { showFullDescription = false }
+            onDismiss = { showFullDescription = false },
+            liquidGlass = true
         )
     }
     // Cinema mode: the same glass pop-up menu as a held poster, grown out of the episode card.
