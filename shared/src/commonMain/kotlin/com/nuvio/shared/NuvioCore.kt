@@ -984,7 +984,7 @@ class NuvioCore(
      * Up next entries have no position (durationMs 0).
      */
     fun continueWatching(): List<WatchProgress> {
-        // One card per title (its latest video); finished ones (90 %, or marked watched after most
+        // One card per title (its latest video); finished ones (played up to the watched setting, or marked watched after most
         // of it played) leave, and their next episode shows as up next instead.
         val inProgress = watchProgress.entries.value
             .groupBy { it.contentId }
@@ -1521,15 +1521,21 @@ class NuvioCore(
         upNext.value = upNext.value.filterNot { it.contentId == contentId }
     }
 
+    /** The point (0–1) at which something played here is marked watched. */
+    private val watchedFraction: Double get() = settings.watchedThresholdPercent / 100.0
+
+    /** False for a tracker's paused entry past 90 % that the user's later watched point still counts as unfinished. */
+    private fun remoteFinished(remote: WatchProgress): Boolean? =
+        false.takeIf { remote.fraction >= WatchProgress.COMPLETED_THRESHOLD && remote.fraction < watchedFraction }
+
     /** Tracker playback entry → local progress, unless older than local or than a dismissal. */
     private fun mergeRemoteProgress(remote: WatchProgress) {
         if (remote.updatedAtMs <= (dismissedProgress[remote.contentId] ?: 0L)) return
         val local = watchProgress.progressFor(remote.videoId)
         if (local == null || local.updatedAtMs < remote.updatedAtMs) {
-            watchProgress.update(
-                local?.let { remote.copy(durationMs = it.durationMs, positionMs = (it.durationMs * remote.fraction).toLong()) }
-                    ?: remote
-            )
+            val entry = local?.let { remote.copy(durationMs = it.durationMs, positionMs = (it.durationMs * remote.fraction).toLong()) }
+                ?: remote
+            watchProgress.update(entry.copy(finished = remoteFinished(remote)))
         }
     }
 
@@ -1549,9 +1555,10 @@ class NuvioCore(
                 remote.updatedAtMs > (dismissedProgress[remote.contentId] ?: 0L) &&
                 (watchProgress.progressFor(remote.videoId)?.updatedAtMs ?: 0L) < remote.updatedAtMs
         }.map { remote ->
-            watchProgress.progressFor(remote.videoId)?.let { local ->
+            val entry = watchProgress.progressFor(remote.videoId)?.let { local ->
                 remote.copy(durationMs = local.durationMs, positionMs = (local.durationMs * remote.fraction).toLong())
             } ?: remote
+            entry.copy(finished = remoteFinished(remote))
         }
         val removed = previous.filterKeys { it !in now }.filter { (videoId, reportedAt) ->
             // Only what the server put there, and not watched here after the server's last report.
@@ -1581,7 +1588,7 @@ class NuvioCore(
         if (progress.fraction < WatchProgress.WATCHED_FINISHED_FRACTION) return progress
         val watchedHere = watched.isWatched(progress.videoId) ||
             (progress.contentType == "movie" && watched.isWatched("movie:${progress.contentId}"))
-        return if (watchedHere) progress.copy(positionMs = progress.durationMs) else progress
+        return if (watchedHere) progress.copy(positionMs = progress.durationMs, finished = true) else progress
     }
 
     /** The subtitle choice remembered for a series / movie (the player's own JSON), per profile. */
@@ -1601,7 +1608,8 @@ class NuvioCore(
         durationMs: Long
     ) {
         if (durationMs <= 0) return
-        if (positionMs.toDouble() / durationMs >= WatchProgress.COMPLETED_THRESHOLD) {
+        val finished = positionMs.toDouble() / durationMs >= watchedFraction
+        if (finished) {
             val video = meta.videos.firstOrNull { it.id == videoId }
             watched.mark(watchedKey(meta, video), true)
             queueNextEpisode(meta, video)
@@ -1621,7 +1629,8 @@ class NuvioCore(
                 positionMs = positionMs,
                 durationMs = durationMs,
                 updatedAtMs = currentTimeMillis(),
-                thumbnail = if (meta.isSeriesLike) meta.videos.firstOrNull { it.id == videoId }?.thumbnail else null
+                thumbnail = if (meta.isSeriesLike) meta.videos.firstOrNull { it.id == videoId }?.thumbnail else null,
+                finished = finished
             )
         )
         // Jellyfin / Emby: a progress report at most every 30 s while playing.
@@ -1741,7 +1750,9 @@ class NuvioCore(
 
     /**
      * Player events → scrobbling. [action] is "start", "pause" or "stop"; [progressPercent] 0–100.
-     * A stop at ≥ 80 % (Trakt's own threshold) marks the item watched everywhere.
+     * A stop past the user's watched point marks the item watched everywhere. The trackers count a
+     * stop from 80 % as watched by themselves, so an earlier watched point is reported to them as
+     * far enough, and a stop past 80 % but before a later one as a pause (which keeps the position).
      */
     fun reportPlayback(meta: Meta, video: Video?, action: String, progressPercent: Double) {
         val media = TrackedMedia.from(meta, video)
@@ -1750,6 +1761,12 @@ class NuvioCore(
             "pause" -> ScrobbleAction.PAUSE
             else -> ScrobbleAction.STOP
         }
+        // Also done: marked watched already ("Next episode" pressed in the credits), nearly all played.
+        val done = scrobble == ScrobbleAction.STOP && (progressPercent >= settings.watchedThresholdPercent ||
+            (progressPercent >= WatchProgress.WATCHED_FINISHED_FRACTION * 100 && isWatched(meta, video)))
+        val trackerAction = if (scrobble == ScrobbleAction.STOP && !done &&
+            progressPercent >= WatchProgress.WATCHED_FINISHED_FRACTION * 100) ScrobbleAction.PAUSE else scrobble
+        val trackerPercent = if (done) maxOf(progressPercent, WatchProgress.COMPLETED_THRESHOLD * 100) else progressPercent
         if (mediaServers.servers.isNotEmpty()) {
             val videoId = video?.id ?: meta.defaultVideoId
             val saved = watchProgress.progressFor(videoId)
@@ -1762,7 +1779,7 @@ class NuvioCore(
             serverReportedAt[videoId] = currentTimeMillis()
             scope.launch {
                 reportToServers(meta, video, videoId, event, positionMs, paused = scrobble == ScrobbleAction.PAUSE)
-                if (scrobble == ScrobbleAction.STOP && progressPercent >= 90.0) {
+                if (done) {
                     runCatching {
                         mediaServers.setPlayed(meta.id, meta.imdbId, meta.isSeriesLike && video != null, videoId,
                             video?.season, video?.episode, true)
@@ -1771,13 +1788,13 @@ class NuvioCore(
             }
         }
         scope.launch {
-            runCatching { trakt.scrobble(media, scrobble, progressPercent) }
-            runCatching { simkl.scrobble(media, scrobble, progressPercent) }
-            runCatching { mdbListTracker.scrobble(media, scrobble, progressPercent) }
+            runCatching { trakt.scrobble(media, trackerAction, trackerPercent) }
+            runCatching { simkl.scrobble(media, trackerAction, trackerPercent) }
+            runCatching { mdbListTracker.scrobble(media, trackerAction, trackerPercent) }
             if (scrobble == ScrobbleAction.STOP && cloud.isSignedIn) {
                 runCatching { cloud.pushProgress(watchProgress.entries.value.filter { it.contentId == meta.id }.take(5)) }
             }
-            if (scrobble == ScrobbleAction.STOP && progressPercent >= WatchProgress.COMPLETED_THRESHOLD * 100) {
+            if (done) {
                 if (cloud.isSignedIn) runCatching { cloud.pushWatched(meta.id, meta.apiType, meta.name, video?.season, video?.episode) }
                 watched.mark(watchedKey(meta, video), true)
                 queueNextEpisode(meta, video)

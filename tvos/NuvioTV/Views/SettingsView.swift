@@ -248,6 +248,15 @@ private struct PlayerSettingsPane: View {
             }
 
             Section {
+                NumberRow(title: "Mark as watched at", unit: "%", step: 5, range: 50...100,
+                          value: s.bind({ Int($0.watchedThresholdPercent) }, { $0.watchedThresholdPercent = Int32($1) }))
+            } header: {
+                Text("Watched")
+            } footer: {
+                Text("How much of a movie or episode has to play before it's marked as watched, leaves Continue Watching and brings up the next episode. Trakt, Simkl and MDBList follow it too. 100 % means the very end, credits included. Changing it applies to what you play from now on.")
+            }
+
+            Section {
                 Toggle("Auto-play next episode", isOn: s.bind({ $0.autoPlayNextEpisode }, { $0.autoPlayNextEpisode = $1 }))
                 NumberRow(title: "Show “Up next” before end", unit: "s", step: 5, range: 5...180,
                           value: s.bind({ Int($0.nextEpisodePromptSeconds) }, { $0.nextEpisodePromptSeconds = Int32($1) }))

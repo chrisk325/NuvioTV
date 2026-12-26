@@ -133,6 +133,11 @@ class AppSettings(private val store: KeyValueStore) {
         get() = int("player.audioDelayMs", 0)
         set(value) = put("player.audioDelayMs", value.coerceIn(-60_000, 60_000))
 
+    /** Percent of a movie or episode played before it is marked watched (50–100, Android's fixed 90 by default). */
+    var watchedThresholdPercent: Int
+        get() = int("player.watchedPercent", 90).coerceIn(50, 100)
+        set(value) = put("player.watchedPercent", value.coerceIn(50, 100))
+
     var autoPlayNextEpisode: Boolean
         get() = bool("player.autoNext", true)
         set(value) = put("player.autoNext", value)

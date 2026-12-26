@@ -273,10 +273,12 @@ class NuvioCloud(
         rpc("sync_push_watch_progress", buildJsonObject {
             put("p_entries", buildJsonArray {
                 entries.forEach { p ->
+                    // Finished before the 90 % the other apps go by: sent as played to the end.
+                    val early = p.isCompleted && p.fraction < WatchProgress.COMPLETED_THRESHOLD
                     add(buildJsonObject {
                         put("content_id", p.contentId); put("content_type", p.contentType); put("video_id", p.videoId)
                         p.season?.let { put("season", it) }; p.episode?.let { put("episode", it) }
-                        put("position", p.positionMs); put("duration", p.durationMs); put("last_watched", p.updatedAtMs)
+                        put("position", if (early) p.durationMs else p.positionMs); put("duration", p.durationMs); put("last_watched", p.updatedAtMs)
                         put("progress_key", if (p.season != null && p.episode != null) "${p.contentId}_s${p.season}e${p.episode}" else p.contentId)
                     })
                 }

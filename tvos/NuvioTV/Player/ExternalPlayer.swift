@@ -91,7 +91,8 @@ enum ExternalPlayback {
         let duration = number("duration", "durationSeconds")
             ?? progress.flatMap { $0 > 0.01 && $0 < 0.999 && position > 0 ? position / $0 : nil }
             ?? knownDuration(request, core: core)
-        let finished = (progress ?? 0) >= 0.999 || (duration.map { $0 > 0 && position / $0 >= 0.92 } ?? false)
+        let watchedAt = Double(core.settings.watchedThresholdPercent) / 100
+        let finished = (progress ?? 0) >= 0.999 || (duration.map { $0 > 0 && position / $0 >= watchedAt } ?? false)
 
         if let duration, duration > 0 {
             let pos = finished ? duration : min(position, duration)
