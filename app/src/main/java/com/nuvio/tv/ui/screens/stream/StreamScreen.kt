@@ -1204,7 +1204,14 @@ private fun StreamsList(
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val lastKeyRepeatDispatchRef = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val restoreFocusRequester = remember { FocusRequester() }
-    val streamListState = rememberLazyListState()
+    val streamListState = com.nuvio.tv.ui.components.rememberRowsListState()
+    // What each card's badge strip says, read ahead of scrolling: it is too much text matching for a frame.
+    val badgeSources = remember { java.util.concurrent.ConcurrentHashMap<Stream, CinemaSource>() }
+    LaunchedEffect(streams) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            cinemaSources(streams, badgeSources)
+        }
+    }
     val streamKeys = remember(streams) {
         val seen = mutableMapOf<String, Int>()
         streams.map { stream ->
@@ -1365,6 +1372,7 @@ private fun StreamsList(
                     StreamProviderHeader(streamProviderHeader(shared.stream))
                     StreamCard(
                         stream = shared.stream,
+                        badgeSources = badgeSources,
                         showFileSizeBadges = showFileSizeBadges,
                         showAddonLogo = showAddonLogo,
                         badgePlacement = badgePlacement,
@@ -1392,6 +1400,7 @@ private fun StreamsList(
                 val isPartySource = partySource?.matches(stream) == true
                 StreamCard(
                     stream = stream,
+                    badgeSources = badgeSources,
                     showFileSizeBadges = showFileSizeBadges,
                     showAddonLogo = showAddonLogo,
                     badgePlacement = badgePlacement,
@@ -1440,6 +1449,7 @@ private fun StreamProviderHeader(sourceName: String?) {
 @Composable
 private fun StreamCard(
     stream: Stream,
+    badgeSources: MutableMap<Stream, CinemaSource>,
     showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
@@ -1458,7 +1468,8 @@ private fun StreamCard(
     val streamName = remember(stream, unknownStreamLabel) { stream.getDisplayNameOrNull() ?: unknownStreamLabel }
     val streamDescription = remember(stream) { stream.getDisplayDescription() }
     val hasBadges = stream.badges.isNotEmpty() || (showFileSizeBadges && stream.behaviorHints?.videoSize != null) || reserveBadgeSpace
-    val badgeSource = remember(stream) { cinemaSources(listOf(stream), HashMap()).first() }
+    val badgeSource = remember(stream) { cinemaSources(listOf(stream), badgeSources).first() }
+    val badgeInk = NuvioTheme.colors.TextPrimary
     val cardShape = RoundedCornerShape(NuvioTheme.radii.md)
     val hasGradientFocusRing = NuvioTheme.palette.focusRingGradient.size > 1
 
@@ -1583,8 +1594,8 @@ private fun StreamCard(
                 // add-on's badges (unless those were asked for above the title).
                 SourceBadgeStrip(
                     source = badgeSource,
-                    ink = NuvioTheme.colors.TextPrimary,
-                    focused = isFocused,
+                    ink = { badgeInk },
+                    focused = { isFocused },
                     withStreamBadges = badgePlacement != StreamBadgePlacement.TOP,
                     modifier = Modifier.padding(top = NuvioTheme.spacing.xxs)
                 )

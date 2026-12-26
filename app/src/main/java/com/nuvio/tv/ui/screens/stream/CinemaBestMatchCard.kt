@@ -4,7 +4,6 @@ import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -78,8 +82,9 @@ internal fun BestMatchSourceCard(
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf(false) }
-    val glow by animateFloatAsState(if (focused) 1f else 0f, tween(160), label = "bestMatchFocus")
-    val info = remember(source.stream) { SmartStreamQuality.cached(source.stream) }
+    // Read only while drawing, so the fade does not recompose the card on every frame.
+    val glow = animateFloatAsState(if (focused) 1f else 0f, tween(160), label = "bestMatchFocus")
+    val info = source.info
     val qualityLine = remember(info) { bestMatchQualityLine(info) }
     val addon = source.stream.pluginSourceName?.takeIf { it.isNotBlank() } ?: source.stream.addonName
     val title = source.fileName.ifEmpty { source.name }.ifEmpty { stringResource(R.string.stream_unknown) }
@@ -140,11 +145,17 @@ internal fun BestMatchSourceCard(
                 .heightIn(min = 128.dp)
                 .clip(CardShape)
                 .background(Color(0xFF15181C))
-                .border(
-                    width = if (focused) 2.dp else 1.dp,
-                    color = Color.White.copy(alpha = 0.28f + 0.62f * glow),
-                    shape = CardShape
-                )
+                .drawWithContent {
+                    drawContent()
+                    val width = (if (focused) 2.dp else 1.dp).toPx()
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.28f + 0.62f * glow.value),
+                        topLeft = Offset(width / 2f, width / 2f),
+                        size = Size(size.width - width, size.height - width),
+                        cornerRadius = CornerRadius(18.dp.toPx() - width / 2f),
+                        style = Stroke(width)
+                    )
+                }
         ) {
             if (!artwork.isNullOrBlank()) {
                 AsyncImage(

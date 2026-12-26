@@ -25,6 +25,21 @@ internal class CinemaSource(
 ) {
     val heightLabel: String? get() = heightLabel(height)
 
+    /** Kept here so a card or a filter need not hash the whole stream to look it up. */
+    val info: SmartStreamInfo by lazy { SmartStreamQuality.cached(stream) }
+
+    /** An add-on's donation or chat invite rather than something to play. */
+    val isSupportAsk: Boolean by lazy {
+        sizeBytes == null && fileName.isEmpty() &&
+            listOfNotNull(stream.name, stream.title, stream.description).any { SupportAsk.containsMatchIn(it) }
+    }
+
+    /** Reads what sorting, filtering and drawing need; call it off the main thread. */
+    fun prepare() {
+        info
+        isSupportAsk
+    }
+
     companion object {
         fun heightLabel(height: Int): String? = when {
             height >= 2160 -> "4K"
@@ -85,10 +100,6 @@ internal fun List<CinemaSource>.pick(
 
 private val SupportAsk =
     Regex("""donat|support (the|this|our) (project|add-?on|development)|support us|buy me a coffee|ko-?fi|patreon|join (the|our) (discord|telegram)""", RegexOption.IGNORE_CASE)
-
-private val CinemaSource.isSupportAsk: Boolean
-    get() = sizeBytes == null && fileName.isEmpty() &&
-        listOfNotNull(stream.name, stream.title, stream.description).any { SupportAsk.containsMatchIn(it) }
 
 private fun CinemaSource.withKey(key: String) = CinemaSource(
     key, stream, height, release, codec, picture, sound, languages, sizeBytes, seeders, name, fileName

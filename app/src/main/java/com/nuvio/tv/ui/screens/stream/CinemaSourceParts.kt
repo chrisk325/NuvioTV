@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.stream
 
 import android.view.KeyEvent
 import com.nuvio.tv.ui.components.cinemaFocusShape
+import com.nuvio.tv.domain.model.StreamBadge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -11,7 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -31,6 +32,9 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +76,8 @@ import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
 /** How large stream cards show the name and description the add-on wrote, 1 being as designed. */
@@ -107,7 +113,6 @@ private val InstantOnLight = Color(0xFF16803F)
 internal val SourceCardMinHeight = 64.dp
 // Each result is a card; its badges sit along the bottom.
 private val RowShape = RoundedCornerShape(14.dp)
-private val BadgeShape = RoundedCornerShape(50)
 private val FocusedBadgeBackdrop = Color(0xFF0A0C0C)
 private val Ghost = Color.White.copy(alpha = 0.13f)
 
@@ -151,10 +156,20 @@ internal fun SourceTitleLines(state: StreamScreenUiState, resumeText: String?, s
     }
 }
 
+private const val FACTS_SETTLE_MS = 140L
+
 /** The result under focus, or how the search is going. */
 @Composable
-internal fun SourceFacts(source: CinemaSource?, waiting: Boolean, tabs: List<SourceChipItem>) {
-    Crossfade(source, animationSpec = tween(160), label = "sourceFacts") { shown ->
+internal fun SourceFacts(source: () -> CinemaSource?, waiting: Boolean, tabs: List<SourceChipItem>) {
+    var settled by remember { mutableStateOf(source()) }
+    // While focus is moving the panel holds still, and fills in once it rests on a result.
+    LaunchedEffect(source) {
+        snapshotFlow(source).collectLatest { next ->
+            if (next != null && settled != null) delay(FACTS_SETTLE_MS)
+            settled = next
+        }
+    }
+    Crossfade(settled, animationSpec = tween(160), label = "sourceFacts") { shown ->
         Column {
             if (shown != null) Facts(shown)
             else if (waiting) {
@@ -183,7 +198,7 @@ internal fun SourceFacts(source: CinemaSource?, waiting: Boolean, tabs: List<Sou
 /** What the rows do not already say about the result under focus. */
 @Composable
 private fun Facts(source: CinemaSource) {
-    val info = remember(source.stream) { SmartStreamQuality.cached(source.stream) }
+    val info = source.info
     val headline = remember(info) { bestMatchQualityLine(info) }
     if (headline.isNotEmpty()) {
         Text(headline, style = SourceText.FactTitle, color = Color.White, maxLines = 2, modifier = Modifier.padding(bottom = 7.dp))
@@ -245,8 +260,11 @@ internal fun SourceRow(
     var focused by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf(false) }
     val fill = animateColorAsState(if (focused) CinemaTokens.RowFocused else RowFill, tween(140), label = "sourceFill")
-    val ink = if (focused) CinemaTokens.TextOnLight else Color.White
-    val info = remember(source.stream) { SmartStreamQuality.cached(source.stream) }
+    // Read only while drawing: focus moving on repaints two cards and composes neither again.
+    val ink: () -> Color = remember { { if (focused) CinemaTokens.TextOnLight else Color.White } }
+    val instantInk: () -> Color = remember { { if (focused) InstantOnLight else InstantInk } }
+    val isFocused: () -> Boolean = remember { { focused } }
+    val info = source.info
     val edge = remember(info, showEdge) { if (showEdge) streamQualityTier(info)?.edgeColor() else null }
     LightweightBoxCard(
         onClick = onClick,
@@ -327,26 +345,26 @@ internal fun SourceRow(
                 Modifier.width(60.dp).padding(top = 1.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
+                InkText(
                     source.heightLabel ?: info.resolution?.label ?: "–",
                     style = SourceText.Height,
-                    color = ink,
+                    ink = ink,
                     maxLines = 1
                 )
                 info.hdr?.let { hdr ->
-                    Text(
+                    InkText(
                         if (hdr == SmartHdr.DOLBY_VISION) "DV" else hdr.label,
                         style = SourceText.Badge,
-                        color = ink.copy(alpha = 0.75f),
+                        ink = ink, alpha = 0.75f,
                         maxLines = 1,
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
                 if (info.instant == SmartInstant.YES) {
-                    Text(
+                    InkText(
                         stringResource(R.string.cinema_sources_instant),
                         style = SourceText.Badge,
-                        color = if (focused) InstantOnLight else InstantInk,
+                        ink = instantInk,
                         maxLines = 1,
                         modifier = Modifier.padding(top = 4.dp)
                     )
@@ -355,32 +373,32 @@ internal fun SourceRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 if (!note.isNullOrEmpty()) {
-                    Text(
+                    InkText(
                         note.uppercase(),
                         style = SourceText.Badge,
-                        color = ink.copy(alpha = 0.7f),
+                        ink = ink, alpha = 0.7f,
                         maxLines = 1,
                         modifier = Modifier.padding(bottom = 3.dp)
                     )
                 }
                 if (formatted) {
                     // The add-on's own formatter, every line of it, as it wrote them.
-                    if (formattedName != null) Text(formattedName, style = SourceText.Title.scaledBy(textScale), color = ink)
+                    if (formattedName != null) InkText(formattedName, style = SourceText.Title.scaledBy(textScale), ink = ink)
                     if (formattedText != null) {
-                        Text(
+                        InkText(
                             formattedText,
                             style = SourceText.Line.scaledBy(textScale),
-                            color = ink.copy(alpha = 0.86f),
+                            ink = ink, alpha = 0.86f,
                             modifier = Modifier.padding(top = if (formattedName != null) 3.dp else 0.dp)
                         )
                     }
                 } else {
-                    Text(
+                    InkText(
                         text = releaseName(source.release)
                             ?.let { release -> listOfNotNull(release, source.codec).joinToString(" · ") }
                             ?: source.name.ifEmpty { stringResource(R.string.stream_unknown) },
                         style = SourceText.Title.scaledBy(textScale),
-                        color = ink
+                        ink = ink
                     )
                     val languages = source.languages.take(3).map { languageName(it) }
                     val detail = listOf(
@@ -388,13 +406,13 @@ internal fun SourceRow(
                         languages.joinToString(", ")
                     ).filter { it.isNotEmpty() }.joinToString(" · ")
                     if (detail.isNotEmpty()) {
-                        Text(detail, style = SourceText.Detail.scaledBy(textScale), color = ink.copy(alpha = 0.65f), modifier = Modifier.padding(top = 2.dp))
+                        InkText(detail, style = SourceText.Detail.scaledBy(textScale), ink = ink, alpha = 0.65f, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
                 SourceBadgeStrip(
                     source = source,
                     ink = ink,
-                    focused = focused,
+                    focused = isFocused,
                     // The tile shows the height and the right column the size.
                     withHeightAndSize = false,
                     modifier = Modifier.padding(top = 8.dp)
@@ -403,10 +421,10 @@ internal fun SourceRow(
             Spacer(Modifier.width(12.dp))
             // Size, then where it comes from.
             Column(Modifier.width(92.dp), horizontalAlignment = Alignment.End) {
-                Text(
+                InkText(
                     text = source.sizeBytes?.let { sizeText(it) } ?: "",
                     style = SourceText.Size,
-                    color = ink,
+                    ink = ink,
                     textAlign = TextAlign.End,
                     maxLines = 1
                 )
@@ -422,20 +440,20 @@ internal fun SourceRow(
                             modifier = Modifier.padding(end = 5.dp).size(13.dp)
                         )
                     }
-                    Text(
+                    InkText(
                         addonName(source),
                         style = SourceText.Detail,
-                        color = ink.copy(alpha = 0.6f),
+                        ink = ink, alpha = 0.6f,
                         textAlign = TextAlign.End,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 source.seeders?.let { seeders ->
-                    Text(
+                    InkText(
                         "👤 $seeders",
                         style = SourceText.Detail,
-                        color = ink.copy(alpha = 0.6f),
+                        ink = ink, alpha = 0.6f,
                         maxLines = 1,
                         modifier = Modifier.padding(top = 2.dp)
                     )
@@ -453,8 +471,8 @@ internal fun SourceRow(
 @Composable
 internal fun SourceBadgeStrip(
     source: CinemaSource,
-    ink: Color,
-    focused: Boolean,
+    ink: () -> Color,
+    focused: () -> Boolean,
     modifier: Modifier = Modifier,
     withHeightAndSize: Boolean = true,
     withStreamBadges: Boolean = true
@@ -490,17 +508,57 @@ internal fun SourceBadgeStrip(
     ) {
         shown.forEachIndexed { index, text -> SourceBadge(text, ink, first = index == 0) }
         if (streamBadges.isNotEmpty()) {
-            StreamBadgeChips(
+            FocusBadgeChips(
                 badges = streamBadges,
                 focused = focused,
-                // A focused card turns light; badge artwork is usually white.
-                imageBackdrop = if (focused) FocusedBadgeBackdrop else null,
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = if (shown.isEmpty()) 0.dp else 6.dp)
             )
         }
     }
+}
+
+/** The add-on's badges. They start to roll only once focus rests on the card, not as it passes by. */
+@Composable
+private fun FocusBadgeChips(badges: List<StreamBadge>, focused: () -> Boolean, modifier: Modifier) {
+    val lit = focused()
+    var resting by remember { mutableStateOf(false) }
+    LaunchedEffect(lit) {
+        if (lit) delay(BADGE_ROLL_DELAY_MS)
+        resting = lit
+    }
+    StreamBadgeChips(
+        badges = badges,
+        focused = lit && resting,
+        // A focused card turns light; badge artwork is usually white.
+        imageBackdrop = if (lit) FocusedBadgeBackdrop else null,
+        modifier = modifier
+    )
+}
+
+private const val BADGE_ROLL_DELAY_MS = 500L
+
+/** Text whose colour follows [ink] while drawing, so a change of focus neither recomposes nor lays it out. */
+@Composable
+private fun InkText(
+    text: String,
+    style: TextStyle,
+    ink: () -> Color,
+    modifier: Modifier = Modifier,
+    alpha: Float = 1f,
+    textAlign: TextAlign? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = if (textAlign == null) style else remember(style, textAlign) { style.copy(textAlign = textAlign) },
+        overflow = overflow,
+        maxLines = maxLines,
+        color = ColorProducer { ink().let { if (alpha == 1f) it else it.copy(alpha = alpha) } }
+    )
 }
 
 /** Spellings of one fact that badge rules commonly use, folded to one key. */
@@ -549,15 +607,24 @@ private fun languageKeys(code: String, shownName: String): Set<String> = buildSe
 }
 
 @Composable
-private fun SourceBadge(text: String, ink: Color, first: Boolean = false) {
-    Text(
+private fun SourceBadge(text: String, ink: () -> Color, first: Boolean = false) {
+    InkText(
         text = text,
         style = SourceText.Badge,
-        color = ink,
+        ink = ink,
         maxLines = 1,
         modifier = Modifier
             .padding(start = if (first) 0.dp else 5.dp)
-            .border(0.75.dp, ink.copy(alpha = 0.45f), BadgeShape)
+            .drawBehind {
+                val width = 0.75.dp.toPx()
+                drawRoundRect(
+                    color = ink().copy(alpha = 0.45f),
+                    topLeft = Offset(width / 2f, width / 2f),
+                    size = Size(size.width - width, size.height - width),
+                    cornerRadius = CornerRadius((size.height - width) / 2f),
+                    style = Stroke(width)
+                )
+            }
             .padding(horizontal = 6.dp, vertical = 1.dp)
     )
 }
