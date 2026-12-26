@@ -18,19 +18,23 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -152,7 +156,10 @@ internal fun CinemaFilterPicker(
     }
 }
 
-/** The glass menu of a filter pill at [anchor] (its bounds in the window), unfolding from it. */
+/**
+ * The glass menu of a filter pill at [anchor] (its bounds in the window), unfolding from it: over
+ * the pill, or with [dropDown] under it, lined up with its leading edge.
+ */
 @Composable
 internal fun FilterChoices(
     title: String,
@@ -161,7 +168,8 @@ internal fun FilterChoices(
     anchor: Rect,
     onDismiss: () -> Unit,
     onSelect: (CinemaFilterOption) -> Unit,
-    minWidth: Dp = 160.dp
+    minWidth: Dp = 160.dp,
+    dropDown: Boolean = false
 ) {
     val glass = rememberGlassSnapshot(true)
     val initial = options.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
@@ -169,7 +177,10 @@ internal fun FilterChoices(
     var closing by remember { mutableStateOf(false) }
     val dismiss = { if (!closing) closing = true }
     // Keep the dialog alive through confirmation and collapse, consuming duplicate OK events.
-    val growth = remember { MenuGrowth() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val growth = remember {
+        if (dropDown) MenuGrowth(TransformOrigin(if (rtl) 1f else 0f, 0f)) else MenuGrowth()
+    }
     LaunchedEffect(closing) {
         if (!closing) growth.open()
         else {
@@ -199,12 +210,27 @@ internal fun FilterChoices(
             // Centred on the pill, but a menu wider than its pill stays on the screen.
             val slack = ((constraints.maxWidth - with(density) { (width + 32.dp).roundToPx() }) / 2).coerceAtLeast(0)
             val centred = anchor.center.x.roundToInt() - constraints.maxWidth / 2
-            val x = if (width.value > with(density) { anchor.width.toDp() }.value) centred.coerceIn(-slack, slack) else centred
+            val x = when {
+                dropDown -> {
+                    val half = with(density) { width.toPx() } / 2f
+                    val middle = if (rtl) anchor.right - half else anchor.left + half
+                    (middle.roundToInt() - constraints.maxWidth / 2).coerceIn(-slack, slack)
+                }
+                width.value > with(density) { anchor.width.toDp() }.value -> centred.coerceIn(-slack, slack)
+                else -> centred
+            }
             val y = anchor.top.roundToInt().coerceIn(0, constraints.maxHeight - with(density) { cap.roundToPx() })
+            // Under the pill as far as the menu's own height leaves room.
+            var menuHeight by remember { mutableIntStateOf(0) }
+            val below = anchor.bottom.roundToInt() + with(density) { 8.dp.roundToPx() }
+            val lowest = constraints.maxHeight - with(density) { 16.dp.roundToPx() }
             LazyColumn(
                 state = state,
-                modifier = Modifier.align(Alignment.TopCenter).absoluteOffset { IntOffset(x, y) }
+                modifier = Modifier.align(Alignment.TopCenter).absoluteOffset {
+                    IntOffset(x, if (dropDown) below.coerceAtMost(lowest - menuHeight).coerceAtLeast(0) else y)
+                }
                     .width(width).heightIn(max = cap)
+                    .onSizeChanged { menuHeight = it.height }
                     .semantics { paneTitle = title }
                     .glassMenuPanel(glass, 27.dp, growth),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),

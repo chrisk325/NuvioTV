@@ -18,10 +18,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
@@ -29,11 +31,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewResponder
 import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.CinemaTokens
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,13 +51,82 @@ import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.MetaTrailer
 import com.nuvio.tv.domain.model.PosterShape
+import com.nuvio.tv.ui.components.CinemaFilterOption
+import com.nuvio.tv.ui.components.FilterChoices
+import com.nuvio.tv.ui.components.GlassPill
 import com.nuvio.tv.ui.components.GridContentCard
 import com.nuvio.tv.ui.components.PosterCardStyle
+import java.util.Locale
 
 private data class TrailerListItem(
     val trailer: MetaTrailer,
     val preview: MetaPreview
 )
+
+internal data class TrailerCategory(val name: String, val trailers: List<MetaTrailer>)
+
+/**
+ * The playable trailers by type: trailers first, then the other types by name. Those without a type
+ * count as [trailerLabel]. Within a type the order they came in is kept.
+ */
+internal fun trailerCategories(
+    trailers: List<MetaTrailer>,
+    trailerLabel: String,
+    directFirst: Boolean
+): List<TrailerCategory> {
+    val playable = trailers.filter { it.playbackKey != null }
+    val ordered = if (directFirst) {
+        playable.sortedByDescending { it.ytId.isNullOrBlank() && !it.url.isNullOrBlank() }
+    } else {
+        playable
+    }
+    fun typeOf(trailer: MetaTrailer) =
+        trailer.type?.trim()?.takeIf { it.isNotEmpty() && !it.equals("trailer", ignoreCase = true) } ?: trailerLabel
+    return ordered
+        // Addons do not agree on the case of a type.
+        .groupBy { typeOf(it).lowercase(Locale.ROOT) }
+        .map { (_, group) -> TrailerCategory(typeOf(group.first()), group) }
+        .sortedWith(compareBy({ it.name != trailerLabel }, { it.name.lowercase(Locale.ROOT) }))
+}
+
+/** The pill with the shown type; it opens the list of types in a glass menu under it. */
+@Composable
+private fun TrailerCategoryPicker(
+    categories: List<TrailerCategory>,
+    selected: TrailerCategory,
+    onSelect: (String) -> Unit,
+    modifier: Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    GlassPill(
+        text = selected.name,
+        onClick = { expanded = true },
+        modifier = modifier.onGloballyPositioned { bounds = it.boundsInWindow() },
+        trailingIcon = CinemaGlyphs.ChevronDown
+    )
+    if (expanded) {
+        FilterChoices(
+            title = stringResource(R.string.cinema_detail_trailers),
+            options = categories.map {
+                CinemaFilterOption(stringResource(R.string.detail_trailer_category_count, it.name, it.trailers.size), it.name)
+            },
+            selectedValue = selected.name,
+            anchor = bounds,
+            onDismiss = { expanded = false },
+            onSelect = {
+                expanded = false
+                onSelect(it.value)
+            },
+            minWidth = 210.dp,
+            dropDown = true
+        )
+    }
+}
+
+/** The height of [GlassPill], and the space between it and the cards. */
+private val PickerHeight = 38.dp
+private val PickerGap = 12.dp
 
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -78,13 +152,17 @@ fun TrailerSection(
     if (trailers.isEmpty()) return
 
     val trailerFallbackTitle = stringResource(R.string.detail_tab_trailer)
-    val trailerItems = remember(trailers, trailerFallbackTitle, fallbackThumbnail) {
-        val orderedTrailers = if (AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
-            trailers
-        } else {
-            trailers.sortedByDescending { it.ytId.isNullOrBlank() && !it.url.isNullOrBlank() }
-        }
-        orderedTrailers.mapNotNull { trailer ->
+    val categories = remember(trailers, trailerFallbackTitle) {
+        trailerCategories(
+            trailers, trailerFallbackTitle, directFirst = !AppFeaturePolicy.youTubeTrailerPlaybackEnabled
+        )
+    }
+    var chosenCategory by rememberSaveable(windowResetKey) { mutableStateOf<String?>(null) }
+    val category = categories.firstOrNull { it.name == chosenCategory } ?: categories.firstOrNull() ?: return
+    // With one type there is nothing to choose.
+    val showPicker = categories.size > 1
+    val trailerItems = remember(category, trailerFallbackTitle, fallbackThumbnail) {
+        category.trailers.mapNotNull { trailer ->
             val key = trailer.playbackKey ?: return@mapNotNull null
             val ytId = trailer.ytId?.trim()?.takeIf { it.isNotBlank() }
             val title = trailer.name?.takeIf { it.isNotBlank() }
@@ -130,12 +208,16 @@ fun TrailerSection(
         resetKey = windowResetKey
     )
 
+    val pickerFocusRequester = remember { FocusRequester() }
+    val ownRowFocusRequester = remember { FocusRequester() }
+    val rowFocusRequester = sectionFocusRequester ?: ownRowFocusRequester
     val firstItemFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val lastFocusedRequester = remember(lastFocusedTrailerId, trailerItems, restoreTrailerId) {
         when {
-            lastFocusedTrailerId == null -> firstItemFocusRequester
+            // The last one may be of a type that is not shown now.
+            trailerItems.none { it.preview.id == lastFocusedTrailerId } -> firstItemFocusRequester
             lastFocusedTrailerId == restoreTrailerId -> restoreFocusRequester
             lastFocusedTrailerId == trailerItems.firstOrNull()?.preview?.id -> firstItemFocusRequester
             else -> itemFocusRequesters.getOrPut(lastFocusedTrailerId) { FocusRequester() }
@@ -182,7 +264,16 @@ fun TrailerSection(
     val cinema = cinemaTitle != null
     val page: @Composable (@Composable () -> Unit) -> Unit = { rows ->
         if (cinemaTitle != null) {
-            CinemaDetailRow(cinemaTitle, cinemaFirst) { rows() }
+            CinemaDetailRow(cinemaTitle, cinemaFirst) {
+                if (showPicker) {
+                    // The page rests in the same place on the pill as on the cards.
+                    Column(
+                        Modifier.cinemaRowAnchor(
+                            PickerHeight + PickerGap + CinemaDetailSize.TrailerHeight / 2, held = suppressRestoreScroll
+                        )
+                    ) { rows() }
+                } else rows()
+            }
         } else Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -192,6 +283,29 @@ fun TrailerSection(
         }
     }
     page {
+        if (showPicker) {
+            TrailerCategoryPicker(
+                categories = categories,
+                selected = category,
+                onSelect = { name ->
+                    if (name != category.name) {
+                        chosenCategory = name
+                        listState.requestScrollToItem(0)
+                    }
+                },
+                modifier = Modifier
+                    .showWhenLow(LocalCinemaPage.current.takeIf { cinemaFirst })
+                    .padding(
+                        start = if (cinema) CinemaTokens.SideMargin else NuvioTheme.spacing.xxxl,
+                        bottom = PickerGap
+                    )
+                    .focusRequester(pickerFocusRequester)
+                    .focusProperties {
+                        if (upFocusRequester != null) up = upFocusRequester
+                        down = rowFocusRequester
+                    }
+            )
+        }
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides if (cinema) com.nuvio.tv.ui.screens.home.cinema.rememberCinemaRowSpec()
                 else com.nuvio.tv.ui.components.rememberCenteredRowSpec(NuvioTheme.spacing.xxxl)
@@ -202,7 +316,7 @@ fun TrailerSection(
                 // A lazy row cuts off what hangs far below it, which left the focus shadow a hard edge.
                 .then(if (cinema) Modifier.shadowRoom(CinemaShadow.Room) else Modifier)
                 .fillMaxWidth()
-                .then(if (sectionFocusRequester != null) Modifier.focusRequester(sectionFocusRequester) else Modifier)
+                .focusRequester(rowFocusRequester)
                 .focusRestorer {
                     when {
                         restorePending -> restoreFocusRequester
@@ -231,7 +345,12 @@ fun TrailerSection(
                 }
 
                 Column(
-                    modifier = restoreItemModifier.then(
+                    modifier = restoreItemModifier
+                        // Focus search would pass over the pill from the cards further along.
+                        .then(
+                            if (showPicker) Modifier.focusProperties { up = pickerFocusRequester } else Modifier
+                        )
+                        .then(
                         if (isRestoreTarget && suppressRestoreScroll) {
                             Modifier.onPlaced {
                                 if (placedFocused) return@onPlaced
@@ -264,7 +383,7 @@ fun TrailerSection(
                         showLabel = true,
                         imageCrossfade = true,
                         focusRequester = focusRequester,
-                        upFocusRequester = upFocusRequester,
+                        upFocusRequester = if (showPicker) pickerFocusRequester else upFocusRequester,
                         downFocusRequester = downFocusRequester,
                         depthSurface = CardDepthSurface.TRAILERS,
                         onFocused = {
