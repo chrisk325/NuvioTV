@@ -141,7 +141,8 @@ internal fun GlassPill(
     selected: Boolean = false,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    iconDescription: String? = null
+    iconDescription: String? = null,
+    trailingIcon: ImageVector? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
@@ -181,5 +182,6 @@ internal fun GlassPill(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (trailingIcon != null) Icon(trailingIcon, null, Modifier.size(14.dp), tint = ink)
     }
 }
