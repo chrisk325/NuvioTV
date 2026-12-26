@@ -1,7 +1,9 @@
 package com.nuvio.tv.ui.screens.stream
 
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -40,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -80,6 +83,7 @@ import com.nuvio.tv.core.party.matches
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
+import com.nuvio.tv.ui.components.rememberRowsListState
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.detail.softBackdropRequest
 import com.nuvio.tv.ui.screens.home.cinema.TitleArt
@@ -89,9 +93,11 @@ import com.nuvio.tv.ui.screens.player.CinemaMenuRow
 import com.nuvio.tv.ui.screens.player.CinemaPlayerMenu
 import com.nuvio.tv.ui.theme.CinemaIcons
 import com.nuvio.tv.ui.theme.CinemaTokens
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -115,6 +121,8 @@ private val PosterShape = RoundedCornerShape(12.dp)
 private val ContentStart = 330.dp
 private val HomeSourceFocusCentre = 300.dp
 private val SourceRowHeight = 80.dp
+/** The pace of a held Up or Down. */
+private const val HELD_MOVE_MS = 110L
 
 /** [ROOT] is the Filters page; [SORT] opens on its own from the Sort pill. */
 private enum class SourceMenu { ROOT, RESOLUTION, HDR, VIDEO, AUDIO, SOURCE, LANGUAGE, SIZE, SORT }
@@ -187,8 +195,8 @@ internal fun CinemaStreamPage(
         val streams = state.filteredStreams
         sources = withContext(Dispatchers.Default) {
             synchronized(known) { cinemaSources(streams, known) }
-                // Read each result's facts here, so filtering and Best match sorting need not do it on the main thread.
-                .also { list -> list.forEach { SmartStreamQuality.cached(it.stream) } }
+                // Read each result's facts here, so filtering, sorting and drawing need not do it on the main thread.
+                .also { list -> list.forEach { it.prepare() } }
         }
         sourcesOf = streams
     }
@@ -196,9 +204,9 @@ internal fun CinemaStreamPage(
     val narrowed = language != null || filters.narrows || query.isNotBlank() ||
         (sort != CinemaSourceSort.RECOMMENDED && sort != CinemaSourceSort.ADDON_ORDER)
     val shown = remember(sources, language, sort, filters, device, query, smart.resolutionLimit) {
-        sources.filter { it.stream.matchesSearch(query) && filters.matches(SmartStreamQuality.cached(it.stream)) }
+        sources.filter { it.stream.matchesSearch(query) && filters.matches(it.info) }
             .pick(null, language, sort) {
-                SmartStreamRanking.score(SmartStreamQuality.cached(it.stream), device, state.isEpisode, smart.resolutionLimit)
+                SmartStreamRanking.score(it.info, device, state.isEpisode, smart.resolutionLimit)
             }
     }
     // Results come a page at a time; a filter or a sort has to see all of them.
@@ -218,13 +226,13 @@ internal fun CinemaStreamPage(
         val episode = state.isEpisode
         best = withContext(Dispatchers.Default) {
             SmartStreamRanking.best(all, device, episode, smart.resolutionLimit)?.let { stream ->
-                synchronized(known) { cinemaSources(listOf(stream), known).first() }
+                synchronized(known) { cinemaSources(listOf(stream), known).first() }.also { it.prepare() }
             }
         }
     }
-    val listState = rememberLazyListState()
+    // Keeps the cards just outside the screen composed, so a press only has to move the list.
+    val listState = rememberRowsListState()
     val density = LocalDensity.current
-    val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val sourceFocusRequesters = remember { HashMap<String, FocusRequester>() }
     val sourceMoveScope = rememberCoroutineScope()
     var focusedSourceIndex by remember { mutableIntStateOf(0) }
@@ -245,12 +253,12 @@ internal fun CinemaStreamPage(
     val leadRows = leadKeys.size
     val sourceCount = shown.size + leadRows
 
+    val onScreen: (Int) -> Boolean = { index -> listState.layoutInfo.visibleItemsInfo.any { it.index == index } }
     val focusSource: (Int) -> Unit = { target ->
         if (target in 0 until sourceCount) {
                 val key = leadKeys.getOrNull(target) ?: shown[target - leadRows].key
                 val requester = sourceFocusRequesters.getOrPut(key) { FocusRequester() }
-                val targetIsVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
-                if (targetIsVisible) {
+                if (onScreen(target)) {
                     // Let Compose move focus immediately. The Home-style
                     // BringIntoViewSpec owns the scroll animation; starting a
                     // second animateScrollToItem here made held-D-pad repeats
@@ -262,9 +270,9 @@ internal fun CinemaStreamPage(
                         focusedSourceIndex = target
                     }
                 } else {
-                    // A lazy row outside composition needs one scroll to mount
-                    // it. Coalesce held-key repeats to the newest destination
-                    // instead of restarting this animation on every repeat.
+                    // The row has to be on screen before it can take focus. The scroll
+                    // under way usually brings it; otherwise glide there, never jump.
+                    // Repeats are coalesced to the newest destination.
                     pendingSourceIndex = target
                     if (sourceMoveJob?.isActive != true) {
                         sourceMoveJob = sourceMoveScope.launch {
@@ -273,13 +281,21 @@ internal fun CinemaStreamPage(
                                 val destinationKey = leadKeys.getOrNull(destination)
                                     ?: shown.getOrNull(destination - leadRows)?.key ?: break
                                 val destinationRequester = sourceFocusRequesters.getOrPut(destinationKey) { FocusRequester() }
+                                if (!onScreen(destination) && listState.isScrollInProgress) {
+                                    snapshotFlow { !listState.isScrollInProgress || onScreen(destination) }.first { it }
+                                    if (pendingSourceIndex != destination) continue
+                                }
                                 val focusCentreInListPx = with(density) {
                                     (HomeSourceFocusCentre - listTop).toPx()
                                 }
                                 val scrollOffsetPx = with(density) {
                                     (SourceRowHeight / 2).roundToPx() - focusCentreInListPx.roundToInt()
                                 }
-                                listState.scrollToItem(destination, scrollOffset = scrollOffsetPx)
+                                if (!onScreen(destination)) {
+                                    // Another scroll taking over ends this one, not the whole move.
+                                    runCatching { listState.animateScrollToItem(destination, scrollOffsetPx) }
+                                    ensureActive()
+                                }
                                 if (pendingSourceIndex == destination) {
                                     if (destinationRequester.requestFocusAfterFrames(frames = 1)) {
                                         focusedSourceIndex = destination
@@ -312,7 +328,12 @@ internal fun CinemaStreamPage(
     }
     LaunchedEffect(selectedTabItem) { showSelectedTab() }
 
-    val moveSourceFocus: (Int, Boolean) -> Unit = { direction, held ->
+    val lastMoveAt = remember { longArrayOf(0L) }
+    val moveSourceFocus: (Int, Boolean) -> Unit = move@{ direction, held ->
+        // A held key repeats faster than the list can glide; an even pace keeps the scroll smooth.
+        val now = SystemClock.uptimeMillis()
+        if (held && now - lastMoveAt[0] < HELD_MOVE_MS) return@move
+        lastMoveAt[0] = now
         val from = pendingSourceIndex ?: focusedSourceIndex
         if (direction < 0 && from <= 0) {
             // A held key stops at the first result; a fresh press goes on to the tabs.
@@ -391,6 +412,14 @@ internal fun CinemaStreamPage(
         }
     }
 
+    // The cards get callbacks that never change, so results still arriving do not recompose every card.
+    val latestStep by rememberUpdatedState(step)
+    val latestMove by rememberUpdatedState(moveSourceFocus)
+    val latestOnSelected by rememberUpdatedState(onSelected)
+    val rowStep: (Int) -> Unit = remember { { by -> latestStep(by) } }
+    val rowMove: (Int, Boolean) -> Unit = remember { { direction, held -> latestMove(direction, held) } }
+    val rowFocus: (CinemaSource) -> Unit = remember { { current = it } }
+
     // The menu has to stop holding focus before the pill can take it back.
     val closeMenu = {
         val owner = if (menu == SourceMenu.SORT) sortPill else filterPill
@@ -405,7 +434,6 @@ internal fun CinemaStreamPage(
     Box(
         Modifier
             .fillMaxSize()
-            .background(CinemaTokens.Page)
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
                 if (native.action == KeyEvent.ACTION_DOWN && native.keyCode != KeyEvent.KEYCODE_BACK) steered = true
@@ -414,14 +442,22 @@ internal fun CinemaStreamPage(
     ) {
         val context = LocalContext.current
         val art = state.backdrop ?: state.poster
-        AsyncImage(
-            model = remember(art) { softBackdropRequest(context, art) },
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-        Box(Modifier.fillMaxSize().background(PageShade))
-        Box(Modifier.fillMaxSize().background(PanelShade))
+        // One flattened layer: scrolling draws a single picture instead of four full-screen passes.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .background(CinemaTokens.Page)
+        ) {
+            AsyncImage(
+                model = remember(art) { softBackdropRequest(context, art) },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(Modifier.fillMaxSize().background(PageShade))
+            Box(Modifier.fillMaxSize().background(PanelShade))
+        }
         if (onDownload != null) {
             Text(
                 stringResource(R.string.cinema_sources_download_hint),
@@ -458,7 +494,7 @@ internal fun CinemaStreamPage(
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.15f)))
             Spacer(Modifier.height(10.dp))
-            SourceFacts(current, waiting, tabs)
+            SourceFacts({ current }, waiting, tabs)
         }
 
         // Heading, with how many results are listed.
@@ -643,12 +679,19 @@ internal fun CinemaStreamPage(
         val focusCentreInListPx = with(density) {
             (HomeSourceFocusCentre - listTop).toPx()
         }
-        val spec = remember(defaultBringIntoViewSpec, focusCentreInListPx) {
+        val spec = remember(listState, focusCentreInListPx) {
             object : BringIntoViewSpec {
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-                override val scrollAnimationSpec = defaultBringIntoViewSpec.scrollAnimationSpec
-                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
-                    offset + size / 2f - focusCentreInListPx
+                override val scrollAnimationSpec: AnimationSpec<Float> = CinemaTokens.homeScroll
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                    val distance = offset + size / 2f - focusCentreInListPx
+                    return when {
+                        abs(distance) < 1f -> 0f
+                        distance < 0f && !listState.canScrollBackward -> 0f
+                        distance > 0f && !listState.canScrollForward -> 0f
+                        else -> distance
+                    }
+                }
             }
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
@@ -667,10 +710,10 @@ internal fun CinemaStreamPage(
                         SourceRow(
                             source = shared,
                             note = stringResource(R.string.party_shared_by, sharedStream.hostName),
-                            onFocus = { current = it },
+                            onFocus = rowFocus,
                             onClick = { onSharedSelected(sharedStream.stream) },
-                            onSide = step,
-                            onVertical = moveSourceFocus,
+                            onSide = rowStep,
+                            onVertical = rowMove,
                             showEdge = display.showQualityEdge,
                             modifier = Modifier
                                 .focusRequester(sourceFocusRequesters.getOrPut("\u0000shared") { FocusRequester() })
@@ -684,11 +727,11 @@ internal fun CinemaStreamPage(
                         BestMatchSourceCard(
                             source = pick,
                             artwork = state.backdrop ?: state.poster,
-                            onFocus = { current = it },
-                            onClick = { onSelected(pick.stream) },
+                            onFocus = rowFocus,
+                            onClick = { latestOnSelected(pick.stream) },
                             onLongPress = onDownload?.let { d -> { d(pick.stream) } },
-                            onSide = step,
-                            onVertical = moveSourceFocus,
+                            onSide = rowStep,
+                            onVertical = rowMove,
                             modifier = Modifier
                                 .padding(bottom = 6.dp)
                                 .focusRequester(sourceFocusRequesters.getOrPut("\u0000best") { FocusRequester() })
@@ -706,11 +749,11 @@ internal fun CinemaStreamPage(
                             best?.stream === source.stream -> stringResource(R.string.cinema_sources_best_match)
                             else -> null
                         },
-                        onFocus = { current = it },
-                        onClick = { onSelected(source.stream) },
+                        onFocus = rowFocus,
+                        onClick = { latestOnSelected(source.stream) },
                         onLongPress = onDownload?.let { d -> { d(source.stream) } },
-                        onSide = step,
-                        onVertical = moveSourceFocus,
+                        onSide = rowStep,
+                        onVertical = rowMove,
                         showEdge = display.showQualityEdge,
                         modifier = Modifier
                             .focusRequester(sourceFocusRequesters.getOrPut(source.key) { FocusRequester() })
@@ -750,7 +793,7 @@ internal fun CinemaStreamPage(
                                 } else if (filtered) {
                                     language = null
                                     // Keep cams out, unless they are all there is.
-                                    val allLow = sources.all { SmartStreamQuality.cached(it.stream).isLowQuality }
+                                    val allLow = sources.all { it.info.isLowQuality }
                                     setFilters(SmartStreamFilters(hideLowQuality = !allLow))
                                     toTop = true
                                 } else {
