@@ -216,6 +216,7 @@ fun TrailerSection(
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val lastFocusedRequester = remember(lastFocusedTrailerId, trailerItems, restoreTrailerId) {
         when {
+            lastFocusedTrailerId == null -> firstItemFocusRequester
             // The last one may be of a type that is not shown now.
             trailerItems.none { it.preview.id == lastFocusedTrailerId } -> firstItemFocusRequester
             lastFocusedTrailerId == restoreTrailerId -> restoreFocusRequester
