@@ -69,6 +69,21 @@ internal const val ARTWORK_PAGE_TITLES = 12
 private const val ARTWORK_CYCLE_MS = 12_000L
 private const val ARTWORK_CYCLE_FADE_MS = 1_600
 
+/** The theme's colours for text over artwork: the usual greys are made for a near-black page. */
+@Composable
+internal fun rememberArtworkColors(): NuvioColorScheme {
+    val outer = NuvioTheme.colors
+    val palette = NuvioTheme.palette
+    return remember(outer, palette) {
+        NuvioColorScheme(
+            palette = palette,
+            amoledMode = outer.Background == Color.Black,
+            amoledSurfacesMode = outer.Surface == Color.Black,
+            glassPresentation = true
+        )
+    }
+}
+
 /**
  * A page over blurred artwork. Its [background], and nothing in front of it, is what the glass of
  * its controls bends and blurs. It runs on beneath the sidebar, which takes [startInset].
@@ -82,18 +97,8 @@ internal fun ArtworkPage(
 ) {
     val backdrop = rememberLiquidGlassBackdrop()
     val glass = remember(backdrop) { ArtworkPageGlass(backdrop) }
-    val outer = NuvioTheme.colors
-    val palette = NuvioTheme.palette
-    // The usual greys are made for a near-black page; over artwork they have to be lighter.
-    val colors = remember(outer, palette) {
-        NuvioColorScheme(
-            palette = palette,
-            amoledMode = outer.Background == Color.Black,
-            amoledSurfacesMode = outer.Surface == Color.Black,
-            glassPresentation = true
-        )
-    }
-    val base = if (LocalCinemaStyle.current) CinemaTokens.Page else outer.Background
+    val colors = rememberArtworkColors()
+    val base = if (LocalCinemaStyle.current) CinemaTokens.Page else NuvioTheme.colors.Background
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier

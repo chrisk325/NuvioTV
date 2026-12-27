@@ -169,9 +169,15 @@ fun HomeScreen(
     var catalogLoadingStarted by rememberSaveable { mutableStateOf(false) }
     var posterOptionsTarget by remember { mutableStateOf<HomePosterOptionsTarget?>(null) }
 
-    LaunchedEffect(uiState.homeLayout) {
+    LaunchedEffect(uiState.homeLayout, uiState.layoutPreferencesReady) {
         if (uiState.homeLayout != HomeLayout.MODERN) {
             HeroBackdropState.update(null)
+        }
+        // These have no blurred page of their own, so Live TV and Settings go back to their own look.
+        if (uiState.layoutPreferencesReady &&
+            (uiState.homeLayout == HomeLayout.CLASSIC || uiState.homeLayout == HomeLayout.GRID)
+        ) {
+            com.nuvio.tv.ui.components.HomeAmbient.clear()
         }
     }
 
@@ -467,18 +473,24 @@ fun HomeScreen(
                                 onCatalogItemLongPress = onCatalogItemLongPress
                             )
 
-                            HomeLayout.MODERN, HomeLayout.CINEMA -> ModernHomeRoute(
-                                viewModel = viewModel,
-                                uiState = uiState,
-                                onNavigateToDetail = onNavigateToDetailStable,
-                                onContinueWatchingClick = onContinueWatchingClickStable,
-                                onContinueWatchingStartFromBeginning = onContinueWatchingStartFromBeginningStable,
-                                onContinueWatchingPlayManually = onContinueWatchingPlayManuallyStable,
-                                showContinueWatchingManualPlayOption = effectiveAutoplayEnabled,
-                                onNavigateToFolderDetail = onNavigateToFolderDetailStable,
-                                isCatalogItemWatched = isCatalogItemWatched,
-                                onCatalogItemLongPress = onCatalogItemLongPress
-                            )
+                            // Its page is light, blurred artwork, which needs lighter greys.
+                            HomeLayout.MODERN, HomeLayout.CINEMA -> androidx.compose.runtime.CompositionLocalProvider(
+                                com.nuvio.tv.ui.theme.LocalNuvioColors provides
+                                    com.nuvio.tv.ui.components.rememberArtworkColors()
+                            ) {
+                                ModernHomeRoute(
+                                    viewModel = viewModel,
+                                    uiState = uiState,
+                                    onNavigateToDetail = onNavigateToDetailStable,
+                                    onContinueWatchingClick = onContinueWatchingClickStable,
+                                    onContinueWatchingStartFromBeginning = onContinueWatchingStartFromBeginningStable,
+                                    onContinueWatchingPlayManually = onContinueWatchingPlayManuallyStable,
+                                    showContinueWatchingManualPlayOption = effectiveAutoplayEnabled,
+                                    onNavigateToFolderDetail = onNavigateToFolderDetailStable,
+                                    isCatalogItemWatched = isCatalogItemWatched,
+                                    onCatalogItemLongPress = onCatalogItemLongPress
+                                )
+                            }
                         }
                         }
                     }

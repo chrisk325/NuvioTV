@@ -5,6 +5,9 @@ package com.nuvio.tv.ui.screens.settings
 import com.nuvio.tv.ui.v2.components.v2Surface
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
+import com.nuvio.tv.ui.components.AmbientFocusFill
+import com.nuvio.tv.ui.components.AmbientRowFill
+import com.nuvio.tv.ui.components.ambientFill
 import com.nuvio.tv.ui.components.cinemaFill
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -178,8 +181,8 @@ internal fun settingsRowColors(): CardColors = if (LocalCinemaStyle.current) {
     )
 } else {
     CardDefaults.colors(
-        containerColor = NuvioTheme.colors.Background,
-        focusedContainerColor = NuvioTheme.colors.Background
+        containerColor = ambientFill(NuvioTheme.colors.Background, AmbientRowFill),
+        focusedContainerColor = ambientFill(NuvioTheme.colors.Background, AmbientFocusFill)
     )
 }
 
@@ -268,7 +271,7 @@ internal fun SettingsBrandPanel(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(SettingsContainerRadius))
-            .background(cinemaFill(NuvioTheme.colors.BackgroundElevated, Color.White.copy(alpha = 0.06f)))
+            .background(ambientFill(cinemaFill(NuvioTheme.colors.BackgroundElevated, Color.White.copy(alpha = 0.06f))))
             .border(
                 width = NuvioTheme.spacing.hairline,
                 color = NuvioTheme.colors.Border,
@@ -356,7 +359,7 @@ internal fun SettingsWorkspaceSurface(
         Box(
             modifier = modifier
                 .clip(RoundedCornerShape(SettingsContainerRadius))
-                .background(cinemaFill(NuvioTheme.colors.BackgroundElevated, Color.White.copy(alpha = 0.06f)))
+                .background(ambientFill(cinemaFill(NuvioTheme.colors.BackgroundElevated, Color.White.copy(alpha = 0.06f))))
                 .border(
                     width = NuvioTheme.spacing.hairline,
                     color = NuvioTheme.colors.Border,
@@ -413,10 +416,10 @@ internal fun SettingsRailButton(
             containerColor = when {
                 zen -> Color.Transparent
                 cinema -> if (showSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent
-                showSelected -> NuvioTheme.colors.BackgroundCard
-                else -> NuvioTheme.colors.Background
+                showSelected -> ambientFill(NuvioTheme.colors.BackgroundCard, AmbientFocusFill)
+                else -> ambientFill(NuvioTheme.colors.Background, AmbientRowFill)
             },
-            focusedContainerColor = if (zen) settingsFocusFillColor() else cinemaFill(NuvioTheme.colors.BackgroundCard, Color.White.copy(alpha = 0.22f))
+            focusedContainerColor = if (zen) settingsFocusFillColor() else ambientFill(cinemaFill(NuvioTheme.colors.BackgroundCard, Color.White.copy(alpha = 0.22f)), AmbientFocusFill)
         ),
         border = if (zen || cinema) {
             CardDefaults.border(border = Border.None, focusedBorder = Border.None)
@@ -736,7 +739,7 @@ internal fun SettingsGroupCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .v2Surface(settingsGroupShape(), NuvioTheme.colors.BackgroundCard.copy(alpha = 0.55f))
+                    .v2Surface(settingsGroupShape(), ambientFill(NuvioTheme.colors.BackgroundCard.copy(alpha = 0.55f)))
                     .padding(NuvioTheme.spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxs)
             ) {
@@ -747,7 +750,7 @@ internal fun SettingsGroupCard(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(settingsGroupShape())
-                .background(cinemaFill(NuvioTheme.colors.BackgroundCard, Color.White.copy(alpha = 0.06f)))
+                .background(ambientFill(cinemaFill(NuvioTheme.colors.BackgroundCard, Color.White.copy(alpha = 0.06f))))
                 .border(
                     width = NuvioTheme.spacing.hairline,
                     color = NuvioTheme.colors.Border,
@@ -1295,12 +1298,12 @@ internal fun SettingsChoiceChip(
                 zen && selected -> NuvioTheme.colors.Secondary.copy(alpha = 0.18f)
                 zen -> Color.Transparent
                 selected -> NuvioTheme.colors.FocusRing.copy(alpha = 0.2f)
-                else -> NuvioTheme.colors.Background
+                else -> ambientFill(NuvioTheme.colors.Background, AmbientRowFill)
             },
             focusedContainerColor = when {
                 zen -> settingsFocusFillColor()
                 selected -> NuvioTheme.colors.FocusRing.copy(alpha = 0.2f)
-                else -> NuvioTheme.colors.Background
+                else -> ambientFill(NuvioTheme.colors.Background, AmbientFocusFill)
             }
         ),
         border = if (zen) {

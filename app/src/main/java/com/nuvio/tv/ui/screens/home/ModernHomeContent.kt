@@ -40,10 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
+import com.nuvio.tv.ui.components.AmbientBackdropState
+import com.nuvio.tv.ui.components.AmbientFrame
+import com.nuvio.tv.ui.components.AmbientUnderlay
+import com.nuvio.tv.ui.components.rememberAmbientBackdropState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.metrics.performance.PerformanceMetricsState
@@ -714,13 +720,48 @@ fun ModernHomeContent(
     val screenWidth = localConfiguration.screenWidthDp.dp
     val screenHeight = localConfiguration.screenHeightDp.dp
 
+    val localDensity = LocalDensity.current
+    val rowsViewportHeightFraction = if (useLandscapePosters) 0.49f else 0.52f
+    val rowsViewportHeight = remember(screenHeight, rowsViewportHeightFraction) { screenHeight * rowsViewportHeightFraction }
+    val rowTitleLineHeight = MaterialTheme.typography.titleMedium.lineHeight
+    val rowTitleHeight = remember(rowTitleLineHeight, localDensity) {
+        with(localDensity) {
+            runCatching { rowTitleLineHeight.toDp() }
+                .getOrDefault(NuvioTheme.spacing.xl)
+        }
+    }
+    val heroBackdropHeight = remember(screenHeight, rowsViewportHeight, rowTitleHeight) { (screenHeight - rowsViewportHeight + rowTitleHeight + 14.dp).coerceAtMost(screenHeight) }
+    val heroOverhang = NuvioTheme.spacing.huge
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Where the hero artwork sits on the page (see heroMediaModifier).
+    val ambientFrame = remember(screenWidth, screenHeight, heroBackdropHeight, heroOverhang, fullScreenBackdrop, isRtl) {
+        val overhang = heroOverhang / screenWidth
+        AmbientFrame(
+            left = when {
+                fullScreenBackdrop -> 0f
+                isRtl -> -overhang
+                else -> 1f - MODERN_HERO_MEDIA_WIDTH_FRACTION + overhang
+            },
+            width = if (fullScreenBackdrop) 1f else MODERN_HERO_MEDIA_WIDTH_FRACTION,
+            height = if (fullScreenBackdrop) 1f else heroBackdropHeight / screenHeight,
+            pageAspect = screenWidth / screenHeight,
+            fullScreen = fullScreenBackdrop,
+            rtl = isRtl
+        )
+    }
+    val ambient = rememberAmbientBackdropState(ambientFrame)
     val backgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                if (backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) != true) drawRect(rootBackgroundColor)
+                // The blurred page covers this once it is in, so it is not painted for nothing.
+                if (!ambient.covers &&
+                    backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) != true
+                ) {
+                    drawRect(rootBackgroundColor)
+                }
             }
     ) {
             val posterCardCornerRadius = remember(uiState.posterCardCornerRadiusDp) { uiState.posterCardCornerRadiusDp.dp }
@@ -974,17 +1015,6 @@ fun ModernHomeContent(
                 { isFullScreenState.value }
             }
 
-            val localDensity = LocalDensity.current
-            val rowsViewportHeightFraction = if (useLandscapePosters) 0.49f else 0.52f
-            val rowsViewportHeight = remember(screenHeight, rowsViewportHeightFraction) { screenHeight * rowsViewportHeightFraction }
-            val rowTitleLineHeight = MaterialTheme.typography.titleMedium.lineHeight
-            val rowTitleHeight = remember(rowTitleLineHeight, localDensity) {
-                with(localDensity) {
-                    runCatching { rowTitleLineHeight.toDp() }
-                        .getOrDefault(NuvioTheme.spacing.xl)
-                }
-            }
-            val heroBackdropHeight = remember(screenHeight, rowsViewportHeight, rowTitleHeight) { (screenHeight - rowsViewportHeight + rowTitleHeight + 14.dp).coerceAtMost(screenHeight) }
             val verticalRowBringIntoViewSpec = remember(localDensity, defaultBringIntoViewSpec) {
                 val topInsetPx = with(localDensity) { MODERN_ROW_HEADER_FOCUS_INSET.toPx() }
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -1052,9 +1082,13 @@ fun ModernHomeContent(
                 stopHeroTrailer.value = onTrailerEndedLambda
             }
 
+            AmbientUnderlay(ambient) {
+                backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) == true
+            }
             ModernHeroSection(
                 heroSceneState = heroSceneStateLambda,
                 isFullScreen = isFullScreenLambda,
+                ambient = ambient,
                 heroMediaWidthPx = heroMediaWidthPx,
                 heroMediaHeightPx = heroMediaHeightPx,
                 modifier = heroMediaModifier,
@@ -1316,6 +1350,7 @@ fun ModernHomeContent(
 private fun ModernHeroSection(
     heroSceneState: () -> ModernHeroSceneState,
     isFullScreen: () -> Boolean,
+    ambient: AmbientBackdropState,
     heroMediaWidthPx: Int,
     heroMediaHeightPx: Int,
     modifier: Modifier,
@@ -1331,6 +1366,7 @@ private fun ModernHeroSection(
         modifier = modifier.then(if (highlighterEnabled) Modifier.recompositionHighlighter() else Modifier),
         requestWidthPx = heroMediaWidthPx,
         requestHeightPx = heroMediaHeightPx,
+        ambient = ambient,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
     )

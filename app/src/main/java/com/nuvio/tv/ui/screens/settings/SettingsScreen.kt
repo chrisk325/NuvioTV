@@ -82,6 +82,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -100,7 +101,16 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.compose.runtime.CompositionLocalProvider
+import com.nuvio.tv.LocalRootContentInset
+import com.nuvio.tv.ui.components.AmbientStill
+import com.nuvio.tv.ui.components.HomeAmbient
+import com.nuvio.tv.ui.components.LocalAmbientPage
+import com.nuvio.tv.ui.components.ambientFill
+import com.nuvio.tv.ui.components.rememberArtworkColors
+import com.nuvio.tv.ui.screens.search.bleed
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.theme.LocalNuvioColors
+import com.nuvio.tv.ui.v2.components.v2GlassSource
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
@@ -182,6 +192,38 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
     SettingsCategory.EXPERIENCE -> SettingsSectionSpec(category, stringResource(R.string.settings_experience), Icons.Default.Tune, destination = SettingsSectionDestination.Inline)
 }
 
+/**
+ * Settings over the last blurred page Home showed, once there is one. The picture is a still in a
+ * layer of its own, so moving through the settings never draws it again.
+ */
+@Composable
+internal fun SettingsBackdrop(content: @Composable () -> Unit) {
+    val backdrop = remember { HomeAmbient.last }
+    if (backdrop == null) {
+        content()
+        return
+    }
+    Box(Modifier.fillMaxSize()) {
+        AmbientStill(backdrop, Modifier.bleed(start = LocalRootContentInset.current).v2GlassSource())
+        CompositionLocalProvider(
+            LocalAmbientPage provides true,
+            LocalNuvioColors provides rememberArtworkColors(),
+            content = content
+        )
+    }
+}
+
+/** The page's usual backdrop, left out where [SettingsBackdrop] already painted one. */
+@Composable
+private fun SettingsPageBackdrop(content: @Composable () -> Unit) {
+    if (LocalAmbientPage.current) content()
+    else com.nuvio.tv.ui.v2.appearance.V2PageBackdrop(content = content)
+}
+
+@Composable
+private fun Modifier.settingsPageBackground(): Modifier =
+    if (LocalAmbientPage.current) this else v2PageBackground(NuvioTheme.colors.Background)
+
 @Composable
 fun SettingsScreen(
     showBuiltInHeader: Boolean = true,
@@ -210,7 +252,7 @@ fun SettingsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(NuvioTheme.colors.Background)
+                .background(ambientFill(NuvioTheme.colors.Background, Color.Transparent))
         )
         return
     }
@@ -429,11 +471,11 @@ fun SettingsScreen(
         pendingContentFocusCategory = null
     }
 
-    com.nuvio.tv.ui.v2.appearance.V2PageBackdrop {
+    SettingsPageBackdrop {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (cinema) Modifier.cinemaSettingsBackground() else Modifier.v2PageBackground(NuvioTheme.colors.Background))
+            .then(if (cinema) Modifier.cinemaSettingsBackground() else Modifier.settingsPageBackground())
             .then(
                 if (cinema) Modifier else Modifier.padding(
                     start = NuvioTheme.spacing.xxl,

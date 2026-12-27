@@ -1,0 +1,364 @@
+package com.nuvio.tv.ui.components
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import coil3.ImageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.nuvio.tv.core.cache.rememberBackgroundImageLoader
+import com.nuvio.tv.ui.util.StackBlur
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.withContext
+
+/** The blurred picture is this small; it holds no detail, so scaling it up to the screen shows none missing. */
+private const val AMBIENT_WIDTH = 240
+private const val AMBIENT_HEIGHT = 135
+private const val AMBIENT_BLUR_RADIUS = 18
+
+/** The size the artwork is decoded at before it is blurred. */
+private const val AMBIENT_SOURCE_WIDTH = 480
+private const val AMBIENT_SOURCE_HEIGHT = 270
+
+/** The average brightness every page is brought to: light, yet white text still reads on it. */
+private const val AMBIENT_MIN_LUMA = 0.36f
+private const val AMBIENT_MAX_LUMA = 0.46f
+private const val AMBIENT_MAX_GAIN = 2f
+
+/** How much of the picture's own contrast is kept, and how far a bright spot may pass the average. */
+private const val AMBIENT_CONTRAST = 0.6f
+private const val AMBIENT_HIGHLIGHT_ROOM = 0.12f
+
+private const val AMBIENT_SETTLE_MS = 120L
+private const val AMBIENT_FADE_MS = 700
+
+/** The new picture is fully in by this share of the fade; only then does the old one leave. */
+private const val AMBIENT_FADE_IN_SHARE = 0.7f
+
+private const val AMBIENT_CACHE_ENTRIES = 8
+
+/**
+ * Where the sharp artwork sits on the page, as fractions of the page. It touches the top edge, and
+ * the page's end edge or beyond it.
+ */
+@Immutable
+internal data class AmbientFrame(
+    val left: Float,
+    val width: Float,
+    val height: Float,
+    val pageAspect: Float,
+    val fullScreen: Boolean,
+    val rtl: Boolean
+)
+
+/** One title's blurred page. [masked] is [plain] with a soft-edged opening for the sharp artwork. */
+@Immutable
+internal class AmbientArt(val frame: AmbientFrame, val plain: ImageBitmap, val masked: ImageBitmap)
+
+/** The last blurred page Home showed, which Live TV and Settings use as their background as it is. */
+internal object HomeAmbient {
+    @Volatile
+    var last: AmbientArt? = null
+        private set
+
+    private val cache = LruCache<Pair<String, AmbientFrame>, AmbientArt>(AMBIENT_CACHE_ENTRIES)
+
+    fun keep(art: AmbientArt) {
+        last = art
+    }
+
+    /** For home layouts without a blurred page. */
+    fun clear() {
+        last = null
+    }
+
+    suspend fun load(context: Context, loader: ImageLoader, url: String, frame: AmbientFrame): AmbientArt? {
+        val key = url to frame
+        cache.get(key)?.let { return it }
+        val request = ImageRequest.Builder(context)
+            .data(url)
+            .size(AMBIENT_SOURCE_WIDTH, AMBIENT_SOURCE_HEIGHT)
+            .allowHardware(false)
+            // It would take the place of the full-size artwork, which is cached under the same key.
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .build()
+        val source = (loader.execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null
+        return withContext(Dispatchers.Default) { bakeAmbient(source, frame) }.also { cache.put(key, it) }
+    }
+}
+
+/** Follows the artwork Home shows. Everything that changes during a fade is read while drawing only. */
+@Stable
+internal class AmbientBackdropState(val frame: AmbientFrame, initial: AmbientArt?) {
+    /** The artwork on screen, set once its picture has loaded. */
+    var url by mutableStateOf<String?>(null)
+
+    private var current by mutableStateOf(initial)
+    private var incoming by mutableStateOf<AmbientArt?>(null)
+    private val fade = Animatable(0f)
+
+    /** True once a blurred page covers the whole screen, so nothing needs painting beneath it. */
+    val covers: Boolean by derivedStateOf { current != null }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun follow(context: Context, loader: ImageLoader) {
+        snapshotFlow { url }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .mapLatest { next ->
+                delay(AMBIENT_SETTLE_MS)
+                HomeAmbient.load(context, loader, next, frame)
+            }
+            .filterNotNull()
+            // A fade always runs to its end; of the pictures that arrive meanwhile only the last is shown.
+            .conflate()
+            .collect { art ->
+                HomeAmbient.keep(art)
+                if (art === current) return@collect
+                fade.snapTo(0f)
+                incoming = art
+                fade.animateTo(1f, tween(AMBIENT_FADE_MS))
+                current = art
+                incoming = null
+            }
+    }
+
+    /** Draws the page, and the fade to the next one without the dip a plain crossfade has. */
+    fun draw(scope: DrawScope, picture: (AmbientArt) -> ImageBitmap, startInsetPx: Int = 0) {
+        val next = incoming
+        val progress = if (next != null) fade.value else 0f
+        current?.let { art ->
+            val alpha = if (progress <= AMBIENT_FADE_IN_SHARE) 1f
+            else (1f - progress) / (1f - AMBIENT_FADE_IN_SHARE)
+            scope.drawPage(picture(art), alpha, startInsetPx, frame.rtl)
+        }
+        next?.let { art ->
+            scope.drawPage(picture(art), progress / AMBIENT_FADE_IN_SHARE, startInsetPx, frame.rtl)
+        }
+    }
+}
+
+private fun DrawScope.drawPage(image: ImageBitmap, alpha: Float, startInsetPx: Int = 0, rtl: Boolean = false) {
+    val shown = alpha.coerceIn(0f, 1f)
+    if (shown <= 0f) return
+    val width = ceil(size.width).toInt()
+    val height = ceil(size.height).toInt()
+    drawImage(image, dstSize = IntSize(width, height), alpha = shown, filterQuality = FilterQuality.Low)
+    if (startInsetPx > 0) {
+        // Beneath the sidebar the page runs on in the colours of its edge.
+        drawImage(
+            image = image,
+            srcOffset = IntOffset(if (rtl) image.width - 1 else 0, 0),
+            srcSize = IntSize(1, image.height),
+            dstOffset = IntOffset(if (rtl) width else -startInsetPx, 0),
+            dstSize = IntSize(startInsetPx, height),
+            alpha = shown,
+            filterQuality = FilterQuality.Low
+        )
+    }
+}
+
+@Composable
+internal fun rememberAmbientBackdropState(frame: AmbientFrame): AmbientBackdropState {
+    val context = LocalContext.current
+    val loader = rememberBackgroundImageLoader()
+    val state = remember(frame) { AmbientBackdropState(frame, HomeAmbient.last?.takeIf { it.frame == frame }) }
+    LaunchedEffect(state, loader, context) { state.follow(context, loader) }
+    return state
+}
+
+/**
+ * The blurred page right behind the sharp artwork, so that artwork still loading or fading never
+ * leaves a dark hole. Nothing is drawn while [hidden], when a trailer plays beneath the page.
+ */
+@Composable
+internal fun AmbientUnderlay(state: AmbientBackdropState, hidden: () -> Boolean) {
+    // A layer of its own: a fade records only this again, not the page around it.
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { }.drawBehind {
+            if (hidden()) return@drawBehind
+            val frame = state.frame
+            clipRect(
+                left = (size.width * frame.left).coerceAtLeast(0f),
+                right = (size.width * (frame.left + frame.width)).coerceAtMost(size.width),
+                bottom = size.height * frame.height
+            ) {
+                state.draw(this, AmbientArt::plain)
+            }
+        }
+    )
+}
+
+/** The blurred page itself, opening softly onto the sharp artwork or trailer beneath it. */
+@Composable
+internal fun AmbientOverlay(state: AmbientBackdropState, startInset: Dp) {
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { }.drawBehind {
+            state.draw(this, AmbientArt::masked, startInset.roundToPx())
+        }
+    )
+}
+
+/** [art] as a page's still background: one small texture, drawn once. */
+@Composable
+internal fun AmbientStill(art: AmbientArt, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().graphicsLayer { }.drawBehind { drawPage(art.plain, 1f) })
+}
+
+/** True on a page over [AmbientStill], whose panels let the picture through. */
+internal val LocalAmbientPage = staticCompositionLocalOf { false }
+
+/** [original], or on a page over the blurred artwork a light tint of [overArtwork]. */
+@Composable
+@ReadOnlyComposable
+internal fun ambientFill(original: Color, overArtwork: Color = AmbientPanelFill): Color =
+    if (LocalAmbientPage.current) overArtwork else original
+
+internal val AmbientPanelFill = Color.Black.copy(alpha = 0.10f)
+internal val AmbientRowFill = Color.Black.copy(alpha = 0.14f)
+internal val AmbientFocusFill = Color.White.copy(alpha = 0.22f)
+
+/** Position [t] on a picture that is mirrored past its edges, which 0 and 1 are. */
+internal fun mirrored(t: Float): Float {
+    val wrapped = abs(t) % 2f
+    return if (wrapped > 1f) 2f - wrapped else wrapped
+}
+
+private fun smoothStep(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
+
+/**
+ * How much the blurred page covers the sharp artwork at [across] (0 at its fading side edge) and
+ * [down] (0 at the top). 1 everywhere outside the artwork, and [marginX] and [marginY] inside it.
+ */
+internal fun ambientCover(across: Float, down: Float, marginX: Float, marginY: Float, fullScreen: Boolean): Float {
+    val side: Float
+    val bottom: Float
+    if (fullScreen) {
+        side = 1f - smoothStep((across - 0.12f) / 0.6f)
+        bottom = smoothStep((down - 0.5f) / 0.45f)
+    } else {
+        if (across <= marginX || down >= 1f - marginY) return 1f
+        side = 1f - smoothStep((across - marginX) / 0.5f)
+        bottom = smoothStep((down - 0.55f) / (1f - marginY - 0.55f))
+    }
+    return 1f - (1f - side) * (1f - bottom)
+}
+
+/**
+ * Builds the blurred page of [source]. The artwork is laid where the sharp one is and mirrored past
+ * its edges before blurring, so the colours on both sides of the seam are the same.
+ */
+private fun bakeAmbient(source: Bitmap, frame: AmbientFrame): AmbientArt {
+    val sourceWidth = source.width
+    val sourceHeight = source.height
+    val from = IntArray(sourceWidth * sourceHeight)
+    source.getPixels(from, 0, sourceWidth, 0, 0, sourceWidth, sourceHeight)
+
+    // The part of the artwork that is on screen: cropped to fill, from its top end corner.
+    val aspect = frame.width * frame.pageAspect / frame.height
+    val cropWidth = min(sourceWidth.toFloat(), sourceHeight * aspect)
+    val cropHeight = min(sourceHeight.toFloat(), sourceWidth / aspect)
+    val cropLeft = if (frame.rtl) 0f else sourceWidth - cropWidth
+
+    val across = FloatArray(AMBIENT_WIDTH) { ((it + 0.5f) / AMBIENT_WIDTH - frame.left) / frame.width }
+    val down = FloatArray(AMBIENT_HEIGHT) { (it + 0.5f) / AMBIENT_HEIGHT / frame.height }
+    val sourceX = IntArray(AMBIENT_WIDTH) {
+        (cropLeft + mirrored(across[it]) * cropWidth).toInt().coerceIn(0, sourceWidth - 1)
+    }
+    val pixels = IntArray(AMBIENT_WIDTH * AMBIENT_HEIGHT)
+    for (y in 0 until AMBIENT_HEIGHT) {
+        val row = (mirrored(down[y]) * cropHeight).toInt().coerceIn(0, sourceHeight - 1) * sourceWidth
+        for (x in 0 until AMBIENT_WIDTH) pixels[y * AMBIENT_WIDTH + x] = from[row + sourceX[x]]
+    }
+    StackBlur.blur(pixels, AMBIENT_WIDTH, AMBIENT_HEIGHT, AMBIENT_BLUR_RADIUS)
+    lightenAmbient(pixels)
+    val plain = pixels.toImageBitmap()
+
+    val marginX = 1.5f / AMBIENT_WIDTH / frame.width
+    val marginY = 1.5f / AMBIENT_HEIGHT / frame.height
+    for (y in 0 until AMBIENT_HEIGHT) {
+        for (x in 0 until AMBIENT_WIDTH) {
+            val fromSide = if (frame.rtl) 1f - across[x] else across[x]
+            val cover = ambientCover(fromSide, down[y], marginX, marginY, frame.fullScreen)
+            val index = y * AMBIENT_WIDTH + x
+            pixels[index] = ((cover * 255f + 0.5f).toInt() shl 24) or (pixels[index] and 0xFFFFFF)
+        }
+    }
+    return AmbientArt(frame, plain, pixels.toImageBitmap())
+}
+
+private fun IntArray.toImageBitmap(): ImageBitmap =
+    Bitmap.createBitmap(this, AMBIENT_WIDTH, AMBIENT_HEIGHT, Bitmap.Config.ARGB_8888)
+        // Hands the texture to the GPU ahead of the first frame of the fade.
+        .apply { prepareToDraw() }
+        .asImageBitmap()
+
+private fun luma(pixel: Int): Float =
+    (0.299f * (pixel shr 16 and 0xFF) + 0.587f * (pixel shr 8 and 0xFF) + 0.114f * (pixel and 0xFF)) / 255f
+
+/** Brings opaque [pixels] to a light, even brightness and keeps their colours. */
+internal fun lightenAmbient(pixels: IntArray) {
+    if (pixels.isEmpty()) return
+    var sum = 0.0
+    for (pixel in pixels) sum += luma(pixel)
+    val mean = (sum / pixels.size).toFloat()
+    val target = mean.coerceIn(AMBIENT_MIN_LUMA, AMBIENT_MAX_LUMA)
+    val gain = if (mean > 0f) min(target / mean, AMBIENT_MAX_GAIN) else 1f
+    for (index in pixels.indices) {
+        val pixel = pixels[index]
+        val light = luma(pixel) * gain
+        val wanted = min(
+            target + (light - mean * gain) * AMBIENT_CONTRAST,
+            AMBIENT_MAX_LUMA + AMBIENT_HIGHLIGHT_ROOM
+        )
+        val lift = (wanted - light) * 255f
+        val red = ((pixel shr 16 and 0xFF) * gain + lift).toInt().coerceIn(0, 255)
+        val green = ((pixel shr 8 and 0xFF) * gain + lift).toInt().coerceIn(0, 255)
+        val blue = ((pixel and 0xFF) * gain + lift).toInt().coerceIn(0, 255)
+        pixels[index] = (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+    }
+}

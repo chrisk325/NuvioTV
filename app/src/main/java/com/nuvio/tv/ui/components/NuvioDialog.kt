@@ -175,7 +175,7 @@ internal fun NuvioDialogWindow(
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         // A window of its own: the artwork of the page beneath cannot be sampled from here.
-        CompositionLocalProvider(LocalArtworkPage provides null) { CinemaMenuScroll(content) }
+        CompositionLocalProvider(LocalArtworkPage provides null, LocalAmbientPage provides false) { CinemaMenuScroll(content) }
     }
 }
 

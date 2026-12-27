@@ -591,14 +591,20 @@ fun LiveTvScreen(
         browse.focusedUrl = channel.streamUrl
         setListView(false)
     }
-    // On Demand's own posters; channels have no artwork, so their page borrows Home's.
+    // The page is the last blurred page Home showed: a still, so the guide moves over it for free.
+    val homeBackdrop = remember { com.nuvio.tv.ui.components.HomeAmbient.last }
+    // Without one: On Demand's own posters; channels have no artwork, so their page borrows Home's.
     var vodArtwork by remember { mutableStateOf(emptyList<String>()) }
     com.nuvio.tv.ui.components.ArtworkPage(
         background = {
-            com.nuvio.tv.ui.components.CyclingArtworkBackdrop(
-                vodArtwork.takeIf { section == LiveTvSection.OnDemand && it.isNotEmpty() }
-                    ?: com.nuvio.tv.ui.screens.home.HeroBackdropState.pageArtwork
-            )
+            if (homeBackdrop != null) {
+                com.nuvio.tv.ui.components.AmbientStill(homeBackdrop)
+            } else {
+                com.nuvio.tv.ui.components.CyclingArtworkBackdrop(
+                    vodArtwork.takeIf { section == LiveTvSection.OnDemand && it.isNotEmpty() }
+                        ?: com.nuvio.tv.ui.screens.home.HeroBackdropState.pageArtwork
+                )
+            }
         },
         startInset = com.nuvio.tv.LocalRootContentInset.current,
         modifier = Modifier
