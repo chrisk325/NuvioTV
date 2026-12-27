@@ -1538,20 +1538,22 @@ private fun PlaybackNavHost(
 
         rootComposable(Screen.Settings.route) {
             SettingsLook {
-                SettingsScreen(
-                    showBuiltInHeader = !hideBuiltInHeaders,
-                    onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
-                    onNavigateToPlugins = { navController.navigate(Screen.Plugins.route) },
-                    onNavigateToAuthQrSignIn = { navController.navigate(Screen.AuthQrSignIn.route) },
-                    onNavigateToManageProfiles = { navController.navigate(Screen.ManageProfiles.route) },
-                    onNavigateToSupportersContributors = {
-                        navController.navigate(Screen.SupportersContributors.route)
-                    },
-                    onNavigateToLicensesAttributions = {
-                        navController.navigate(Screen.LicensesAttributions.route)
-                    },
-                    onNavigateToWatchParty = { navController.navigate(Screen.WatchParty.createRoute()) }
-                )
+                com.nuvio.tv.ui.screens.settings.SettingsBackdrop {
+                    SettingsScreen(
+                        showBuiltInHeader = !hideBuiltInHeaders,
+                        onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
+                        onNavigateToPlugins = { navController.navigate(Screen.Plugins.route) },
+                        onNavigateToAuthQrSignIn = { navController.navigate(Screen.AuthQrSignIn.route) },
+                        onNavigateToManageProfiles = { navController.navigate(Screen.ManageProfiles.route) },
+                        onNavigateToSupportersContributors = {
+                            navController.navigate(Screen.SupportersContributors.route)
+                        },
+                        onNavigateToLicensesAttributions = {
+                            navController.navigate(Screen.LicensesAttributions.route)
+                        },
+                        onNavigateToWatchParty = { navController.navigate(Screen.WatchParty.createRoute()) }
+                    )
+                }
             }
         }
 

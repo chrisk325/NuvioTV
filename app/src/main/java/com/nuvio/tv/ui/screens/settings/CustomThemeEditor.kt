@@ -194,8 +194,8 @@ internal fun CustomThemeEditor(
                     onClick = { restoreHexFocus = true; showHexEditor = true },
                     modifier = Modifier.fillMaxWidth().focusRequester(hexFocusRequester),
                     colors = CardDefaults.colors(
-                        containerColor = NuvioTheme.colors.Background,
-                        focusedContainerColor = NuvioTheme.colors.Background
+                        containerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientRowFill),
+                        focusedContainerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientFocusFill)
                     ),
                     shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
                     border = CardDefaults.border(
@@ -289,8 +289,8 @@ private fun ThemeColorSlot(
         },
         shape = CardDefaults.shape(shape),
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = NuvioTheme.colors.Background
+            containerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientRowFill),
+            focusedContainerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientFocusFill)
         ),
         border = CardDefaults.border(
             border = if (selected) Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)), shape = shape) else Border.None,

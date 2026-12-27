@@ -172,8 +172,8 @@ internal fun SettingsResetButton(
         modifier = modifier.onFocusChanged { if (it.isFocused) onFocused() },
         shape = ButtonDefaults.shape(shape = shape),
         colors = ButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = if (flat) settingsFocusFillColor() else NuvioTheme.colors.Background
+            containerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientRowFill),
+            focusedContainerColor = if (flat) settingsFocusFillColor() else com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientFocusFill)
         ),
         border = if (flat) {
             ButtonDefaults.border(border = Border.None, focusedBorder = Border.None)

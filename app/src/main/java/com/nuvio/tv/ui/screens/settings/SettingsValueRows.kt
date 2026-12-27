@@ -310,8 +310,8 @@ private fun SliderStepButton(
             }
         },
         colors = CardDefaults.colors(
-            containerColor = com.nuvio.tv.ui.components.cinemaFill(NuvioTheme.colors.Background, Color.Gray.copy(alpha = 0.28f)),
-            focusedContainerColor = if (flat) settingsFocusFillColor() else com.nuvio.tv.ui.components.cinemaFill(NuvioTheme.colors.Background, Color.Gray.copy(alpha = 0.55f))
+            containerColor = com.nuvio.tv.ui.components.ambientFill(com.nuvio.tv.ui.components.cinemaFill(NuvioTheme.colors.Background, Color.Gray.copy(alpha = 0.28f)), com.nuvio.tv.ui.components.AmbientRowFill),
+            focusedContainerColor = if (flat) settingsFocusFillColor() else com.nuvio.tv.ui.components.ambientFill(com.nuvio.tv.ui.components.cinemaFill(NuvioTheme.colors.Background, Color.Gray.copy(alpha = 0.55f)), com.nuvio.tv.ui.components.AmbientFocusFill)
         ),
         border = if (flat) {
             CardDefaults.border(border = Border.None, focusedBorder = Border.None)

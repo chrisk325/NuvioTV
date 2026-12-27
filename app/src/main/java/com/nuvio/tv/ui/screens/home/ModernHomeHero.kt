@@ -63,6 +63,10 @@ import com.nuvio.tv.ui.util.recompositionHighlighter
 import coil3.request.transitionFactory
 import com.nuvio.tv.R
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import com.nuvio.tv.LocalRootContentInset
+import com.nuvio.tv.ui.components.AmbientBackdropState
+import com.nuvio.tv.ui.components.AmbientOverlay
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.TrailerPlayer
 import androidx.compose.ui.geometry.Rect
@@ -90,6 +94,7 @@ internal fun ModernHeroScene(
     modifier: Modifier,
     requestWidthPx: Int,
     requestHeightPx: Int,
+    ambient: AmbientBackdropState,
     onTrailerEnded: () -> Unit,
     onFirstFrameRendered: () -> Unit
 ) {
@@ -105,15 +110,20 @@ internal fun ModernHeroScene(
         isFullScreen = isFullScreen,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
+        onBackdropShown = { ambient.url = it },
         modifier = modifier,
         requestWidthPx = requestWidthPx,
         requestHeightPx = requestHeightPx
     )
-    ModernHeroGradientLayer(
-        bgColor = bgColor,
-        isFullScreen = isFullScreen,
-        modifier = modifier
-    )
+    // Only until the first blurred page is in: that page fades the artwork's edges itself.
+    if (!ambient.covers) {
+        ModernHeroGradientLayer(
+            bgColor = bgColor,
+            isFullScreen = isFullScreen,
+            modifier = modifier
+        )
+    }
+    AmbientOverlay(ambient, startInset = LocalRootContentInset.current)
 }
 
 @Composable
@@ -129,6 +139,7 @@ internal fun ModernHeroMediaLayer(
     isFullScreen: () -> Boolean,
     onTrailerEnded: () -> Unit,
     onFirstFrameRendered: () -> Unit,
+    onBackdropShown: (String) -> Unit,
     modifier: Modifier,
     requestWidthPx: Int,
     requestHeightPx: Int
@@ -203,6 +214,16 @@ internal fun ModernHeroMediaLayer(
     LaunchedEffect(displayedBackdrop) {
         displayedBackdrop?.let { HeroBackdropState.update(it) }
     }
+    // The blurred page follows once the sharp picture is loaded: the two change together, and the
+    // blurred one is read from the disk cache instead of being downloaded a second time.
+    var loadedInSlotA by remember { mutableStateOf<Any?>(null) }
+    var loadedInSlotB by remember { mutableStateOf<Any?>(null) }
+    val latestOnBackdropShown = rememberUpdatedState(onBackdropShown)
+    LaunchedEffect(displayedBackdrop) {
+        val shown = displayedBackdrop ?: return@LaunchedEffect
+        snapshotFlow { loadedInSlotA == shown || loadedInSlotB == shown }.first { it }
+        latestOnBackdropShown.value(shown)
+    }
 
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
     Box(
@@ -218,6 +239,7 @@ internal fun ModernHeroMediaLayer(
                 // Background artwork cache (when it is enabled).
                 imageLoader = backgroundImageLoader,
                 contentDescription = null,
+                onSuccess = { loadedInSlotA = slotAModel?.data },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -233,6 +255,7 @@ internal fun ModernHeroMediaLayer(
                 model = slotBModel,
                 imageLoader = backgroundImageLoader,
                 contentDescription = null,
+                onSuccess = { loadedInSlotB = slotBModel?.data },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {

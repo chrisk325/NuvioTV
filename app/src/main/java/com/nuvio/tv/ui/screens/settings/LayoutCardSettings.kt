@@ -398,7 +398,7 @@ internal fun LayoutCustomPosterSection(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(NuvioTheme.colors.BackgroundElevated, RoundedCornerShape(10.dp))
+                .background(com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.BackgroundElevated), RoundedCornerShape(10.dp))
                 .padding(horizontal = 14.dp, vertical = NuvioTheme.spacing.md)
         )
     }
@@ -458,8 +458,8 @@ private fun CwStyleCard(
                 this.selected = isSelected
             },
         colors = CardDefaults.colors(
-            containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = NuvioTheme.colors.Background
+            containerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientRowFill),
+            focusedContainerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientFocusFill)
         ),
         border = CardDefaults.border(
             border = if (isSelected) Border(
@@ -820,8 +820,8 @@ private fun CardDepthResetButton(
         modifier = modifier,
         shape = ButtonDefaults.shape(shape = shape),
         colors = ButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.Background,
-            focusedContainerColor = NuvioTheme.colors.Background
+            containerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientRowFill),
+            focusedContainerColor = com.nuvio.tv.ui.components.ambientFill(NuvioTheme.colors.Background, com.nuvio.tv.ui.components.AmbientFocusFill)
         ),
         border = ButtonDefaults.border(
             border = Border(
