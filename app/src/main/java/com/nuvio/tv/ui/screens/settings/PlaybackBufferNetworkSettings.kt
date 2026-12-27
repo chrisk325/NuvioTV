@@ -341,7 +341,7 @@ private fun DiskCacheControls(
             subtitle = stringResource(R.string.playback_read_ahead_start_buffer_sub),
             value = settings.readAheadStartBufferSeconds,
             valueText = "${settings.readAheadStartBufferSeconds} s",
-            minValue = 0,
+            minValue = PlayerSettings.MIN_READ_AHEAD_START_BUFFER_SECONDS,
             maxValue = PlayerSettings.MAX_READ_AHEAD_START_BUFFER_SECONDS,
             step = 5,
             onValueChange = { seconds -> onUpdate { setReadAheadStartBufferSeconds(seconds) } }

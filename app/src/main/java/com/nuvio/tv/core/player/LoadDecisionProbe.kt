@@ -23,6 +23,9 @@ internal object LoadDecisionProbe {
     /** The interaction hold turned a yes into a no. */
     @Volatile var held: Boolean = false
         private set
+    /** Memory holds its share and the disk read-ahead holds the rest. */
+    @Volatile var storageLimited: Boolean = false
+        private set
     @Volatile var bufferedUs: Long = 0L
         private set
     /** Bytes the allocator has handed out, or -1 when the load control does not say. */
@@ -35,12 +38,19 @@ internal object LoadDecisionProbe {
     @Volatile var maxBufferUs: Long = -1L
         private set
 
-    val loading: Boolean get() = delegateSaidLoad && !held
+    val loading: Boolean get() = delegateSaidLoad && !held && !storageLimited
 
-    fun record(bufferedDurationUs: Long, delegateSays: Boolean, heldNow: Boolean, delegate: LoadControl) {
+    fun record(
+        bufferedDurationUs: Long,
+        delegateSays: Boolean,
+        heldNow: Boolean,
+        storageLimitedNow: Boolean,
+        delegate: LoadControl
+    ) {
         bufferedUs = bufferedDurationUs
         delegateSaidLoad = delegateSays
         held = heldNow
+        storageLimited = storageLimitedNow
         allocatedBytes = runCatching { delegate.allocator.totalBytesAllocated.toLong() }.getOrDefault(-1L)
         val topUp = delegate as? TopUpLoadControl
         targetBytes = topUp?.let { runCatching { it.currentTargetBytes().toLong() }.getOrNull() } ?: -1L
@@ -52,6 +62,7 @@ internal object LoadDecisionProbe {
         decidedAtMs = 0L
         delegateSaidLoad = false
         held = false
+        storageLimited = false
         bufferedUs = 0L
         allocatedBytes = -1L
         targetBytes = -1L

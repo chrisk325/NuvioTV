@@ -23,7 +23,8 @@ class InteractionAwareLoadControlTest {
             continueLoadingCalls++
             return continueLoading
         }
-        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean = true
+        var startPlayback = true
+        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean = startPlayback
         override fun getBackBufferDurationUs(playerId: PlayerId): Long = 7L
     }
 
@@ -84,6 +85,58 @@ class InteractionAwareLoadControlTest {
         val lc = InteractionAwareLoadControl(FakeDelegate(), isHolding = { true })
         assertTrue(lc.shouldStartPlayback(params(bufferedMs = 0)))
         assertEquals(7L, lc.getBackBufferDurationUs(PlayerId.UNSET))
+    }
+
+    @Test
+    fun `stops at the memory limit while storage holds the rest`() {
+        val full = mutableListOf<Boolean>()
+        val lc = InteractionAwareLoadControl(
+            FakeDelegate(), isHolding = { false }, storageRamLimitUs = { 10_000_000L }, onRamFull = { full += it }, nowMs = { 0L }
+        )
+        assertTrue(lc.shouldContinueLoading(params(bufferedMs = 9_999)))
+        assertFalse(lc.shouldContinueLoading(params(bufferedMs = 10_000)))
+        assertEquals(listOf(false, true), full)
+    }
+
+    @Test
+    fun `the memory limit follows storage dropping out`() {
+        var limitUs = 10_000_000L
+        val lc = InteractionAwareLoadControl(
+            FakeDelegate(), isHolding = { false }, storageRamLimitUs = { limitUs }, nowMs = { 0L }
+        )
+        assertFalse(lc.shouldContinueLoading(params(bufferedMs = 12_000)))
+        limitUs = -1L
+        assertTrue(lc.shouldContinueLoading(params(bufferedMs = 12_000)))
+    }
+
+    @Test
+    fun `a refill longer than the memory limit can still be met`() {
+        var now = 1_000L
+        val delegate = FakeDelegate().apply { startPlayback = false }
+        val lc = InteractionAwareLoadControl(
+            delegate, isHolding = { false }, storageRamLimitUs = { 10_000_000L }, nowMs = { now }
+        )
+        lc.shouldStartPlayback(params(bufferedMs = 12_000, rebuffering = true))
+        assertTrue(lc.shouldContinueLoading(params(bufferedMs = 12_000, rebuffering = true)))
+        // Playing again: the limit is back.
+        delegate.startPlayback = true
+        lc.shouldStartPlayback(params(bufferedMs = 30_000, rebuffering = true))
+        assertFalse(lc.shouldContinueLoading(params(bufferedMs = 30_000)))
+        // A wait that ended without a yes does not switch the limit off for good.
+        delegate.startPlayback = false
+        lc.shouldStartPlayback(params(bufferedMs = 12_000))
+        now += 5_000L
+        assertFalse(lc.shouldContinueLoading(params(bufferedMs = 12_000)))
+    }
+
+    @Test
+    fun `a delegate that stops on bytes reports memory full`() {
+        var full = false
+        val lc = InteractionAwareLoadControl(
+            FakeDelegate(continueLoading = false), isHolding = { false }, onRamFull = { full = it }, nowMs = { 0L }
+        )
+        lc.shouldContinueLoading(params(bufferedMs = 6_000))
+        assertTrue(full)
     }
 
     @Test

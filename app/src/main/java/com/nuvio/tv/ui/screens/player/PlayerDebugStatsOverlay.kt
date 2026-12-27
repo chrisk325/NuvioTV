@@ -209,6 +209,7 @@ private class DebugStatsSampler(context: Context) {
 
         add(memoryStat(snapshot))
         add(bufferStat(snapshot))
+        add(storageStat())
         add(loadingStat(snapshot))
         add(loaderStat())
         add(bitrateStat(snapshot))
@@ -355,6 +356,14 @@ private class DebugStatsSampler(context: Context) {
     private var lastBufferedPositionMs = -1L
     private var lastBufferedAtMs = 0L
 
+    // What the disk read-ahead has stored past the player's read point. Hidden when it is not running.
+    @OptIn(UnstableApi::class)
+    private fun storageStat(): DebugStat {
+        val aheadBytes = VodReadAhead.storedAheadBytes()
+        if (aheadBytes < 0L) return DebugStat("storage", UNAVAILABLE)
+        return DebugStat("storage", "${aheadBytes / MB} MB ahead")
+    }
+
     @OptIn(UnstableApi::class)
     private fun loadingStat(snapshot: PlayerSnapshot?): DebugStat {
         if (snapshot == null || snapshot.bufferedPositionMs < 0L) return DebugStat("loading", UNAVAILABLE)
@@ -378,6 +387,7 @@ private class DebugStatsSampler(context: Context) {
             val agoS = (SystemClock.elapsedRealtime() - probe.decidedAtMs) / 1000.0
             val verdict = when {
                 probe.loading -> "go"
+                probe.storageLimited -> "stop: rest goes to storage"
                 probe.held -> "held: player UI open"
                 probe.maxBufferUs > 0L && probe.bufferedUs >= probe.maxBufferUs -> "stop: max buffer reached"
                 probe.targetBytes > 0L && probe.allocatedBytes >= probe.targetBytes -> "stop: byte target reached"
