@@ -272,9 +272,11 @@ internal fun CinemaCatalogCard(
             isWatched = isWatched
         )
         else -> PosterCard(
-            if (item.posterShape == com.nuvio.tv.domain.model.PosterShape.LANDSCAPE && !item.rawPosterUrl.isNullOrBlank()) {
-                item.copy(poster = item.rawPosterUrl, posterShape = com.nuvio.tv.domain.model.PosterShape.POSTER)
-            } else item,
+            remember(item) {
+                if (item.posterShape == com.nuvio.tv.domain.model.PosterShape.LANDSCAPE && !item.rawPosterUrl.isNullOrBlank()) {
+                    item.copy(poster = item.rawPosterUrl, posterShape = com.nuvio.tv.domain.model.PosterShape.POSTER)
+                } else item
+            },
             kind, rank, posterStyle, placeholder, isWatched, onFocus, onClick, onHold, focusRequester, modifier
         )
     }

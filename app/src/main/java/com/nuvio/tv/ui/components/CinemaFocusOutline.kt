@@ -9,7 +9,10 @@ import android.view.View
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSimple
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -50,13 +53,30 @@ internal val CinemaFocusBorderWidth = 2.dp
  */
 internal fun DrawScope.drawCinemaFocusBorder(shape: Shape, size: Size = this.size, scale: Float = 1f) {
     if (size.width <= 0f || size.height <= 0f) return
+    val width = CinemaFocusBorderWidth.toPx() / scale.coerceAtLeast(0.01f)
+    val outline = shape.createOutline(size, layoutDirection, this)
+    if (outline is Outline.Rounded) {
+        val rect = outline.roundRect
+        val radius = rect.topLeftCornerRadius
+        // The same band as below for the usual shape, as one stroke along its middle: no paths and
+        // no clip, on the element that is being animated.
+        if (rect.isSimple && radius.x == radius.y && radius.x >= width) {
+            drawRoundRect(
+                Color.White,
+                topLeft = Offset(rect.left + width / 2f, rect.top + width / 2f),
+                size = Size(rect.width - width, rect.height - width),
+                cornerRadius = CornerRadius(radius.x - width / 2f),
+                style = Stroke(width)
+            )
+            return
+        }
+    }
     val path = Path()
-    when (val outline = shape.createOutline(size, layoutDirection, this)) {
+    when (outline) {
         is Outline.Rectangle -> path.addRect(outline.rect)
         is Outline.Rounded -> path.addRoundRect(outline.roundRect)
         is Outline.Generic -> path.addPath(outline.path)
     }
-    val width = CinemaFocusBorderWidth.toPx() / scale.coerceAtLeast(0.01f)
     // A stroke centred on the outline, clipped to it: exactly [width] wide along every curve.
     clipPath(path) { drawPath(path, Color.White, style = Stroke(width = width * 2f)) }
 }

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.CenteredRowFocus
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -458,13 +459,13 @@ private fun SeasonTab(
             scale = tabScale
         ) {
             if (isPosterMode) {
-                SeasonPosterImage(posterUrl = posterUrl, shape = tabShape, dim = posterDim)
+                SeasonPosterImage(posterUrl = posterUrl, shape = tabShape, dim = { posterDim })
             } else {
-                Text(
+                PillText(
                     text = label,
                     style = if (cinema) com.nuvio.tv.ui.screens.home.cinema.cinemaText(15.5f, 19f, FontWeight.Bold)
                         else MaterialTheme.typography.titleMedium,
-                    color = textColor,
+                    ink = { textColor },
                     maxLines = 1,
                     modifier = if (cinema) Modifier.padding(vertical = 2.dp, horizontal = 8.dp)
                         else Modifier.padding(vertical = 10.dp, horizontal = 20.dp)
@@ -489,7 +490,7 @@ private fun SeasonTab(
 }
 
 @Composable
-private fun SeasonPosterImage(posterUrl: String?, shape: Shape, dim: Float = 0f) {
+private fun SeasonPosterImage(posterUrl: String?, shape: Shape, dim: () -> Float) {
     val context = LocalContext.current
     val cardDepthStyle = LocalCardDepthStyle.current
     val density = LocalDensity.current
@@ -529,9 +530,13 @@ private fun SeasonPosterImage(posterUrl: String?, shape: Shape, dim: Float = 0f)
                 contentScale = ContentScale.Crop
             )
         }
-        if (dim > 0f) {
-            Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = dim) })
-        }
+        // Read while drawing, so the shade fades without composing the poster.
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val shade = dim()
+                if (shade > 0f) drawRect(Color.Black, alpha = shade)
+            }
+        )
     }
 }
 

@@ -24,10 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -86,6 +88,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.components.GlassSnapshot
 import com.nuvio.tv.ui.components.LightweightBoxCard
+import com.nuvio.tv.ui.components.PillIcon
+import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.ProfileAvatarCircle
 import com.nuvio.tv.ui.components.glassPanel
 import com.nuvio.tv.ui.components.rememberGlassSnapshot
@@ -438,6 +442,10 @@ private fun sidebarIcon(item: DrawerItem): ImageVector = when (item.route) {
     else -> CinemaGlyphs.Compass
 }
 
+private val EntryShape = RoundedCornerShape(18.5f.menu)
+private val EntryDisc = Color.White.copy(alpha = 0.1f)
+private val EntryDiscLit = Color.Black.copy(alpha = 0.11f)
+
 /** Keep the row centres fixed while each selection pill grows from its resting bounds. */
 @Composable
 private fun SidebarEntry(
@@ -450,13 +458,16 @@ private fun SidebarEntry(
     onClick: () -> Unit,
     modifier: Modifier
 ) {
-    val light by animateFloatAsState(
+    // Read while drawing only, so moving along the menu never composes an entry per frame.
+    val light = animateFloatAsState(
         if (focused) 1f else 0f, CinemaTokens.menuFocus(focused), label = "sidebarFocus"
     )
-    val ink = androidx.compose.ui.graphics.lerp(if (current) Color.White else ItemInk, ItemInkLit, light)
+    val ink = remember(light, current) {
+        { androidx.compose.ui.graphics.lerp(if (current) Color.White else ItemInk, ItemInkLit, light.value) }
+    }
     LightweightBoxCard(
         onClick = onClick,
-        shape = RoundedCornerShape(18.5f.menu),
+        shape = EntryShape,
         containerColor = Color.Transparent,
         cinemaLift = false,
         modifier = modifier
@@ -469,32 +480,43 @@ private fun SidebarEntry(
                 selected = current
             }
             .drawBehind {
-                val inset = 2.dp.toPx() * (1f - light)
+                val inset = 2.dp.toPx() * (1f - light.value)
                 drawRoundRect(
                     ItemLit,
                     topLeft = Offset(inset, inset),
                     size = Size(size.width - inset * 2, size.height - inset * 2),
                     cornerRadius = CornerRadius(size.height / 2 - inset),
-                    alpha = lerp(if (current) 0.115f else 0f, 1f, light)
+                    alpha = lerp(if (current) 0.115f else 0f, 1f, light.value)
                 )
             }
     ) {
         Row(Modifier.fillMaxSize().graphicsLayer {
             // The pill grows by a fortieth; icon and label grow with it, as in the reference.
-            val grow = 1f + 0.025f * light
+            val grow = 1f + 0.025f * light.value
             scaleX = grow
             scaleY = grow
         }.padding(start = 7f.menu, end = 7f.menu), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(22f.menu).background(
-                    androidx.compose.ui.graphics.lerp(Color.White.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.11f), light), CircleShape
-                ),
+                Modifier.size(22f.menu).drawBehind {
+                    drawRoundRect(
+                        androidx.compose.ui.graphics.lerp(EntryDisc, EntryDiscLit, light.value),
+                        cornerRadius = CornerRadius(size.minDimension / 2)
+                    )
+                },
                 contentAlignment = Alignment.Center
-            ) { Icon(icon, null, tint = ink, modifier = Modifier.size(13f.menu)) }
+            ) { PillIcon(icon, ink, Modifier.size(13f.menu)) }
             Spacer(Modifier.width(7.5f.menu))
-            Text(label, style = ItemStyle, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PillText(label, ItemStyle, ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+/** Whether the menu is open at all, without composing the caller again on each frame of the way. */
+@Composable
+private fun isOpening(progress: () -> Float): Boolean {
+    val latest by rememberUpdatedState(progress)
+    val opening by remember { derivedStateOf { latest() > 0f } }
+    return opening
 }
 
 /** The profile's name, with what pressing it does underneath while it has focus. */
@@ -506,7 +528,7 @@ private fun SidebarName(name: String, progress: () -> Float, expanded: Boolean, 
     val hint = animateFloatAsState(
         if (focused) 1f else 0f, tween(if (focused) 200 else 80, delayMillis = if (focused) 260 else 0), label = "profileHint"
     )
-    if (!expanded && progress() <= 0f) return
+    if (!expanded && !isOpening(progress)) return
     Box(
         Modifier
             .offset(x = menuAt(LabelTextLeft.value), y = menuAt(LabelTop.value))
@@ -535,7 +557,7 @@ private fun SidebarName(name: String, progress: () -> Float, expanded: Boolean, 
 /** The time, refreshed as each minute turns, only while the sidebar is open. */
 @Composable
 private fun SidebarClock(progress: () -> Float, hidden: Boolean) {
-    if (hidden || progress() <= 0f) return
+    if (hidden || !isOpening(progress)) return
     val format = android.text.format.DateFormat.getTimeFormat(LocalContext.current)
     var time by remember { mutableStateOf(format.format(java.util.Date())) }
     LaunchedEffect(Unit) {

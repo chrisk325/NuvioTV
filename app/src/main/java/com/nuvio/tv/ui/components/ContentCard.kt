@@ -194,13 +194,14 @@ fun ContentCard(
 
     // Only pay the animation cost on the card that is actually focused/expanding.
     // Unfocused cards snap directly to baseCardWidth — no animation state overhead.
-    val animatedCardWidth = when {
-        !effectiveExpandEnabled -> baseCardWidth
-        !isFocused && !isBackdropExpanded -> baseCardWidth
+    // The width is read while laying out, so expanding measures the card again and composes nothing.
+    val cardWidth = when {
+        !effectiveExpandEnabled -> Modifier.width(baseCardWidth)
+        !isFocused && !isBackdropExpanded -> Modifier.width(baseCardWidth)
         else -> {
             val targetCardWidth = if (isBackdropExpanded) expandedCardWidth else baseCardWidth
-            val width by animateDpAsState(targetValue = targetCardWidth, label = "contentCardWidth")
-            width
+            val width = animateDpAsState(targetValue = targetCardWidth, label = "contentCardWidth")
+            Modifier.animatedWidth { width.value }
         }
     }
     val metaTokensContext = LocalContext.current
@@ -242,7 +243,7 @@ fun ContentCard(
     Column(
         horizontalAlignment = Alignment.Start,
         modifier = modifier
-            .width(animatedCardWidth)
+            .then(cardWidth)
             .recompositionHighlighter()
     ) {
         val context = LocalContext.current

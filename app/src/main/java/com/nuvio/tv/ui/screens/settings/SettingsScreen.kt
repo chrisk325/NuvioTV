@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedWidth
 import com.nuvio.tv.ui.v2.appearance.v2PageBackground
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -664,10 +666,9 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .align(AbsoluteAlignment.TopLeft)
                                     .absoluteOffset { IntOffset(pillLeft.roundToInt(), pillTop.roundToInt()) }
-                                    .size(
-                                        width = with(density) { pillWidth.toDp() },
-                                        height = with(density) { pillHeight.toDp() }
-                                    )
+                                    // Read while laying out: the glide composes nothing.
+                                    .animatedWidth { with(density) { pillWidth.toDp() } }
+                                    .animatedHeight { with(density) { pillHeight.toDp() } }
                                     .graphicsLayer { alpha = pillAlpha }
                                     .clip(RoundedCornerShape(SettingsPillRadius))
                                     .background(NuvioTheme.colors.Secondary)

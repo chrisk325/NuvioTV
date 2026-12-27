@@ -493,7 +493,7 @@ internal fun MetaDetailsScreen(
     val paging = remember { Animatable(0f) }
     val pagingScope = rememberCoroutineScope()
     var pagingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val cinemaMotion = if (cinema) rememberCinemaPageMotion(framed, rowsUp, paging) else null
+    val cinemaMotion = if (cinema) rememberCinemaPageMotion(framed, { rowsUp }, paging) else null
     LaunchedEffect(cinema) { viewModel.cardTrailer = cinema }
     // Only a full-screen trailer widens the card; a background one plays inside it.
     var openedByUp by remember { mutableStateOf(false) }
@@ -505,8 +505,9 @@ internal fun MetaDetailsScreen(
             framed = true
         }
     }
-    LaunchedEffect(rowsUp) {
-        if (rowsUp) framed = false
+    // Watched from here rather than read by the page, which would be composed again mid-scroll.
+    LaunchedEffect(Unit) {
+        snapshotFlow { rowsUp }.collect { if (it) framed = false }
     }
     fun pageTo(step: Int) {
         val title = (if (step < 0) neighbours?.previous else neighbours?.next) ?: return
@@ -2676,7 +2677,7 @@ private fun MetaDetailsContent(
             onTrailerControlKey = onTrailerControlKey,
             onTrailerProgressChanged = onTrailerProgressChanged,
             onTrailerEnded = onTrailerEnded,
-            isScrolledPastHero = isScrolledPastHero,
+            scrolledPastHero = { isScrolledPastHero },
             leftGradient = leftGradientBitmap,
             bottomGradient = bottomGradientBitmap,
             motion = cinemaMotion,
@@ -3751,13 +3752,15 @@ private fun BackdropLayer(
     onTrailerControlKey: (keyCode: Int, action: Int, repeatCount: Int) -> Boolean,
     onTrailerProgressChanged: (Long, Long) -> Unit,
     onTrailerEnded: () -> Unit,
-    isScrolledPastHero: Boolean,
+    /** Read in here, so that crossing the hero's edge mid-scroll composes the backdrop and not the page. */
+    scrolledPastHero: () -> Boolean,
     leftGradient: ImageBitmap,
     bottomGradient: ImageBitmap,
     motion: CinemaPageMotion? = null,
     neighbours: CinemaNeighbours? = null,
     artworkUrl: String? = null,
 ) {
+    val isScrolledPastHero = scrolledPastHero()
     var showHeroBackdropUnderlay by remember(heroBackdropRequest, backdropRequest) {
         mutableStateOf(heroBackdropRequest != null)
     }

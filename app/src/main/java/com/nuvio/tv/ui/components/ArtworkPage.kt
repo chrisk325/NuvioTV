@@ -43,9 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nuvio.tv.ui.screens.search.bleed
@@ -152,13 +150,13 @@ internal fun GlassPill(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val light by animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "pillFocus")
+    val light = animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "pillFocus")
     val scale = animateFloatAsState(
         if (pressed) 0.96f else if (focused) 1.05f else 1f,
         if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease,
         label = "pillPress"
     )
-    val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
+    val ink = remember(light) { { lerp(Color.White, CinemaTokens.TextOnLight, light.value) } }
     Row(
         modifier
             .graphicsLayer {
@@ -166,7 +164,7 @@ internal fun GlassPill(
                 scaleY = scale.value
                 alpha = if (enabled) 1f else 0.5f
             }
-            .glass(PillShape, if (selected) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill) { light }
+            .glass(PillShape, if (selected) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill) { light.value }
             .onFocusChanged { focused = it.isFocused }
             .semantics { if (selected) this.selected = true }
             .cinemaFocusShape(PillShape)
@@ -176,17 +174,16 @@ internal fun GlassPill(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) Icon(icon, iconDescription, Modifier.size(18.dp), tint = ink)
+        if (icon != null) PillIcon(icon, ink, Modifier.size(18.dp), iconDescription)
         if (text.isNotEmpty()) {
-            Text(
+            PillText(
                 text = text,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = ink,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                ink = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (trailingIcon != null) Icon(trailingIcon, null, Modifier.size(14.dp), tint = ink)
+        if (trailingIcon != null) PillIcon(trailingIcon, ink, Modifier.size(14.dp))
     }
 }
