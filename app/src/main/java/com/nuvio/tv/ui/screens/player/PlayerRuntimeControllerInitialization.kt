@@ -627,12 +627,32 @@ internal fun PlayerRuntimeController.initializePlayer(
             val parallelActive = (autoParallel ||
                 (playerSettings.parallelNetworkEnabled && playerSettings.useParallelConnections)) && !isLiveTvStream
             val useChunkSessionSource = parallelActive && !isHlsStream && !isDashStream
+            val isUsenetSession = com.nuvio.tv.core.usenet.UsenetSidecar.isSessionUrl(url)
 
             val parallelOverheadMb = if (useChunkSessionSource) {
                 val chunkMb = Math.ceil(parallelChunkSizeKb / 1024.0)
                     .toInt()
                     .coerceAtMost(MemoryBudget.tierMaxChunkMb)
                 MemoryBudget.parallelOverheadMb(parallelConnectionCount, chunkMb)
+            } else if (PlayerMediaSourceFactory.usesUsenetParallel(
+                    nativeUsenet = isUsenetSession,
+                    adaptive = isHlsStream || isDashStream,
+                    parallelEnabled = false,
+                    lowRamTier = MemoryBudget.isLowRamTier
+                )
+            ) {
+                // Usenet streams get parallel ranges without the setting. Uncounted, their chunks
+                // came on top of a buffer sized to nearly the whole heap, which ran out of memory
+                // once both filled.
+                PlayerMediaSourceFactory.usenetDefaultOverheadMb(
+                    when {
+                        playerSettings.nuvioPerformanceModeEnabled ->
+                            NuvioExoPlayerPerformanceHelper.targetBufferSizeMb
+                        playerSettings.bufferEngineEnabled && !playerSettings.bufferBudgetManaged ->
+                            MemoryBudget.effectiveBufferMb(playerSettings.bufferSettings.targetBufferSizeMb)
+                        else -> MemoryBudget.budgetMb
+                    }
+                )
             } else {
                 0
             }
@@ -728,7 +748,14 @@ internal fun PlayerRuntimeController.initializePlayer(
             val playerLoadControl = if (isLiveTvStream) {
                 loadControl
             } else {
-                com.nuvio.tv.core.player.InteractionAwareLoadControl(loadControl)
+                com.nuvio.tv.core.player.InteractionAwareLoadControl(
+                    loadControl,
+                    comfortBufferUs = if (isUsenetSession) {
+                        com.nuvio.tv.core.player.InteractionAwareLoadControl.USENET_COMFORT_BUFFER_US
+                    } else {
+                        com.nuvio.tv.core.player.InteractionAwareLoadControl.DEFAULT_COMFORT_BUFFER_US
+                    }
+                )
             }
 
             // The cache wraps whichever upstream data source it is given, so it does not depend on

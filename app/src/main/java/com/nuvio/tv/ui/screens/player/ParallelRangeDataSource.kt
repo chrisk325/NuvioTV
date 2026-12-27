@@ -53,6 +53,14 @@ internal class ParallelRangeDataSource(
 ) : DataSource, androidx.media3.common.ByteBufferDataReader {
 
     companion object {
+        /** The most chunks one session holds at once: the prefetch depth plus retained extras. */
+        internal fun retainedChunkCap(prefetchDepth: Int, chunkSize: Long, lowRam: Boolean): Int {
+            val extraChunks = if (lowRam) 2 else 4
+            val extraBytes = if (lowRam) RETAINED_EXTRA_BYTES_MAX_LOW_RAM else RETAINED_EXTRA_BYTES_MAX
+            val byBytes = (extraBytes / chunkSize.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
+            return prefetchDepth + extraChunks.coerceAtMost(byBytes)
+        }
+
         private const val TAG = "ParallelRangeDS"
         private const val READ_BUFFER_SIZE = 64 * 1024
 
@@ -671,13 +679,11 @@ internal class ParallelRangeDataSource(
     private var bytesServedThisOpen: Long = 0L
     private var inFlightServeLogged: Boolean = false
 
-    private val sessionChunkCap: Int = run {
-        val lowRam = com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier
-        val extraChunks = if (lowRam) 2 else 4
-        val extraBytes = if (lowRam) RETAINED_EXTRA_BYTES_MAX_LOW_RAM else RETAINED_EXTRA_BYTES_MAX
-        val byBytes = (extraBytes / chunkSize.coerceAtLeast(1L)).toInt().coerceAtLeast(1)
-        effectivePrefetchDepth + extraChunks.coerceAtMost(byBytes)
-    }
+    private val sessionChunkCap: Int = retainedChunkCap(
+        effectivePrefetchDepth,
+        chunkSize,
+        com.nuvio.tv.ui.screens.settings.MemoryBudget.isLowRamTier
+    )
 
     // Seeks reopen this source and each open reads a bootstrap window; reusing one array for the
     // windows that are not handed to the startup cache keeps that off the heap churn.
