@@ -63,10 +63,18 @@ import com.nuvio.tv.ui.util.recompositionHighlighter
 import coil3.request.transitionFactory
 import com.nuvio.tv.R
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.launch
 import com.nuvio.tv.LocalRootContentInset
+import com.nuvio.tv.ui.components.AMBIENT_FINISH_MS
 import com.nuvio.tv.ui.components.AmbientBackdropState
 import com.nuvio.tv.ui.components.AmbientOverlay
+import com.nuvio.tv.ui.components.HomeAmbient
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.TrailerPlayer
 import androidx.compose.ui.geometry.Rect
@@ -110,13 +118,13 @@ internal fun ModernHeroScene(
         isFullScreen = isFullScreen,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
-        onBackdropShown = { ambient.url = it },
+        ambient = ambient,
         modifier = modifier,
         requestWidthPx = requestWidthPx,
         requestHeightPx = requestHeightPx
     )
-    // Only until the first blurred page is in: that page fades the artwork's edges itself.
-    if (!ambient.covers) {
+    // Only without a blurred page: that page fades the artwork's edges itself.
+    if (!ambient.appears) {
         ModernHeroGradientLayer(
             bgColor = bgColor,
             isFullScreen = isFullScreen,
@@ -126,6 +134,7 @@ internal fun ModernHeroScene(
     AmbientOverlay(ambient, startInset = LocalRootContentInset.current)
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 internal fun ModernHeroMediaLayer(
     heroBackdrop: () -> String?,
@@ -139,7 +148,7 @@ internal fun ModernHeroMediaLayer(
     isFullScreen: () -> Boolean,
     onTrailerEnded: () -> Unit,
     onFirstFrameRendered: () -> Unit,
-    onBackdropShown: (String) -> Unit,
+    ambient: AmbientBackdropState,
     modifier: Modifier,
     requestWidthPx: Int,
     requestHeightPx: Int
@@ -179,52 +188,52 @@ internal fun ModernHeroMediaLayer(
     }
     // Persistent 2-slot A/B ping-pong layers keep AsyncImagePainter alive across focus moves
     // and crossfade strictly inside graphicsLayer draw phase (0 painter teardowns, 0 black flashes).
-    var slotAModel by remember { mutableStateOf<ImageRequest?>(imageModel) }
+    // Shown at once only if its blurred page is there too, as on the way back to Home.
+    var slotAModel by remember {
+        mutableStateOf<ImageRequest?>(imageModel?.takeIf { HomeAmbient.has(it.data.toString(), ambient.frame) })
+    }
     var slotBModel by remember { mutableStateOf<ImageRequest?>(null) }
     var activeSlot by remember { mutableIntStateOf(0) }
     val backdropBlend = remember { Animatable(0f) }
-    LaunchedEffect(imageModel) {
-        if (imageModel == null) return@LaunchedEffect
-        val activeModel = if (activeSlot == 0) slotAModel else slotBModel
-        if (activeModel == imageModel) return@LaunchedEffect
-        // If a 3rd backdrop arrives mid-fade, target whichever slot is currently less visible.
-        val currentBlend = backdropBlend.value
-        val targetSlot = if (currentBlend > 0f && currentBlend < 1f) {
-            if (currentBlend < 0.5f) 1 else 0
-        } else {
-            if (activeSlot == 0) 1 else 0
-        }
-        if (targetSlot == 0) {
-            slotAModel = imageModel
-        } else {
-            slotBModel = imageModel
-        }
-        activeSlot = targetSlot
-        val targetBlend = if (targetSlot == 0) 0f else 1f
-        if (transitionProgressState.value > 0f) {
-            backdropBlend.snapTo(targetBlend)
-        } else {
-            backdropBlend.animateTo(
-                targetValue = targetBlend,
-                animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.overlay)
-            )
-        }
+    val backgroundImageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader()
+    val latestImageModel = rememberUpdatedState(imageModel)
+    // The sharp artwork and its blurred page are made ready first and then change in one fade, so
+    // the page never shows the colours of the title before.
+    LaunchedEffect(ambient, backgroundImageLoader) {
+        snapshotFlow { latestImageModel.value }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .mapLatest { model -> model to ambient.prepare(backgroundImageLoader, model) }
+            .collectLatest { (model, art) ->
+                // A fade the new artwork interrupted is hurried to its end, not cut off.
+                coroutineScope {
+                    launch { ambient.finishFade() }
+                    val restingBlend = activeSlot.toFloat()
+                    if (backdropBlend.value != restingBlend) {
+                        backdropBlend.animateTo(restingBlend, tween(AMBIENT_FINISH_MS))
+                    }
+                }
+                val fadeMillis = NuvioMotion.tokens.durations.overlay
+                coroutineScope {
+                    if (art != null) launch { ambient.fadeTo(art, fadeMillis) }
+                    val activeModel = if (activeSlot == 0) slotAModel else slotBModel
+                    if (activeModel != model) {
+                        val targetSlot = 1 - activeSlot
+                        if (targetSlot == 0) slotAModel = model else slotBModel = model
+                        activeSlot = targetSlot
+                        if (transitionProgressState.value > 0f) {
+                            backdropBlend.snapTo(targetSlot.toFloat())
+                        } else {
+                            backdropBlend.animateTo(targetSlot.toFloat(), tween(fadeMillis))
+                        }
+                    }
+                }
+            }
     }
     // Keep HeroBackdropState in sync for navigation transitions.
     LaunchedEffect(displayedBackdrop) {
         displayedBackdrop?.let { HeroBackdropState.update(it) }
     }
-    // The blurred page follows once the sharp picture is loaded: the two change together, and the
-    // blurred one is read from the disk cache instead of being downloaded a second time.
-    var loadedInSlotA by remember { mutableStateOf<Any?>(null) }
-    var loadedInSlotB by remember { mutableStateOf<Any?>(null) }
-    val latestOnBackdropShown = rememberUpdatedState(onBackdropShown)
-    LaunchedEffect(displayedBackdrop) {
-        val shown = displayedBackdrop ?: return@LaunchedEffect
-        snapshotFlow { loadedInSlotA == shown || loadedInSlotB == shown }.first { it }
-        latestOnBackdropShown.value(shown)
-    }
-
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
     Box(
         modifier = modifier.onGloballyPositioned { coordinates ->
@@ -232,14 +241,12 @@ internal fun ModernHeroMediaLayer(
             if (heroMediaRect != rect) heroMediaRect = rect
         }
     ) {
-        val backgroundImageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader()
         if (slotAModel != null) {
             AsyncImage(
                 model = slotAModel,
                 // Background artwork cache (when it is enabled).
                 imageLoader = backgroundImageLoader,
                 contentDescription = null,
-                onSuccess = { loadedInSlotA = slotAModel?.data },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -255,7 +262,6 @@ internal fun ModernHeroMediaLayer(
                 model = slotBModel,
                 imageLoader = backgroundImageLoader,
                 contentDescription = null,
-                onSuccess = { loadedInSlotB = slotBModel?.data },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {

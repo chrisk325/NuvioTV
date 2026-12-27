@@ -95,6 +95,7 @@ import com.nuvio.tv.ui.util.recompositionHighlighter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -102,6 +103,9 @@ import kotlin.math.roundToInt
 
 // Height of the wide card as a fraction of its width, matching the 2.5:1 shape of the mobile card.
 private const val WIDE_CARD_HEIGHT_RATIO = 0.4f
+
+/** How long focus rests on a title before the artwork of its neighbours is loaded. */
+private const val HERO_NEIGHBOUR_SETTLE_MS = 150L
 
 private class ItemIdentitySnapshot(
     var byRow: Map<String, StableList<String>> = emptyMap()
@@ -1079,6 +1083,44 @@ fun ModernHomeContent(
             }
             androidx.compose.runtime.SideEffect {
                 stopHeroTrailer.value = onTrailerEndedLambda
+            }
+
+            // The artwork of the titles next to the focused one, sharp and blurred, is made ready ahead
+            // of time, so that moving to them changes the hero at once.
+            val neighbourBackdropsState = remember(carouselRows, rowByKey, enrichedPreviews, uiState.heroEnrichmentEnabled, failedEnrichmentIds) {
+                derivedStateOf {
+                    val items = activeRowKey.value?.let { rowByKey[it] }?.items?.list.orEmpty()
+                    val focused = activeItemIndex.intValue
+                    listOf(focused + 1, focused - 1).mapNotNull { index ->
+                        val item = items.getOrNull(index) ?: return@mapNotNull null
+                        val id = item.metaPreview?.id
+                        val enriched = id?.let { enrichedPreviews.value[it] }
+                        // Its artwork can still change, and the hero waits for that as well.
+                        val pending = uiState.heroEnrichmentEnabled && id != null && enriched == null &&
+                            id !in failedEnrichmentIds.value
+                        if (pending) return@mapNotNull null
+                        val preview = item.heroPreview
+                        if (enriched != null) {
+                            firstNonBlank(enriched.backdropUrl, preview.imageUrl, enriched.poster)
+                        } else {
+                            firstNonBlank(preview.backdrop, preview.imageUrl, preview.poster)
+                        }
+                    }
+                }
+            }
+            val heroImageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader()
+            val heroContext = LocalContext.current
+            LaunchedEffect(neighbourBackdropsState, ambient, heroImageLoader, heroContext, heroMediaWidthPx, heroMediaHeightPx) {
+                snapshotFlow { neighbourBackdropsState.value }.distinctUntilChanged().collectLatest { urls ->
+                    // Not while focus is only passing through.
+                    delay(HERO_NEIGHBOUR_SETTLE_MS)
+                    urls.forEach { url ->
+                        ambient.prepare(
+                            heroImageLoader,
+                            modernHeroBackdropRequest(heroContext, url, heroMediaWidthPx, heroMediaHeightPx)
+                        )
+                    }
+                }
             }
 
             AmbientUnderlay(ambient) {
