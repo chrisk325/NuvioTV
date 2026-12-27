@@ -165,7 +165,7 @@ private fun buildLightweightCardModifier(
                     shape = shape,
                     focusedScale = cinemaScale,
                     shadow = when {
-                        cinemaCustomShadow -> CinemaShadowKind.NONE
+                        cinemaCustomShadow || !LocalCardShadows.current -> CinemaShadowKind.NONE
                         containerColor.alpha == 1f && shape != CircleShape -> {
                             if (com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(androidx.compose.ui.platform.LocalContext.current))
                                 CinemaShadowKind.FOCUS_ONLY else CinemaShadowKind.CARD

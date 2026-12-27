@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.NinePatch
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
@@ -19,6 +20,12 @@ import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+/**
+ * False where cards lie flat on the page. Over light, blurred artwork their shadows show as dark
+ * boxes, cut off at the edges of the row.
+ */
+internal val LocalCardShadows = staticCompositionLocalOf { true }
 
 /**
  * The two shadows of a Cinema card: a small one at rest and a long, low one while it is selected.
