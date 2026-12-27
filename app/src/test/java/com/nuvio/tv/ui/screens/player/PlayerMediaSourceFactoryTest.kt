@@ -267,6 +267,20 @@ class PlayerMediaSourceFactoryTest {
     }
 
     @Test
+    fun `default usenet chunks are counted against the player buffer`() {
+        // Depth 5 plus 4 retained chunks, 16 MB each.
+        assertEquals(144, PlayerMediaSourceFactory.usenetDefaultChunkMb())
+        // A 512 MB heap's managed budget: buffer and chunks together stay within it.
+        assertEquals(144, PlayerMediaSourceFactory.usenetDefaultOverheadMb(435))
+    }
+
+    @Test
+    fun `counting usenet chunks leaves small buffers usable`() {
+        assertEquals(50, PlayerMediaSourceFactory.usenetDefaultOverheadMb(200))
+        assertEquals(0, PlayerMediaSourceFactory.usenetDefaultOverheadMb(100))
+    }
+
+    @Test
     fun `usenet parallel ranges skip adaptive and non-engine streams`() {
         assertFalse(
             PlayerMediaSourceFactory.usesUsenetParallel(

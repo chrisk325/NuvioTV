@@ -75,5 +75,11 @@ class InteractionAwareLoadControl(
          * so a byte-capped buffer that cannot reach it simply never holds.
          */
         const val DEFAULT_COMFORT_BUFFER_US = 20_000_000L
+
+        /**
+         * Usenet speed varies more than a debrid host's, so opening the controls must not let the
+         * reserve run down to the default.
+         */
+        const val USENET_COMFORT_BUFFER_US = 40_000_000L
     }
 }

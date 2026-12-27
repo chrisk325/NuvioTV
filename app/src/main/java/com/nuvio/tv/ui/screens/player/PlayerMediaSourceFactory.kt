@@ -374,11 +374,11 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
                 sessionConnections,
                 sessionChunkBytes,
                 useNativeMemory = effectiveNative,
-                prefetchDepthChunks = computePrefetchDepthChunks(
-                    sessionConnections,
-                    sessionChunkBytes,
-                    mp4SessionMode
-                ),
+                prefetchDepthChunks = if (usenetParallel && !useParallelConnections) {
+                    USENET_DEFAULT_PREFETCH_DEPTH
+                } else {
+                    computePrefetchDepthChunks(sessionConnections, sessionChunkBytes, mp4SessionMode)
+                },
                 shouldAllowBackgroundPrefetch = { parallelStartupPrefetchUnlocked.get() },
                 // MP4 session mode keeps whole-chunk retention: its scatter-read cursors revisit
                 // regions, and a retained chunk makes every repeat visit free.
@@ -670,6 +670,30 @@ internal class PlayerMediaSourceFactory(private val context: Context) {
         private const val MIME_VIDEO_QUICK_TIME = "video/quicktime"
         private const val ENABLE_VOD_CACHE = true
         internal const val MP4_SESSION_CHUNK_BYTES = 8L * 1024L * 1024L
+
+        // Prefetch depth of the parallel ranges a Usenet stream gets by default, in performance
+        // mode too: the engine is on this device and holds its own read-ahead, so a deeper queue
+        // only takes memory from the player's buffer.
+        private const val USENET_DEFAULT_PREFETCH_DEPTH =
+            com.nuvio.tv.ui.screens.settings.MemoryBudget.MAX_CONNECTIONS + 1
+
+        // The buffer left after the chunks when they are counted against it. The chunks hold
+        // upcoming video as well, so this is not all there is to play from.
+        private const val USENET_MIN_BUFFER_MB = 150
+
+        /** Memory the default Usenet parallel ranges hold at most, outside the player's buffer. */
+        internal fun usenetDefaultChunkMb(): Int {
+            val chunkMb = PlayerSettings.DEFAULT_PARALLEL_CHUNK_SIZE_KB / 1024
+            return chunkMb * ParallelRangeDataSource.retainedChunkCap(
+                prefetchDepth = USENET_DEFAULT_PREFETCH_DEPTH,
+                chunkSize = chunkMb * 1024L * 1024L,
+                lowRam = false
+            )
+        }
+
+        /** What of [usenetDefaultChunkMb] to take off a buffer of [bufferMb]. */
+        internal fun usenetDefaultOverheadMb(bufferMb: Int): Int =
+            usenetDefaultChunkMb().coerceAtMost((bufferMb - USENET_MIN_BUFFER_MB).coerceAtLeast(0))
         private const val VOD_CACHE_FREE_SPACE_RESERVE_BYTES = 1024L * 1024L * 1024L
         private const val VOD_CACHE_DIR_NAME = "nuvio_vod_cache"
         private const val VOD_CACHE_STALE_PREFIX = "nuvio_vod_cache_stale_"

@@ -7,19 +7,28 @@ import android.content.Context
  * The memory target handed to the Usenet engine. The engine sizes its read-ahead window from it
  * (two articles per provider connection, roughly 2 MiB of budget each, less 48 MiB of headroom),
  * so the former 144 MiB held any account above about 30 connections to a fraction of its
- * bandwidth. Low-RAM devices and those under [LARGE_BUDGET_MIN_DEVICE_MB] keep the former,
- * smaller targets.
+ * bandwidth. Low-RAM devices and those under [MEDIUM_BUDGET_MIN_DEVICE_MB] keep the former,
+ * smaller targets. A 3 GB device reports less than 3 GB, since the kernel keeps some, and gets
+ * the targets in between.
  */
 internal object UsenetEngineMemory {
+    const val MEDIUM_BUDGET_MIN_DEVICE_MB = 2560
     const val LARGE_BUDGET_MIN_DEVICE_MB = 3 * 1024
     const val LARGEST_BUDGET_MIN_DEVICE_MB = 4 * 1024
 
     fun memoryMiB(profile: String, deviceMemoryMb: Int): Int {
-        if (deviceMemoryMb < LARGE_BUDGET_MIN_DEVICE_MB) {
+        if (deviceMemoryMb < MEDIUM_BUDGET_MIN_DEVICE_MB) {
             return when (profile) {
                 "low-memory" -> 96
                 "throughput" -> 224
                 else -> 144
+            }
+        }
+        if (deviceMemoryMb < LARGE_BUDGET_MIN_DEVICE_MB) {
+            return when (profile) {
+                "low-memory" -> 128
+                "throughput" -> 256
+                else -> 224
             }
         }
         return when (profile) {
