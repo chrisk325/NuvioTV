@@ -16,6 +16,7 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.ceil
 
 /**
@@ -26,6 +27,10 @@ import kotlin.math.ceil
  * drains it and the player stalls, even when the file's average bitrate is below the link. Here a
  * background writer downloads ahead of the player into the VOD disk cache, as far as the cache can
  * hold, at whatever rate the link gives. The player reads that region straight off disk.
+ *
+ * While it runs, memory holds only the first seconds ([ramLimitUs]) and storage holds everything
+ * after them. If the read-ahead cannot do its part, the limit goes away and the player buffers in
+ * memory as it does without a disk cache.
  *
  * The player's cache source is read-only while this runs: a writing reader locks every byte from
  * its read point to the next cached span, which for an unbounded request is the rest of the file,
@@ -67,6 +72,12 @@ internal object VodReadAhead {
     /** Set by the player controller; read on the read-ahead thread. Must be safe off the main thread. */
     @Volatile var playbackStateProvider: (() -> PlaybackState?)? = null
 
+    /**
+     * Memory holds all it is going to, by time or by bytes. A high-bitrate file can fill the byte
+     * budget before it reaches the seconds the read-ahead waits for.
+     */
+    @Volatile var ramFull: Boolean = false
+
     @Volatile var hint: SlowLinkHint? = null
         private set
 
@@ -96,6 +107,7 @@ internal object VodReadAhead {
             frontierBytes = -1L
             reportedContentLength = -1L
             hint = null
+            ramFull = false
             if (leadCapBytes < MIN_LEAD_CAP_BYTES) {
                 Log.i(TAG, "off: cache leaves ${leadCapBytes / MB} MB of lead, below ${MIN_LEAD_CAP_BYTES / MB} MB")
                 return
@@ -122,6 +134,42 @@ internal object VodReadAhead {
         trackedKey = null
         hint = null
     }
+
+    /** How much the player should keep in memory, or -1 when storage is not holding the rest. */
+    fun ramLimitUs(): Long = prefetcher?.ramLimitUs() ?: -1L
+
+    /** Bytes stored past the player's read point, or -1 when the read-ahead is not running. */
+    fun storedAheadBytes(): Long = prefetcher?.storedAheadBytes() ?: -1L
+
+    /** Seconds kept in memory for a Memory Before Storage setting of [settingSeconds]. */
+    internal fun ramLimitMs(settingSeconds: Int): Long =
+        settingSeconds.coerceAtLeast(MIN_START_BUFFER_SECONDS) * 1000L
+
+    // A little under the limit, which the buffer hovers around rather than sits at.
+    internal fun startAboveMs(ramLimitMs: Long): Long = ramLimitMs * 8L / 10L
+
+    /**
+     * Below the comfort level the player needs the link more than the disk does, so only a paused
+     * player, or one whose memory is full or nearly so, shares it with the read-ahead.
+     */
+    internal fun mayDownload(
+        wasDownloading: Boolean,
+        userPaused: Boolean,
+        ramFull: Boolean,
+        bufferedAheadMs: Long,
+        ramLimitMs: Long
+    ): Boolean {
+        val startMs = startAboveMs(ramLimitMs)
+        val neededMs = if (wasDownloading) startMs / 2 else startMs
+        return userPaused || ramFull || bufferedAheadMs >= neededMs
+    }
+
+    /**
+     * Whether storage can be counted on for what memory leaves out. [canRun] is whether the length
+     * and duration it needs are known; they arrive shortly after the start.
+     */
+    internal fun storageCarries(canRun: Boolean, sinceStartMs: Long, failuresInARow: Int): Boolean =
+        failuresInARow < MAX_FAILURES_BEFORE_RAM && (canRun || sinceStartMs < CAN_RUN_GRACE_MS)
 
     /**
      * The byte the player has read up to in [key], or -1 when unknown. The evictor keeps what is
@@ -166,8 +214,11 @@ internal object VodReadAhead {
         @Volatile private var running = true
 
         private val workerCount = workers.coerceIn(MIN_WORKERS, MAX_WORKERS)
-        private val startAboveRamMs = startBufferSeconds.coerceAtLeast(0) * 1000L
-        private val stopBelowRamMs = startAboveRamMs / 2
+        private val memoryLimitMs: Long = VodReadAhead.ramLimitMs(startBufferSeconds)
+        private val startedAtMs = SystemClock.elapsedRealtime()
+        @Volatile private var canRun = false
+        // Across all workers; any of them storing something ends the streak.
+        private val failuresInARow = AtomicInteger(0)
         private val threads: List<Worker> = List(workerCount) { Worker(it) }
 
         // Ranges being fetched right now: start -> end (exclusive). Guarded by itself.
@@ -195,6 +246,18 @@ internal object VodReadAhead {
         fun shutdown() {
             running = false
             threads.forEach { it.cancel() }
+        }
+
+        fun ramLimitUs(): Long {
+            val sinceStartMs = SystemClock.elapsedRealtime() - startedAtMs
+            return if (storageCarries(canRun, sinceStartMs, failuresInARow.get())) memoryLimitMs * 1000L else -1L
+        }
+
+        fun storedAheadBytes(): Long {
+            val frontier = frontierBytes
+            if (frontier < 0L) return 0L
+            return runCatching { cache.getCachedBytes(key, frontier, leadCapBytes) }
+                .getOrDefault(0L).coerceAtLeast(0L)
         }
 
         private fun newCacheDataSource(): CacheDataSource = CacheDataSource.Factory()
@@ -237,6 +300,7 @@ internal object VodReadAhead {
                         if (!running) break
                     } catch (e: IOException) {
                         consecutiveFailures++
+                        failuresInARow.incrementAndGet()
                         val backoffMs = (FAILURE_BACKOFF_MS shl (consecutiveFailures - 1).coerceAtMost(4))
                             .coerceAtMost(MAX_FAILURE_BACKOFF_MS)
                         Log.w(TAG, "worker $index chunk failed ($consecutiveFailures): ${e.message}; retry in ${backoffMs}ms")
@@ -256,6 +320,7 @@ internal object VodReadAhead {
                 if (index == 0) sampleStallRate(state, frontier, anyWriting())
 
                 val length = resolveContentLength(probe = index == 0)
+                if (index == 0) canRun = length > 0L && state != null && state.durationMs > 0L
                 if (state == null || length <= 0L || frontier < 0L || state.durationMs <= 0L) {
                     sleep(POLL_MS)
                     return
@@ -304,6 +369,7 @@ internal object VodReadAhead {
                     // Abandoned on purpose: the player caught up, seeked away, or needs the link.
                 } finally {
                     currentWriter = null
+                    if (newBytes > 0L) failuresInARow.set(0)
                     recordChunkRate(index, newBytes, SystemClock.elapsedRealtime() - startedMs)
                 }
                 if (position + length >= contentLength) {
@@ -323,14 +389,8 @@ internal object VodReadAhead {
 
         private fun anyWriting(): Boolean = threads.any { it.isWriting() }
 
-        // Below the RAM comfort level the player needs the link more than the disk does, so
-        // only a paused player or one with a healthy RAM buffer shares it with the read-ahead.
         private fun updateAllowed(state: PlaybackState): Boolean = synchronized(allowLock) {
-            allowed = when {
-                state.userPaused -> true
-                allowed -> state.bufferedAheadMs >= stopBelowRamMs
-                else -> state.bufferedAheadMs >= startAboveRamMs
-            }
+            allowed = mayDownload(allowed, state.userPaused, ramFull, state.bufferedAheadMs, memoryLimitMs)
             allowed
         }
 
@@ -375,7 +435,7 @@ internal object VodReadAhead {
                 if (frontier > position + length) return true
             }
             val state = playbackStateProvider?.invoke() ?: return false
-            return !state.userPaused && state.bufferedAheadMs < stopBelowRamMs
+            return !mayDownload(true, state.userPaused, ramFull, state.bufferedAheadMs, memoryLimitMs)
         }
 
         private fun resolveContentLength(probe: Boolean): Long {
@@ -503,13 +563,16 @@ internal object VodReadAhead {
     private const val GAP_AHEAD_OF_PLAYER_BYTES = 32L * MB
     private const val MIN_GAP_BYTES = 8L * MB
     private const val STREAMING_READ_BYTES = 1L * MB
-    // Settings defaults: one connection, starting once the RAM buffer holds 20 s (and standing
-    // aside again below half of that).
+    // Settings defaults: one connection, and 10 s in memory with everything after it in storage.
     const val DEFAULT_WORKERS = 1
     const val MIN_WORKERS = 1
     const val MAX_WORKERS = 8
-    const val DEFAULT_START_BUFFER_SECONDS = 20
-    val START_BUFFER_SECONDS_OPTIONS = listOf(0, 5, 10, 20, 30, 60)
+    const val DEFAULT_START_BUFFER_SECONDS = 10
+    // Less than this leaves too little to ride out a slow storage read or a new connection.
+    const val MIN_START_BUFFER_SECONDS = 10
+    private const val MAX_FAILURES_BEFORE_RAM = 3
+    // Longer than the wait before the length is probed for.
+    private const val CAN_RUN_GRACE_MS = 15_000L
     private const val WORKER_STAGGER_MS = 150L
     private const val WORKER_RATE_FRESH_MS = 15_000L
     private const val POLL_MS = 500L

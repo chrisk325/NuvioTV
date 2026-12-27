@@ -754,7 +754,9 @@ internal fun PlayerRuntimeController.initializePlayer(
                         com.nuvio.tv.core.player.InteractionAwareLoadControl.USENET_COMFORT_BUFFER_US
                     } else {
                         com.nuvio.tv.core.player.InteractionAwareLoadControl.DEFAULT_COMFORT_BUFFER_US
-                    }
+                    },
+                    storageRamLimitUs = VodReadAhead::ramLimitUs,
+                    onRamFull = { VodReadAhead.ramFull = it }
                 )
             }
 
