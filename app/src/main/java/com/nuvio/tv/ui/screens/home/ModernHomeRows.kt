@@ -893,7 +893,7 @@ internal fun ModernRowSection(
                 base = if (cinemaRows) {
                     object : androidx.compose.foundation.gestures.BringIntoViewSpec {
                         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-                        override val scrollAnimationSpec = com.nuvio.tv.ui.theme.CinemaTokens.rowScroll
+                        override val scrollAnimationSpec = com.nuvio.tv.ui.theme.CinemaTokens.rowFollow
                     }
                 } else defaultBringIntoViewSpec,
                 edgePaddingPx = with(density) { rowStartPadding.toPx() },

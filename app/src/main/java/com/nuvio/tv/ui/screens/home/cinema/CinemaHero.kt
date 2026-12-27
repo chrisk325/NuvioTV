@@ -90,7 +90,6 @@ import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.SingletonImageLoader
@@ -104,6 +103,8 @@ import com.nuvio.tv.core.player.BackgroundTrailerRequest
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
 import com.nuvio.tv.core.player.LocalTrailerPlayerPool
 import com.nuvio.tv.ui.components.BackgroundTrailerRequestEffect
+import com.nuvio.tv.ui.components.PillIcon
+import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.glass
 import com.nuvio.tv.ui.components.heroAgeRatingBadgeText
 import com.nuvio.tv.ui.theme.CinemaDevice
@@ -539,6 +540,8 @@ private fun HeroText(item: MetaPreview, showImdbRatings: Boolean) {
     }
 }
 
+private val HeroButtonText = cinemaText(13.5f, 17f, FontWeight.Bold)
+
 /** Clear glass at rest, white and a step larger under focus. */
 @Composable
 private fun HeroButton(icon: ImageVector, label: String?, highlighted: Boolean, pressed: Boolean) {
@@ -548,10 +551,10 @@ private fun HeroButton(icon: ImageVector, label: String?, highlighted: Boolean, 
         modifier = if (label != null) Modifier.padding(horizontal = 22.dp) else Modifier.width(33.dp),
         virtualFocus = true
     ) { ink ->
-        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(if (label != null) 15.dp else 17.dp))
+        PillIcon(icon, ink, Modifier.size(if (label != null) 15.dp else 17.dp))
         if (label != null) {
             Spacer(Modifier.width(8.dp))
-            Text(label, style = cinemaText(13.5f, 17f, FontWeight.Bold), color = ink, maxLines = 1)
+            PillText(label, HeroButtonText, ink, maxLines = 1)
         }
     }
 }
@@ -564,7 +567,7 @@ private fun NextArrow(highlighted: Boolean, pressed: Boolean) {
         modifier = Modifier.width(33.dp),
         virtualFocus = true
     ) { ink ->
-        Icon(CinemaGlyphs.ChevronRight, contentDescription = null, tint = ink, modifier = Modifier.size(17.dp))
+        PillIcon(CinemaGlyphs.ChevronRight, ink, Modifier.size(17.dp))
     }
 }
 

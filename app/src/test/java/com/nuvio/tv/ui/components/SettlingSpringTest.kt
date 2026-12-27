@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class SettlingSpringTest {
 
@@ -58,5 +59,65 @@ class SettlingSpringTest {
             frameNanos, AnimationVector1D(0.4f), zero, AnimationVector1D(-500f)
         ).value
         assertTrue(value != 0f)
+    }
+
+    @Test
+    fun `a late frame continues the glide instead of jumping`() {
+        val spec = focusFollowSpring(stiffness = 280f).vectorize(Float.VectorConverter)
+        val zero = AnimationVector1D(0f)
+        val start = AnimationVector1D(500f)
+        val rest = AnimationVector1D(0f)
+        val threeFrames = spec.getValueFromNanos(50_000_000L, start, zero, rest).value
+        val tenFrames = spec.getValueFromNanos(10 * frameNanos, start, zero, rest).value
+        assertEquals(threeFrames, tenFrames, 0f)
+        assertTrue(tenFrames > 0f)
+    }
+
+    @Test
+    fun `with animations off the scroll arrives in one step`() {
+        val spec = focusFollowSpring(stiffness = 280f).vectorize(Float.VectorConverter)
+        val zero = AnimationVector1D(0f)
+        val start = AnimationVector1D(500f)
+        val rest = AnimationVector1D(0f)
+        val duration = spec.getDurationNanos(start, zero, rest)
+        assertEquals(0f, spec.getValueFromNanos(duration, start, zero, rest).value, 0f)
+    }
+
+    @Test
+    fun `the list slows down evenly to its stop`() {
+        for (stiffness in listOf(100f, 280f, 320f)) {
+            val spec = focusFollowSpring(stiffness = stiffness).vectorize(Float.VectorConverter)
+            val zero = AnimationVector1D(0f)
+            var left = 300
+            var velocity = AnimationVector1D(0f)
+            var carry = 0f
+            val moves = mutableListOf<Int>()
+            // As a lazy list does: it moves in whole pixels, and what is left is measured from it.
+            while (left != 0 && moves.size < 1_000) {
+                val current = AnimationVector1D(left.toFloat())
+                val next = spec.getValueFromNanos(frameNanos, current, zero, velocity).value
+                velocity = spec.getVelocityFromNanos(frameNanos, current, zero, velocity)
+                carry += left - next
+                val move = if (abs(carry) > 0.5f) carry.roundToInt() else 0
+                carry -= move
+                left -= move
+                moves += move
+            }
+            assertEquals(300, moves.sum())
+            assertTrue("$stiffness: $moves", moves.all { it > 0 })
+        }
+    }
+
+    @Test
+    fun `asking for a value leaves the carried velocity alone`() {
+        val zero = AnimationVector1D(0f)
+        val start = AnimationVector1D(500f)
+        for (spec in listOf(settlingSpring(stiffness = 280f), focusFollowSpring(stiffness = 280f))) {
+            val vectorized = spec.vectorize(Float.VectorConverter)
+            val velocity = vectorized.getVelocityFromNanos(frameNanos, start, zero, AnimationVector1D(0f))
+            val before = velocity.value
+            vectorized.getValueFromNanos(frameNanos, start, zero, velocity)
+            assertEquals(before, velocity.value, 0f)
+        }
     }
 }

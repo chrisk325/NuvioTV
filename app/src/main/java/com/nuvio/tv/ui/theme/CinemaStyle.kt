@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.nuvio.tv.ui.components.focusFollowSpring
 import com.nuvio.tv.ui.components.settlingSpring
 
 /** True when the Cinema home layout is selected; shared components switch their look on it. */
@@ -101,8 +102,12 @@ object CinemaTokens {
     // and keeps its velocity when the next press moves the target. The old curve jumped to its top
     // speed on the first frame of every press, then crept through sub-pixel frames for a second.
     val homeScroll = settlingSpring(stiffness = 320f)
-    val rowScroll: AnimationSpec<Float> = travel(20f, 100f, 0.5f)
     val productScroll = travel(30f, 150f, 0.5f)
+    // The same curves for lists that follow focus, where the spring is stepped frame by frame.
+    val homeFollow: AnimationSpec<Float> = focusFollowSpring(stiffness = 320f)
+    val rowFollow: AnimationSpec<Float> = focusFollowSpring(dampingRatio = 1f, stiffness = 100f)
+    val productFollow: AnimationSpec<Float> =
+        focusFollowSpring(dampingRatio = productScroll.dampingRatio, stiffness = productScroll.stiffness)
     val playerFade = tween<Float>(300, easing = LinearEasing)
     val skipFade = tween<Float>(400, easing = LinearEasing)
     val libraryFade = tween<Float>(150, easing = LinearEasing)

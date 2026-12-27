@@ -506,7 +506,7 @@ internal fun DiscoverGrid(
     val baseScroll = LocalBringIntoViewSpec.current
     val rowsToTop = remember(gridState, baseScroll, cinema) {
         @Suppress("DEPRECATION")
-        RowsToTopSpec(gridState, baseScroll, if (cinema) CinemaTokens.homeScroll else baseScroll.scrollAnimationSpec)
+        RowsToTopSpec(gridState, baseScroll, if (cinema) CinemaTokens.homeFollow else baseScroll.scrollAnimationSpec)
     }
     // Cinema's grid reaches up behind the pinned filters, so its rows end below them.
     val rowsEnd = if (cinema) (topPadding - CinemaGridTop).coerceAtLeast(0.dp) else 0.dp

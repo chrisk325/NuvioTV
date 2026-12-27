@@ -83,6 +83,7 @@ import com.nuvio.tv.domain.model.PLACEHOLDER_IMAGE_URL
 import com.nuvio.tv.domain.model.WatchProgress
 import com.nuvio.tv.domain.repository.LibraryRepository
 import com.nuvio.tv.domain.repository.WatchProgressRepository
+import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.PosterCardStyle
 import com.nuvio.tv.ui.components.glass
 import com.nuvio.tv.ui.components.rowTitleMotion
@@ -266,7 +267,7 @@ internal fun rememberCinemaRowSpec(): BringIntoViewSpec {
     return remember(margin) {
         object : BringIntoViewSpec {
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-            override val scrollAnimationSpec: AnimationSpec<Float> = CinemaTokens.rowScroll
+            override val scrollAnimationSpec: AnimationSpec<Float> = CinemaTokens.rowFollow
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
                 CinemaTokens.rowScrollDistance(offset, size, containerSize, margin)
         }
@@ -555,6 +556,7 @@ internal fun CinemaMoodTile(
     }
 }
 
+private val BannerButtonText = cinemaText(14f, 18f, FontWeight.SemiBold)
 private val BannerGround = Color(0xFF171716)
 private val BannerShade = Brush.horizontalGradient(
     0.3f to BannerGround, 0.36f to BannerGround.copy(alpha = 0.85f), 0.48f to Color.Transparent
@@ -625,7 +627,7 @@ internal fun CinemaMoviesBanner(
             )
             Spacer(Modifier.height(11.dp))
             CinemaPill(focused, pressed, Modifier.width(195.dp)) { ink ->
-                Text(label, style = cinemaText(14f, 18f, FontWeight.SemiBold), color = ink)
+                PillText(label, BannerButtonText, ink)
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -678,7 +680,10 @@ private fun BannerPosters(posters: List<String>) {
 
 private val PillShape = RoundedCornerShape(16.5.dp)
 
-/** A 33 dp glass button that turns solid and steps up under focus. */
+/**
+ * A 33 dp glass button that turns solid and steps up under focus. The ink [content] is given changes
+ * while the button does; read it only while drawing, as PillText and PillIcon do.
+ */
 @Composable
 internal fun CinemaPill(
     highlighted: Boolean,
@@ -687,7 +692,7 @@ internal fun CinemaPill(
     fill: Color = CinemaTokens.GlassControl,
     /** Set where the pill is highlighted inside a focused container rather than focused itself. */
     virtualFocus: Boolean = false,
-    content: @Composable (ink: Color) -> Unit
+    content: @Composable (ink: () -> Color) -> Unit
 ) {
     val scale = animateFloatAsState(
         if (pressed) CinemaTokens.PRESSED_SCALE else 1f,
@@ -699,6 +704,9 @@ internal fun CinemaPill(
         label = "pillGrow"
     )
     val light = animateFloatAsState(if (highlighted) 1f else 0f, CinemaTokens.buttonFocus(highlighted), label = "pillFill")
+    val ink = remember(light) {
+        { androidx.compose.ui.graphics.lerp(Color.White, CinemaTokens.TextOnLight, light.value) }
+    }
     Row(
         modifier = Modifier
             // Every width gains the same 4 dp under focus, so a round button steps up more than a long one.
@@ -706,13 +714,13 @@ internal fun CinemaPill(
                 scaleX = scale.value * (1f + 4.dp.toPx() / size.width.coerceAtLeast(1f) * grow.value)
                 scaleY = scaleX
             }
-            .glass(RoundedCornerShape(16.5.dp), fill = fill, focusAmount = { light.value })
+            .glass(PillShape, fill = fill, focusAmount = { light.value })
             .then(if (virtualFocus) Modifier.cinemaVirtualFocus(highlighted, PillShape) else Modifier)
             .height(33.dp)
             .then(modifier),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
-    ) { content(androidx.compose.ui.graphics.lerp(Color.White, CinemaTokens.TextOnLight, light.value)) }
+    ) { content(ink) }
 }
 
 /** Posters for the banner, taken from across the catalogues rather than one row. */

@@ -69,7 +69,7 @@ internal fun CinemaMenuScroll(content: @androidx.compose.runtime.Composable () -
     val spec = remember {
         object : androidx.compose.foundation.gestures.BringIntoViewSpec {
             @Suppress("OVERRIDE_DEPRECATION")
-            override val scrollAnimationSpec = CinemaTokens.homeScroll
+            override val scrollAnimationSpec = CinemaTokens.homeFollow
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 if (size >= containerSize) return 0f

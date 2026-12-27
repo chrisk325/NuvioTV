@@ -191,7 +191,7 @@ fun ClassicHomeContent(
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         object : BringIntoViewSpec {
             override val scrollAnimationSpec: AnimationSpec<Float> =
-                if (cinema) CinemaTokens.homeScroll else defaultBringIntoViewSpec.scrollAnimationSpec
+                if (cinema) CinemaTokens.homeFollow else defaultBringIntoViewSpec.scrollAnimationSpec
 
             override fun calculateScrollDistance(
                 offset: Float,
