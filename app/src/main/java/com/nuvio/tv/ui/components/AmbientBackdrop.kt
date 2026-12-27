@@ -43,6 +43,7 @@ import com.nuvio.tv.ui.util.StackBlur
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
+import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -56,6 +57,12 @@ import kotlinx.coroutines.withContext
 private const val AMBIENT_WIDTH = 240
 private const val AMBIENT_HEIGHT = 135
 private const val AMBIENT_BLUR_RADIUS = 18
+
+/** The light blur the sharp artwork passes through on its way into the full one. */
+private const val AMBIENT_EDGE_BLUR_RADIUS = 5
+
+/** Above 1 the light blur is laid over the sharp artwork before it takes on the page's colours. */
+private const val AMBIENT_EDGE_LEAD = 1.8f
 
 /** The size the artwork is decoded at before it is blurred. */
 private const val AMBIENT_SOURCE_WIDTH = 480
@@ -79,8 +86,8 @@ private const val AMBIENT_FADE_IN_SHARE = 0.7f
 private const val AMBIENT_CACHE_ENTRIES = 8
 
 /**
- * Where the sharp artwork sits on the page, as fractions of the page. It touches the top edge, and
- * the page's end edge or beyond it.
+ * Where the sharp artwork sits on the page, as fractions of the page. It touches the top edge and
+ * the page's end edge.
  */
 @Immutable
 internal data class AmbientFrame(
@@ -265,32 +272,43 @@ internal fun mirrored(t: Float): Float {
     return if (wrapped > 1f) 2f - wrapped else wrapped
 }
 
-private fun smoothStep(t: Float): Float {
+/** Eases with no visible start or end, unlike a plain smoothstep, whose ends show as faint lines. */
+private fun smootherStep(t: Float): Float {
     val x = t.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
+    return x * x * x * (x * (x * 6f - 15f) + 10f)
 }
 
 /**
- * How much the blurred page covers the sharp artwork at [across] (0 at its fading side edge) and
- * [down] (0 at the top). 1 everywhere outside the artwork, and [marginX] and [marginY] inside it.
+ * How clear the sharp artwork is at [across] (0 at its fading side edge) and [down] (0 at the top):
+ * 1 where it is untouched, 0 where only the blurred page shows. 0 everywhere outside the artwork,
+ * and [marginX] and [marginY] inside it.
  */
-internal fun ambientCover(across: Float, down: Float, marginX: Float, marginY: Float, fullScreen: Boolean): Float {
-    val side: Float
-    val bottom: Float
+internal fun ambientClarity(across: Float, down: Float, marginX: Float, marginY: Float, fullScreen: Boolean): Float {
     if (fullScreen) {
-        side = 1f - smoothStep((across - 0.12f) / 0.6f)
-        bottom = smoothStep((down - 0.5f) / 0.45f)
-    } else {
-        if (across <= marginX || down >= 1f - marginY) return 1f
-        side = 1f - smoothStep((across - marginX) / 0.5f)
-        bottom = smoothStep((down - 0.55f) / (1f - marginY - 0.55f))
+        return smootherStep((across - 0.08f) / 0.6f) * smootherStep((0.98f - down) / 0.48f)
     }
-    return 1f - (1f - side) * (1f - bottom)
+    val sideStart = maxOf(marginX, 0.04f)
+    val bottomEnd = 1f - marginY
+    return smootherStep((across - sideStart) / (0.5f - sideStart)) *
+        smootherStep((bottomEnd - down) / (bottomEnd - 0.58f))
+}
+
+/** [from] turned into [to] by [share], both opaque, with [alpha]. */
+private fun mixPixel(from: Int, to: Int, share: Float, alpha: Float): Int {
+    fun channel(shift: Int): Int {
+        val start = from shr shift and 0xFF
+        val end = to shr shift and 0xFF
+        return (start + (end - start) * share + 0.5f).toInt().coerceIn(0, 255) shl shift
+    }
+    return ((alpha * 255f + 0.5f).toInt().coerceIn(0, 255) shl 24) or channel(16) or channel(8) or channel(0)
 }
 
 /**
  * Builds the blurred page of [source]. The artwork is laid where the sharp one is and mirrored past
  * its edges before blurring, so the colours on both sides of the seam are the same.
+ *
+ * Around the opening the page is not a plain fade of the full blur, which would lie over the artwork
+ * like fog: it starts as a light blur in the artwork's own colours and deepens into the page.
  */
 private fun bakeAmbient(source: Bitmap, frame: AmbientFrame): AmbientArt {
     val sourceWidth = source.width
@@ -314,6 +332,8 @@ private fun bakeAmbient(source: Bitmap, frame: AmbientFrame): AmbientArt {
         val row = (mirrored(down[y]) * cropHeight).toInt().coerceIn(0, sourceHeight - 1) * sourceWidth
         for (x in 0 until AMBIENT_WIDTH) pixels[y * AMBIENT_WIDTH + x] = from[row + sourceX[x]]
     }
+    val edge = pixels.copyOf()
+    StackBlur.blur(edge, AMBIENT_WIDTH, AMBIENT_HEIGHT, AMBIENT_EDGE_BLUR_RADIUS)
     StackBlur.blur(pixels, AMBIENT_WIDTH, AMBIENT_HEIGHT, AMBIENT_BLUR_RADIUS)
     lightenAmbient(pixels)
     val plain = pixels.toImageBitmap()
@@ -323,9 +343,14 @@ private fun bakeAmbient(source: Bitmap, frame: AmbientFrame): AmbientArt {
     for (y in 0 until AMBIENT_HEIGHT) {
         for (x in 0 until AMBIENT_WIDTH) {
             val fromSide = if (frame.rtl) 1f - across[x] else across[x]
-            val cover = ambientCover(fromSide, down[y], marginX, marginY, frame.fullScreen)
+            val clarity = ambientClarity(fromSide, down[y], marginX, marginY, frame.fullScreen)
             val index = y * AMBIENT_WIDTH + x
-            pixels[index] = ((cover * 255f + 0.5f).toInt() shl 24) or (pixels[index] and 0xFFFFFF)
+            pixels[index] = mixPixel(
+                from = edge[index],
+                to = pixels[index],
+                share = 1f - clarity,
+                alpha = 1f - clarity.pow(AMBIENT_EDGE_LEAD)
+            )
         }
     }
     return AmbientArt(frame, plain, pixels.toImageBitmap())

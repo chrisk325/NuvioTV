@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -730,18 +729,18 @@ fun ModernHomeContent(
                 .getOrDefault(NuvioTheme.spacing.xl)
         }
     }
-    val heroBackdropHeight = remember(screenHeight, rowsViewportHeight, rowTitleHeight) { (screenHeight - rowsViewportHeight + rowTitleHeight + 14.dp).coerceAtMost(screenHeight) }
-    val heroOverhang = NuvioTheme.spacing.huge
+    // Tall enough for the whole 16:9 picture: it runs on behind the first row and fades out there,
+    // instead of being cropped to the space above the row.
+    val heroBackdropHeight = remember(screenWidth, screenHeight, rowsViewportHeight, rowTitleHeight) {
+        (screenHeight - rowsViewportHeight + rowTitleHeight + 14.dp)
+            .coerceAtLeast(screenWidth * MODERN_HERO_MEDIA_WIDTH_FRACTION * 9f / 16f)
+            .coerceAtMost(screenHeight)
+    }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // Where the hero artwork sits on the page (see heroMediaModifier).
-    val ambientFrame = remember(screenWidth, screenHeight, heroBackdropHeight, heroOverhang, fullScreenBackdrop, isRtl) {
-        val overhang = heroOverhang / screenWidth
+    val ambientFrame = remember(screenWidth, screenHeight, heroBackdropHeight, fullScreenBackdrop, isRtl) {
         AmbientFrame(
-            left = when {
-                fullScreenBackdrop -> 0f
-                isRtl -> -overhang
-                else -> 1f - MODERN_HERO_MEDIA_WIDTH_FRACTION + overhang
-            },
+            left = if (fullScreenBackdrop || isRtl) 0f else 1f - MODERN_HERO_MEDIA_WIDTH_FRACTION,
             width = if (fullScreenBackdrop) 1f else MODERN_HERO_MEDIA_WIDTH_FRACTION,
             height = if (fullScreenBackdrop) 1f else heroBackdropHeight / screenHeight,
             pageAspect = screenWidth / screenHeight,
@@ -1047,7 +1046,7 @@ fun ModernHomeContent(
                 if (fullScreenBackdrop) {
                     Modifier.align(Alignment.TopStart).fillMaxWidth().height(screenHeight)
                 } else {
-                    Modifier.align(Alignment.TopEnd).offset(x = NuvioTheme.spacing.huge).fillMaxWidth(MODERN_HERO_MEDIA_WIDTH_FRACTION).height(heroBackdropHeight)
+                    Modifier.align(Alignment.TopEnd).fillMaxWidth(MODERN_HERO_MEDIA_WIDTH_FRACTION).height(heroBackdropHeight)
                 }
             }
 
