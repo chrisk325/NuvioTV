@@ -473,10 +473,11 @@ fun HomeScreen(
                                 onCatalogItemLongPress = onCatalogItemLongPress
                             )
 
-                            // Its page is light, blurred artwork, which needs lighter greys.
+                            // Its page is light, blurred artwork, which needs lighter greys and no card shadows.
                             HomeLayout.MODERN, HomeLayout.CINEMA -> androidx.compose.runtime.CompositionLocalProvider(
                                 com.nuvio.tv.ui.theme.LocalNuvioColors provides
-                                    com.nuvio.tv.ui.components.rememberArtworkColors()
+                                    com.nuvio.tv.ui.components.rememberArtworkColors(),
+                                com.nuvio.tv.ui.components.LocalCardShadows provides false
                             ) {
                                 ModernHomeRoute(
                                     viewModel = viewModel,
