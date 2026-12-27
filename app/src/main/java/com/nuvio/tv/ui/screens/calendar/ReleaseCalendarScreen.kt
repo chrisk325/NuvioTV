@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.calendar
 
+import com.nuvio.tv.ui.components.rememberRowsListState
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -635,7 +635,7 @@ private fun ReleaseCalendarAgenda(
 ) {
     val context = LocalContext.current
     val locale = currentCalendarLocale()
-    val listState = rememberLazyListState()
+    val listState = rememberRowsListState()
     LaunchedEffect(selectedDate) {
         if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
             listState.scrollToItem(0)

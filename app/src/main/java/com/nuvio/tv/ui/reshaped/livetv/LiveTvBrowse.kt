@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,6 +96,7 @@ import com.nuvio.tv.ui.components.CinemaMenuItem
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.components.glass
 import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.components.NuvioLazyCaching
 import com.nuvio.tv.ui.components.NuvioScrollDefaults
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
@@ -102,6 +104,9 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private fun LazyListState.shows(index: Int) = layoutInfo.visibleItemsInfo.any { it.index == index }
+
+@OptIn(ExperimentalFoundationApi::class)
 @Stable
 internal class LiveTvBrowseState {
     var focusedUrl by mutableStateOf<String?>(null)
@@ -123,8 +128,8 @@ internal class LiveTvBrowseState {
     val channelFocus = FocusRequester()
     val categoryFocus = FocusRequester()
     val categorySearchFocus = FocusRequester()
-    val categoryListState = LazyListState()
-    val channelListState = LazyListState()
+    val categoryListState = LazyListState(cacheWindow = NuvioLazyCaching.RowsListWindow)
+    val channelListState = LazyListState(cacheWindow = NuvioLazyCaching.RowsListWindow)
 
     fun startPicking(first: LiveTvChannel) {
         picked.clear()
@@ -147,7 +152,8 @@ internal class LiveTvBrowseState {
         focusedUrl = channels[index].streamUrl
         repeat(2) {
             withFrameNanos { }
-            if (runCatching { channelFocus.requestFocus() }.isSuccess && channelsFocused) return true
+            // A row kept ready past the edge of the list is not on screen to take focus.
+            if (channelListState.shows(index) && runCatching { channelFocus.requestFocus() }.isSuccess && channelsFocused) return true
         }
         val visible = channelListState.layoutInfo.visibleItemsInfo
         if (visible.none { it.index == index }) channelListState.scrollToItem((index - 2).coerceAtLeast(0))
@@ -160,11 +166,12 @@ internal class LiveTvBrowseState {
 
     suspend fun focusCategory(keys: List<String>, selectedKey: String): Boolean {
         holdCategory.value = true
+        val at = keys.indexOf(selectedKey)
+        val index = at.coerceAtLeast(0)
         repeat(2) {
             withFrameNanos { }
-            if (runCatching { categoryFocus.requestFocus() }.isSuccess && categoriesFocused) return true
+            if ((at < 0 || categoryListState.shows(at)) && runCatching { categoryFocus.requestFocus() }.isSuccess && categoriesFocused) return true
         }
-        val index = keys.indexOf(selectedKey).coerceAtLeast(0)
         val visible = categoryListState.layoutInfo.visibleItemsInfo
         if (visible.none { it.index == index }) categoryListState.scrollToItem((index - 3).coerceAtLeast(0))
         repeat(6) {

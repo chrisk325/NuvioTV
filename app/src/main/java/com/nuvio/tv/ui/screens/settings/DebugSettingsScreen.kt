@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberRowsListState
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,7 +75,7 @@ fun DebugSettingsContent(
 
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.xl))
 
-        val debugListState = rememberLazyListState()
+        val debugListState = rememberRowsListState()
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = debugListState,

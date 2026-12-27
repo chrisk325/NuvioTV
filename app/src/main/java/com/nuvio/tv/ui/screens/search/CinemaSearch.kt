@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.search
 
+import com.nuvio.tv.ui.components.rememberCardRowState
+import com.nuvio.tv.ui.components.rememberRowsListState
 import com.nuvio.tv.ui.screens.detail.CinemaFeed
 import com.nuvio.tv.ui.screens.detail.CinemaShelf
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +49,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -281,6 +282,8 @@ internal fun CinemaSearchPage(
         }
     }
 
+    val lines = remember(shown) { shown.chunked(SEARCH_COLUMNS) }
+
     var keysShown by rememberSaveable { mutableStateOf(true) }
     var returnTo by rememberSaveable { mutableStateOf<String?>(null) }
     var digits by rememberSaveable { mutableStateOf(false) }
@@ -319,7 +322,7 @@ internal fun CinemaSearchPage(
 
     val away = animateFloatAsState(if (keysShown) 0f else 1f, keyboardMotion, label = "searchKeys")
     val direction = if (isRtlLayout()) -1 else 1
-    val listState = rememberLazyListState()
+    val listState = rememberRowsListState()
     val density = LocalDensity.current
     val place = com.nuvio.tv.ui.screens.home.cinema.LocalCinemaPlace.current
     LaunchedEffect(place) {
@@ -339,9 +342,7 @@ internal fun CinemaSearchPage(
     val resultSize = remember(screenWidth) { searchResultSize(screenWidth) }
     val resultRow = resultSize.height.value + RESULT_ROW_GAP
     val rowHeight = if (searching) resultRow else SearchSize.BROWSE_ROW
-    LaunchedEffect(scrollTo.floatValue, searching) {
-        val target = scrollTo.floatValue
-        if (target < 0f) return@LaunchedEffect
+    FollowFocusedRow({ scrollTo.floatValue }, searching) { target ->
         val index = listState.firstVisibleItemIndex
         var top = 0f
         repeat(index) { top += firstHeights.getOrElse(it) { rowHeight } }
@@ -400,7 +401,7 @@ internal fun CinemaSearchPage(
                 ) {
                     if (searching) {
                         results(
-                            state, trimmed, filter, shown, isWatched, ::requester,
+                            state, trimmed, filter, shown, lines, isWatched, ::requester,
                             cardSize = resultSize,
                             onFilter = { filter = it },
                             onRow = { row -> scrollTo.floatValue = if (row < 1) 0f else 130f + (row - 1) * resultRow },
@@ -480,6 +481,16 @@ internal fun CinemaSearchPage(
             }
         }
     }
+}
+
+/**
+ * Takes the page to the focused row. A composable of its own, so that moving a row down recomposes
+ * this and not the page with every result on it, in the frame the scroll starts.
+ */
+@Composable
+private fun FollowFocusedRow(target: () -> Float, searching: Boolean, scroll: suspend (Float) -> Unit) {
+    val to = target()
+    LaunchedEffect(to, searching) { if (to >= 0f) scroll(to) }
 }
 
 @Composable
@@ -919,6 +930,7 @@ private fun BrowseRow(
 private fun SearchRow(gap: Dp = CinemaTokens.CardGap, content: LazyListScope.() -> Unit) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides rememberCinemaRowSpec()) {
         LazyRow(
+            state = rememberCardRowState(),
             modifier = Modifier.fillMaxWidth().shadowRoom(CinemaShadow.Room).focusGroup(),
             contentPadding = PaddingValues(start = CinemaTokens.SideMargin, end = CinemaTokens.SideMargin, bottom = CinemaShadow.Room),
             horizontalArrangement = Arrangement.spacedBy(gap),
@@ -934,6 +946,8 @@ private fun LazyListScope.results(
     query: String,
     filter: SearchFilter,
     shown: List<Hit>,
+    /** [shown] in lines of the grid. */
+    lines: List<List<Hit>>,
     isWatched: (MetaPreview) -> Boolean,
     requester: (String) -> FocusRequester,
     cardSize: DpSize,
@@ -978,7 +992,7 @@ private fun LazyListScope.results(
     when {
         // Every tab is a grid of large landscape cards across the whole page.
         shown.isNotEmpty() ->
-            itemsIndexed(shown.chunked(SEARCH_COLUMNS), key = { _, line -> "${filter.name}:${line.first().key}" }, contentType = { _, _ -> "results" }) { row, line ->
+            itemsIndexed(lines, key = { _, line -> "${filter.name}:${line.first().key}" }, contentType = { _, _ -> "results" }) { row, line ->
                 Row(
                     Modifier
                         .padding(start = CinemaTokens.SideMargin, bottom = RESULT_ROW_GAP.dp)
