@@ -41,6 +41,44 @@ class BlackBarZoomTest {
         assertEquals(4f / 3f, blackBarZoomScale(4f / 3f, tv, tv), 0.001f)
     }
 
+    private fun scale(mode: PlayerZoomMode, frame: Float, picture: Float? = null) =
+        playerZoomScale(mode, frame, picture, tv)
+
+    private fun assertScale(x: Float, y: Float, actual: AspectScale) {
+        assertEquals(x, actual.scaleX, 0.001f)
+        assertEquals(y, actual.scaleY, 0.001f)
+    }
+
+    @Test
+    fun modes_forAWidePictureInsideBars() {
+        val bars = scope / tv
+        assertScale(1f, 1f, scale(PlayerZoomMode.OFF, tv, scope))
+        assertScale(bars, bars, scale(PlayerZoomMode.REMOVE_BLACK_BARS, tv, scope))
+        assertScale(1f, bars, scale(PlayerZoomMode.STRETCH, tv, scope))
+        assertScale(bars, bars, scale(PlayerZoomMode.FILL, tv, scope))
+        assertScale(bars * 1.15f, bars * 1.15f, scale(PlayerZoomMode.ZOOM, tv, scope))
+    }
+
+    @Test
+    fun modes_forFourByThree() {
+        val sides = tv / (4f / 3f)
+        assertScale(1f, 1f, scale(PlayerZoomMode.REMOVE_BLACK_BARS, 4f / 3f))
+        assertScale(sides, 1f, scale(PlayerZoomMode.STRETCH, 4f / 3f))
+        assertScale(sides, sides, scale(PlayerZoomMode.FILL, 4f / 3f))
+        assertScale(sides * 1.15f, sides * 1.15f, scale(PlayerZoomMode.ZOOM, 4f / 3f))
+    }
+
+    @Test
+    fun mpvBars_giveTheSamePictureInEveryMode() {
+        val picture = 2f
+        // Fit leaves the 4:3 frame at full height; Fill makes it 4/3 as tall as the screen.
+        for (mode in listOf(PlayerZoomMode.REMOVE_BLACK_BARS, PlayerZoomMode.STRETCH, PlayerZoomMode.FILL)) {
+            val shown = scale(mode, 4f / 3f)
+            val pictureHeight = shown.scaleY * (4f / 3f) / picture
+            assertEquals(picture, mpvPictureAspect(4f / 3f, tv, shown, 1f / pictureHeight), 0.001f)
+        }
+    }
+
     @Test
     fun fullFrameLogos_doNotEndTheSearch() {
         val finder = BlackBarFinder()

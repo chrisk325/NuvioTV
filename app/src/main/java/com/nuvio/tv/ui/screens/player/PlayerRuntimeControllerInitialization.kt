@@ -295,7 +295,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             )
             // A tunneled decoder's picture bypasses the buffers the compositor crop works on.
             layerCropZoomTunnelingOff = layerCropZoom
-            blackBarTunnelingOff = deviceLocalPlayerPreferences.blackBarZoom.first()
+            blackBarTunnelingOff = deviceLocalPlayerPreferences.zoomMode.first() != PlayerZoomMode.OFF
             val tunnelingActive = playerSettings.effectiveTunnelingEnabled &&
                 !tunnelingBlockedByUsbAudio &&
                 !buildWithKeystoneZoom &&

@@ -471,25 +471,22 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
     }
 
     /** How far the video is enlarged inside mpv; subtitles are laid out on the screen, not the video. */
-    var videoZoom: Float = 1f
+    internal var videoZoom = AspectScale(scaleX = 1f, scaleY = 1f)
         private set
 
-    fun setVideoZoom(scale: Float) {
-        if (!initialized || scale <= 0f || scale == videoZoom) return
+    internal fun setVideoZoom(scale: AspectScale) {
+        if (!initialized || scale.scaleX <= 0f || scale.scaleY <= 0f || scale == videoZoom) return
         runCatching {
-            mpv.setPropertyDouble("video-zoom", log2(scale.toDouble()))
+            mpv.setPropertyDouble("video-zoom", log2(scale.scaleX.toDouble()))
+            val stretch = scale.scaleY / scale.scaleX
+            if (stretch != videoZoom.scaleY / videoZoom.scaleX) {
+                mpv.setPropertyDouble("video-scale-y", stretch.toDouble())
+            }
             videoZoom = scale
         }.onFailure {
             Log.w(TAG, "Failed to zoom the video: ${it.message}")
         }
     }
-
-    /** The zoom that takes the bars off a frame wider than the screen; 1 when there are none. */
-    fun frameBlackBarZoom(): Float = blackBarZoomScale(
-        frameAspect = readVideoAspectRatio(),
-        pictureAspect = null,
-        viewAspect = readViewAspectRatio(width, height)
-    )
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -905,7 +902,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         pathAtMediaRequest = null
         appliedHi10pGnextSoftwareFallback = null
         cachedTrackList = null
-        videoZoom = 1f
+        videoZoom = AspectScale(scaleX = 1f, scaleY = 1f)
     }
 
     override fun initOptions() {
@@ -1033,7 +1030,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         scaleY = MPV_COVER_FALLBACK_SCALE
     }
 
-    private fun readVideoAspectRatio(): Float? {
+    internal fun readVideoAspectRatio(): Float? {
         if (!initialized) return null
 
         val directAspect = runCatching {

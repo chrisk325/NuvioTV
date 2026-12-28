@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nuvio.tv.ui.screens.player.AspectMode
+import com.nuvio.tv.ui.screens.player.PlayerZoomMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,7 +22,7 @@ import javax.inject.Singleton
  *
  * Currently stores:
  *  - aspectMode  (player aspect ratio mode)
- *  - blackBarZoom  (player button that scales the picture over its black bars)
+ *  - zoomMode  (the player's zoom switcher: remove black bars, stretch, fill, zoom)
  *  - transparentLetterbox  (true-black bars; device compositor behavior)
  *  - tunneledSurfaceFill  (ExoPlayer surface fill while tunneling; does not affect aspectMode)
  *  - playerStatsHudButtonEnabled  (whether stats overlay button is available in stream info)
@@ -43,6 +44,8 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     }
 
     private val aspectModeKey = stringPreferencesKey("aspect_mode")
+    private val zoomModeKey = stringPreferencesKey("player_zoom_mode")
+    /** From when removing black bars was a button of its own; read until a mode is picked. */
     private val blackBarZoomKey = booleanPreferencesKey("black_bar_zoom")
     private val transparentLetterboxKey = booleanPreferencesKey("transparent_letterbox")
     private val tunneledSurfaceFillKey = booleanPreferencesKey("tunneled_surface_fill")
@@ -64,13 +67,18 @@ class DeviceLocalPlayerPreferences @Inject constructor(
         }
     }
 
-    val blackBarZoom: Flow<Boolean> = store.data.map { prefs ->
-        prefs[blackBarZoomKey] ?: false
+    val zoomMode: Flow<PlayerZoomMode> = store.data.map { prefs ->
+        val saved = prefs[zoomModeKey]
+        when {
+            saved != null -> runCatching { PlayerZoomMode.valueOf(saved) }.getOrDefault(PlayerZoomMode.OFF)
+            prefs[blackBarZoomKey] == true -> PlayerZoomMode.REMOVE_BLACK_BARS
+            else -> PlayerZoomMode.OFF
+        }
     }
 
-    suspend fun setBlackBarZoom(enabled: Boolean) {
+    suspend fun setZoomMode(mode: PlayerZoomMode) {
         store.edit { prefs ->
-            prefs[blackBarZoomKey] = enabled
+            prefs[zoomModeKey] = mode.name
         }
     }
 
