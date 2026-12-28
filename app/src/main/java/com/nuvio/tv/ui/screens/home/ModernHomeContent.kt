@@ -43,9 +43,7 @@ import com.nuvio.tv.ui.components.AmbientBackdropState
 import com.nuvio.tv.ui.components.AmbientFrame
 import com.nuvio.tv.ui.components.AmbientUnderlay
 import com.nuvio.tv.ui.components.rememberAmbientBackdropState
-import com.nuvio.tv.ui.navigation.HeroOpenings
-import com.nuvio.tv.ui.navigation.heroOpeningArtwork
-import com.nuvio.tv.ui.navigation.heroOpeningWords
+import com.nuvio.tv.ui.navigation.HeroReuse
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1146,22 +1144,19 @@ fun ModernHomeContent(
                 }
             }
 
-            // The artwork grows from here into the details page of the title it belongs to.
-            Box(Modifier.fillMaxSize().heroOpeningArtwork()) {
-                AmbientUnderlay(ambient) {
-                    backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) == true
-                }
-                ModernHeroSection(
-                    heroSceneState = heroSceneStateLambda,
-                    isFullScreen = isFullScreenLambda,
-                    ambient = ambient,
-                    heroMediaWidthPx = heroMediaWidthPx,
-                    heroMediaHeightPx = heroMediaHeightPx,
-                    modifier = heroMediaModifier,
-                    onTrailerEnded = onTrailerEndedLambda,
-                    onFirstFrameRendered = onFirstFrameRenderedLambda
-                )
+            AmbientUnderlay(ambient) {
+                backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) == true
             }
+            ModernHeroSection(
+                heroSceneState = heroSceneStateLambda,
+                isFullScreen = isFullScreenLambda,
+                ambient = ambient,
+                heroMediaWidthPx = heroMediaWidthPx,
+                heroMediaHeightPx = heroMediaHeightPx,
+                modifier = heroMediaModifier,
+                onTrailerEnded = onTrailerEndedLambda,
+                onFirstFrameRendered = onFirstFrameRenderedLambda
+            )
             LaunchedEffect(isRtl) {
                 // Made ahead of the first page that opens, which has no frame to spare for it.
                 withContext(Dispatchers.Default) {
@@ -1186,7 +1181,6 @@ fun ModernHomeContent(
                     .align(Alignment.BottomStart)
                     .padding(start = rowHorizontalPadding, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.none + rowsViewportHeight + NuvioTheme.spacing.lg)
                     .fillMaxWidth(MODERN_HERO_TEXT_WIDTH_FRACTION)
-                    .heroOpeningWords()
             }
 
             HeroTitleBlock(
@@ -1264,7 +1258,6 @@ fun ModernHomeContent(
             )
             val latestActiveCarouselItemState = rememberUpdatedState(activeCarouselItemState)
             val latestResolvedHeroState = rememberUpdatedState(resolvedHeroState)
-            val latestIsRtl = rememberUpdatedState(isRtl)
             val onNavigateToDetailWithHero = remember {
                 { itemId: String, itemType: String, addonBaseUrl: String ->
                     val activeItem = latestActiveCarouselItemState.value.value
@@ -1282,7 +1275,7 @@ fun ModernHomeContent(
                         val backdropUrl = HeroBackdropState.currentHeroBackdropUrl?.takeIf { it in pictures }
                             ?: heroPictures.first
                         HeroBackdropState.update(backdropUrl)
-                        HeroOpenings.arm(itemId, backdropUrl, pictures, latestIsRtl.value)
+                        HeroReuse.arm(itemId, backdropUrl, pictures, resolvedHero.logo)
                         ModernHeroHandoff.arm(
                             ModernHeroHandoffEntry(
                                 itemType = itemType,
@@ -1301,7 +1294,7 @@ fun ModernHomeContent(
                         )
                     } else {
                         ModernHeroHandoff.clear()
-                        HeroOpenings.disarm()
+                        HeroReuse.disarm()
                     }
                     latestOnNavigateToDetail.value(itemId, itemType, addonBaseUrl)
                 }
@@ -1381,7 +1374,6 @@ fun ModernHomeContent(
                 isVerticalRowsScrollingState = isVerticalRowsScrollingState,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .heroOpeningWords()
                     .onFocusChanged { contentHasFocus.value = it.hasFocus }
             )
     }
