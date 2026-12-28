@@ -94,6 +94,7 @@ import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.StackBlur
 import com.nuvio.tv.ui.util.localizedGenreLabel
+import kotlinx.coroutines.flow.collectLatest
 
 /** How far the page is from its resting card: shared by everything on it that moves along. */
 @Stable
