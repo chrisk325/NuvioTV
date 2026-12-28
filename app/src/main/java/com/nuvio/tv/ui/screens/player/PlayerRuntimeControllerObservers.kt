@@ -391,6 +391,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                             dolbyVisionP5Renderer == null &&
                             keystoneZoomEffect == null &&
                             !layerCropZoomTunnelingOff &&
+                            !blackBarTunnelingOff &&
                             resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,
                     persistAudioAmplification = settings.persistAudioAmplification,
                     audioAmplificationDb = resolvedAudioAmplificationDb,

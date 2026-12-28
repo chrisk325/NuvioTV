@@ -216,6 +216,7 @@ private fun PlayerRuntimeController.attachDolbyVisionP5Renderer(session: DolbyVi
     player.setVideoFrameMetadataListener(renderer.frameMetadataListener)
     // The renderer draws into the SurfaceView itself; the layer crop's layers would cover it.
     playerView.releaseVideoLayerCrop(givePlayerBackItsView = false)
+    playerView.releaseBlackBarTexture(givePlayerBackItsView = false)
     // Detaches the SurfaceView from the decoder (blocking until done), so the renderer can draw into it.
     player.setVideoSurface(renderer.inputSurface)
     renderer.followOutput(surfaceView.holder)

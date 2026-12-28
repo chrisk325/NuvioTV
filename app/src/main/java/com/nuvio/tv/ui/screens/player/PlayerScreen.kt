@@ -2520,6 +2520,7 @@ private fun ExoPlayerSurface(
         }
     }
 
+    var videoOnTexture by remember(playerView) { mutableStateOf(false) }
     // Reads the latest values, so it can be handed to listeners and animations that outlive a composition.
     val syncSurfaceLayout = {
         playerView.syncExoSurfaceLayout(
@@ -2531,8 +2532,10 @@ private fun ExoPlayerSurface(
             dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
             videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
             letterboxPictureAspect = controller.letterboxPictureAspectFor(player),
-            blackBarScale = controller.blackBarScale
+            blackBarScale = controller.blackBarScale,
+            blackBarOnTexture = controller.blackBarOnTexture
         )
+        videoOnTexture = playerView.blackBarTexture() != null
     }
 
     AndroidView(
@@ -2559,6 +2562,7 @@ private fun ExoPlayerSurface(
         onDispose {
             latestBindSubtitleView(null)
             playerView.releaseVideoLayerCrop(givePlayerBackItsView = false)
+            playerView.releaseBlackBarTexture(givePlayerBackItsView = false)
             if (playerView.player === player) {
                 playerView.player = null
             }
@@ -2654,7 +2658,7 @@ private fun ExoPlayerSurface(
         )
     }
 
-    LaunchedEffect(playerView, player, useLibass, libassRenderMode, libassSubtitleActive) {
+    LaunchedEffect(playerView, player, useLibass, libassRenderMode, libassSubtitleActive, videoOnTexture) {
         playerView.syncLibassOverlay(
             player = player,
             enabled = useLibass && libassSubtitleActive,
@@ -2700,6 +2704,8 @@ private fun PlayerView.syncExoSurfaceLayout(
     aspectMode: AspectMode,
     /** Set while the black bar button is on: the video is laid out as Fit and scaled by this. */
     blackBarScale: Float?,
+    /** The bars are being zoomed away, so the video belongs in a texture that cannot leave the screen. */
+    blackBarOnTexture: Boolean,
     keystoneZoomEffect: KeystoneZoomEffect?,
     onNeedsKeystoneZoom: (() -> Unit)?,
     layerCropZoom: Boolean,
@@ -2723,9 +2729,22 @@ private fun PlayerView.syncExoSurfaceLayout(
         }
     }
     val exoPlayer = player as? ExoPlayer
+    // The Dolby Vision Profile 5 renderer draws into the SurfaceView itself, and a GPU zoom built for
+    // this stream already keeps the picture inside the screen.
+    val blackBarTexture = if (
+        blackBarScale != null && blackBarOnTexture && exoPlayer != null &&
+        !dolbyVisionRendererActive && keystoneZoomEffect == null
+    ) {
+        releaseVideoLayerCrop()
+        obtainBlackBarTexture(exoPlayer)
+    } else {
+        releaseBlackBarTexture(givePlayerBackItsView = !dolbyVisionRendererActive)
+        null
+    }
     // The compositor crops: the video surface never leaves the screen and frames stay as decoded.
     // A tunneled decoder's picture and the Dolby Vision Profile 5 renderer's skip both crops.
-    val compositorCrop = layerCropZoom && !tunnelingEnabled && !dolbyVisionRendererActive && exoPlayer != null
+    val compositorCrop = layerCropZoom && blackBarTexture == null &&
+        !tunnelingEnabled && !dolbyVisionRendererActive && exoPlayer != null
     // Crop to fill by the decoder's own crop, which keeps even the layer's geometry unscaled. Video
     // effects take the decoder's output first and would draw the uncropped frame, stretched.
     val decoderCropsToFill = compositorCrop && !videoEffectsActive && aspectMode == AspectMode.FULL_SCREEN &&
@@ -2753,7 +2772,7 @@ private fun PlayerView.syncExoSurfaceLayout(
         keystoneZoomEffect.setVideoFraction(videoFraction)
         ExoSurfaceLayout(AspectRatioFrameLayout.RESIZE_MODE_FILL)
     } else {
-        if (onNeedsKeystoneZoom != null && videoAspect != null && videoFraction.overflowsView()) {
+        if (onNeedsKeystoneZoom != null && blackBarScale == null && videoAspect != null && videoFraction.overflowsView()) {
             onNeedsKeystoneZoom()
         }
         if (pictureAspect != null) {
@@ -2781,7 +2800,7 @@ private fun PlayerView.syncExoSurfaceLayout(
     val appliedAspectMode = AspectMode.ORIGINAL
     applyExoAspectMode(appliedAspectMode)
     if (blackBarScale != null && !compositorZoom && keystoneZoomEffect == null) {
-        // Scaled as a view, like a trailer, so the surface is not resized on every frame of the animation.
+        // Scaled as a view, like a trailer.
         findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)?.let {
             it.scaleX = blackBarScale
             it.scaleY = blackBarScale
@@ -3028,16 +3047,21 @@ private fun PlayerView.syncLibassOverlay(
 
     val assHandler = player.getAssHandlerCompat() ?: return
     val currentOverlay = overlayContainer.findAssOverlayChild()
-    val overlayMatchesMode = (currentOverlay is AssCpuBlendSurfaceView) == useCpuBlend &&
+    // Below the window the overlay would cut a hole in it, and take out video drawn into the window.
+    val onTop = blackBarTexture() != null
+    val overlayMatchesMode = (getTag(R.id.libass_overlay_on_top_tag) == true) == onTop &&
+        (currentOverlay is AssCpuBlendSurfaceView) == useCpuBlend &&
         (currentOverlay is AssGpuBlendSurfaceView) == useGpuBlend
     if (boundPlayer === player && hasOverlayChild && overlayMatchesMode) {
         return
     }
 
     overlayContainer.removeAssOverlayChildren()
+    setTag(R.id.libass_overlay_on_top_tag, onTop)
     if (useCpuBlend) {
         // CPU-blended overlay: NEON alpha blend directly into ANativeWindow, zero GPU.
         val cpuBlendView = AssCpuBlendSurfaceView(overlayContainer.context, assHandler)
+        if (onTop) cpuBlendView.setZOrderOnTop(true)
         assHandler.videoFrameCallback = { presentationTimeUs, releaseTimeNs ->
             cpuBlendView.requestRender(presentationTimeUs, releaseTimeNs)
         }
@@ -3059,6 +3083,7 @@ private fun PlayerView.syncLibassOverlay(
             assHandler,
             player.getAssVideoFrameTimesCompat()
         )
+        if (onTop) gpuBlendView.setZOrderOnTop(true)
         assHandler.videoFrameCallback = { presentationTimeUs, releaseTimeNs ->
             gpuBlendView.requestRender(presentationTimeUs, releaseTimeNs)
         }
@@ -3077,6 +3102,7 @@ private fun PlayerView.syncLibassOverlay(
     // AssPositionRenderer provides position updates when VideoFrameMetadataListener
     // is not active (tunneled playback).
     val surfaceView = AssSubtitleSurfaceView(overlayContainer.context, assHandler)
+    if (onTop) surfaceView.setZOrderOnTop(true)
     assHandler.videoFrameCallback = { presentationTimeUs, releaseTimeNs ->
         surfaceView.requestRender(presentationTimeUs, releaseTimeNs)
     }
