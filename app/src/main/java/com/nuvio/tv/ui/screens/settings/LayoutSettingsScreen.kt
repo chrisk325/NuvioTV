@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberRowsListState
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.widget.Toast
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,7 +90,7 @@ fun LayoutSettingsContent(
                 .weight(1f)
         ) {
             SettingsGroupCard(modifier = Modifier.fillMaxSize()) {
-                val listState = rememberLazyListState()
+                val listState = rememberRowsListState()
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = listState,

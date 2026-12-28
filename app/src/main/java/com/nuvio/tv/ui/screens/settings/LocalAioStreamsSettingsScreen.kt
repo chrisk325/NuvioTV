@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberRowsListState
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -131,7 +131,7 @@ fun LocalAioStreamsSettingsContent(
                 subtitle = stringResource(R.string.local_aiostreams_subtitle)
             )
             SettingsGroupCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                val listState = rememberLazyListState()
+                val listState = rememberRowsListState()
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
                         state = listState,

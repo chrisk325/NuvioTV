@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -39,8 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.Icon
-import androidx.tv.material3.Text
+import androidx.tv.material3.LocalTextStyle
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.CinemaGlyphs
@@ -48,6 +48,10 @@ import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.contentTextDirection
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+private val TabText = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp)
+private val SmallText = TextStyle(fontSize = 11.sp, lineHeight = 14.sp)
+private val ValueText = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp)
 
 internal data class CinemaFilterOption(
     val label: String,
@@ -67,15 +71,15 @@ internal fun CinemaLibraryTab(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val light by animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "tabFocus")
-    val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
+    val light = animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "tabFocus")
+    val ink = remember(light) { { lerp(Color.White, CinemaTokens.TextOnLight, light.value) } }
     val scale = animateFloatAsState(
         if (pressed) 0.96f else if (focused) 1.06f else 1f,
         if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease, label = "tabPress"
     )
     Row(
         modifier.graphicsLayer { scaleX = scale.value; scaleY = scaleX }
-            .glass(RoundedCornerShape(50), if (chosen) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill) { light }
+            .glass(RoundedCornerShape(50), if (chosen) CinemaTokens.GlassFillStrong else CinemaTokens.GlassFill) { light.value }
             .onFocusChanged { focused = it.isFocused }
             .semantics { selected = chosen }
             .cinemaFocusShape(RoundedCornerShape(50))
@@ -84,8 +88,8 @@ internal fun CinemaLibraryTab(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Icon(symbol, null, Modifier.size(16.dp), tint = ink)
-        Text(title, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1)
+        PillIcon(symbol, ink, Modifier.size(16.dp))
+        PillText(title, LocalTextStyle.current.merge(TabText), ink, maxLines = 1)
     }
 }
 
@@ -114,14 +118,14 @@ internal fun CinemaFilterPicker(
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val light by animateFloatAsState(
+    val light = animateFloatAsState(
         if (focused && !expanded) 1f else 0f, CinemaTokens.buttonFocus(focused), label = "filterFocus"
     )
     val scale = animateFloatAsState(
         if (pressed) 0.96f else if (focused && !expanded) 1.035f else 1f,
         if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease, label = "filterPress"
     )
-    val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
+    val ink = remember(light) { { lerp(Color.White, CinemaTokens.TextOnLight, light.value) } }
     Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() }) {
         Row(
             (if (wrapValue) Modifier else Modifier.fillMaxWidth())
@@ -130,7 +134,7 @@ internal fun CinemaFilterPicker(
                     RoundedCornerShape(50),
                     if (overArtwork && LocalArtworkPage.current?.backdrop == null) CinemaTokens.GlassControl
                     else CinemaTokens.GlassFill
-                ) { light }
+                ) { light.value }
                 .onFocusChanged { focused = it.isFocused }
                 .focusProperties { canFocus = !blockFocus }
                 .cinemaFocusShape(RoundedCornerShape(50))
@@ -141,14 +145,14 @@ internal fun CinemaFilterPicker(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Icon(symbol, null, Modifier.size(20.dp), tint = ink)
+            PillIcon(symbol, ink, Modifier.size(20.dp))
             Column(Modifier.weight(1f, fill = !wrapValue)) {
-                Text(title, color = ink.copy(alpha = if (overArtwork) 0.85f else 0.68f), fontSize = 11.sp, lineHeight = 14.sp,
+                val base = LocalTextStyle.current
+                PillText(title, base.merge(SmallText), ink, alpha = if (overArtwork) 0.85f else 0.68f,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(value, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                    lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PillText(value, base.merge(ValueText), ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(CinemaGlyphs.ChevronDown, null, Modifier.size(15.dp), tint = ink)
+            PillIcon(CinemaGlyphs.ChevronDown, ink, Modifier.size(15.dp))
         }
         if (expanded && options.isNotEmpty()) {
             FilterChoices(title, options, selectedValue, bounds, { onExpandedChange(false) }, onSelect, minMenuWidth)
@@ -268,18 +272,18 @@ private fun FilterChoiceRow(
         if (pressed) 0.95f else 1f,
         if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease, label = "choicePress"
     )
-    val light by animateFloatAsState(
+    val light = animateFloatAsState(
         if (focused) 1f else 0f, CinemaTokens.menuFocus(focused), label = "choiceFocus"
     )
-    val ink = lerp(Color.White, CinemaTokens.TextOnLight, light)
+    val ink = remember(light) { { lerp(Color.White, CinemaTokens.TextOnLight, light.value) } }
     Row(
         modifier.fillMaxWidth().heightIn(min = 33.dp)
             .graphicsLayer {
-                scaleX = press.value * (1f + 4.dp.toPx() / size.width.coerceAtLeast(1f) * light)
-                scaleY = press.value * (1f + 4.dp.toPx() / size.height.coerceAtLeast(1f) * light)
+                scaleX = press.value * (1f + 4.dp.toPx() / size.width.coerceAtLeast(1f) * light.value)
+                scaleY = press.value * (1f + 4.dp.toPx() / size.height.coerceAtLeast(1f) * light.value)
             }
             .drawBehind {
-                drawRoundRect(CinemaTokens.GlassFocused, cornerRadius = CornerRadius(size.height / 2f), alpha = light)
+                drawRoundRect(CinemaTokens.GlassFocused, cornerRadius = CornerRadius(size.height / 2f), alpha = light.value)
             }
             .onFocusChanged { focused = it.isFocused }
             .semantics { selected = checked }
@@ -289,16 +293,18 @@ private fun FilterChoiceRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.width(33.dp), contentAlignment = Alignment.Center) {
-            if (checked) Icon(CinemaGlyphs.Tick, null,
-                Modifier.size(15.dp).graphicsLayer { alpha = checkAlpha() }, tint = ink)
+            if (checked) PillIcon(CinemaGlyphs.Tick, ink, Modifier.size(15.dp).graphicsLayer { alpha = checkAlpha() })
         }
         Column(Modifier.weight(1f)) {
-            Text(option.label, color = ink, fontSize = 14.sp, lineHeight = 18.sp,
-                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-                style = androidx.compose.ui.text.TextStyle(textDirection = option.label.contentTextDirection()),
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            PillText(option.label,
+                TextStyle(
+                    fontSize = 14.sp, lineHeight = 18.sp,
+                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                    textDirection = option.label.contentTextDirection()
+                ),
+                ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (option.detail != null) {
-                Text(option.detail, color = ink.copy(alpha = 0.68f), fontSize = 11.sp, lineHeight = 14.sp,
+                PillText(option.detail, LocalTextStyle.current.merge(SmallText), ink, alpha = 0.68f,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

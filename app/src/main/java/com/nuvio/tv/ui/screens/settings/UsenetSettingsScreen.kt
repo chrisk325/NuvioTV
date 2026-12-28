@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberRowsListState
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Dns
@@ -61,7 +61,7 @@ internal fun UsenetSettingsContent(
     val phoneSetup by sourcesViewModel.phoneSetup.collectAsStateWithLifecycle()
     val providerTune by sourcesViewModel.providerTune.collectAsStateWithLifecycle()
     val torrentDebridReady by sourcesViewModel.torrentDebridReady.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
+    val listState = rememberRowsListState()
     // Opens what still has to be set up; everything else starts closed.
     var expandedNames by rememberSaveable(sources.profileId, sources.loaded) {
         mutableStateOf(buildList {

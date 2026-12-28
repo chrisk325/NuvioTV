@@ -68,6 +68,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.StreamReleaseQuality
 import com.nuvio.tv.ui.components.LightweightBoxCard
+import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.components.StreamBadgeChips
@@ -670,7 +671,7 @@ internal fun NoSources(text: String, action: String, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp, bottom = 17.dp).width(400.dp)
         )
-        SourcePill(onClick = onClick, inset = 18.dp) { ink -> Text(action, style = SourceText.Pill, color = ink) }
+        SourcePill(onClick = onClick, inset = 18.dp) { ink -> PillText(action, SourceText.Pill, ink) }
     }
 }
 
@@ -680,7 +681,7 @@ internal fun SourcePill(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     inset: Dp = 13.dp,
-    content: @Composable (ink: Color) -> Unit
+    content: @Composable (ink: () -> Color) -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -698,18 +699,19 @@ internal fun SourcePill(
 }
 
 @Composable
-internal fun SourceCount(text: String, ink: Color) {
-    Text(
+internal fun SourceCount(text: String, ink: () -> Color) {
+    PillText(
         text,
         style = SourceText.Pill,
-        color = ink.copy(alpha = 0.6f),
+        ink = ink,
+        alpha = 0.6f,
         maxLines = 1,
         modifier = Modifier.padding(start = 5.dp)
     )
 }
 
 @Composable
-internal fun SourceSpinner(ink: Color, modifier: Modifier) {
+internal fun SourceSpinner(ink: () -> Color, modifier: Modifier) {
     val turn = rememberInfiniteTransition(label = "spinner").animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -721,8 +723,9 @@ internal fun SourceSpinner(ink: Color, modifier: Modifier) {
             .graphicsLayer { rotationZ = turn.value }
             .drawBehind {
                 val stroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
-                drawArc(ink.copy(alpha = 0.25f), 0f, 360f, false, style = stroke)
-                drawArc(ink, -90f, 90f, false, style = stroke)
+                val color = ink()
+                drawArc(color.copy(alpha = 0.25f), 0f, 360f, false, style = stroke)
+                drawArc(color, -90f, 90f, false, style = stroke)
             }
     )
 }

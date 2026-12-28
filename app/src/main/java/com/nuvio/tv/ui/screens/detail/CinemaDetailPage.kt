@@ -501,7 +501,7 @@ internal fun rememberCinemaDetailSpec(still: State<Boolean>, canScrollBackward: 
     remember(still) {
         object : BringIntoViewSpec {
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-            override val scrollAnimationSpec = CinemaTokens.productScroll
+            override val scrollAnimationSpec = CinemaTokens.productFollow
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 if (still.value || size <= 0.5f) return 0f
                 val distance = offset + size / 2f - containerSize * CinemaDetailSize.CENTRE
@@ -889,7 +889,7 @@ internal fun cinemaDate(iso: String): String? = runCatching {
 
 /** The states behind [CinemaPageMotion], kept by the screen so loading and the page share them. */
 @Composable
-internal fun rememberCinemaPageMotion(framed: Boolean, low: Boolean, paging: Animatable<Float, *>): CinemaPageMotion {
+internal fun rememberCinemaPageMotion(framed: Boolean, low: () -> Boolean, paging: Animatable<Float, *>): CinemaPageMotion {
     val wide = animateFloatAsState(
         if (framed) 0f else 1f, tween(CINEMA_PAGE_MS, easing = androidx.compose.animation.core.LinearEasing), label = "pageWide"
     )
@@ -898,7 +898,16 @@ internal fun rememberCinemaPageMotion(framed: Boolean, low: Boolean, paging: Ani
         frame?.value = wide
         onDispose { frame?.value = null }
     }
-    val lowState = animateFloatAsState(if (low) 1f else 0f, tween(400), label = "pageLow")
+    // Changes in the middle of a scroll, so it is followed here instead of composing the page.
+    val latestLow = androidx.compose.runtime.rememberUpdatedState(low)
+    val lowMotion = remember {
+        Animatable(if (androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { low() }) 1f else 0f)
+    }
+    androidx.compose.runtime.LaunchedEffect(lowMotion) {
+        androidx.compose.runtime.snapshotFlow { latestLow.value() }
+            .collectLatest { lowMotion.animateTo(if (it) 1f else 0f, tween(400)) }
+    }
+    val lowState = remember(lowMotion) { lowMotion.asState() }
     return remember(framed, wide, lowState, paging) {
         CinemaPageMotion(wide, lowState, paging.asState(), framed)
     }

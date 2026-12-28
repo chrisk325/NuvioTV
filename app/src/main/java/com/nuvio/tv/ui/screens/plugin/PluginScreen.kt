@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.plugin
 
+import com.nuvio.tv.ui.components.rememberRowsListState
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -85,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.focus.focusRestorer
 import androidx.tv.material3.Border
 import com.nuvio.tv.ui.components.tv.Button
@@ -137,7 +137,7 @@ fun PluginScreenContent(
     showHeader: Boolean = true
 ) {
     var repoUrl by remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
+    val listState = rememberRowsListState()
     val manageFromPhoneFocusRequester = remember { FocusRequester() }
     var hasEnteredQrMode by remember { mutableStateOf(false) }
 

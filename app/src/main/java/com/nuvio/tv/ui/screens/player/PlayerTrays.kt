@@ -118,9 +118,9 @@ internal fun PlayerTrays(
                             }
                         }
                 ) { ink ->
-                    Icon(icon, null, Modifier.size(15.dp), tint = ink)
+                    com.nuvio.tv.ui.components.PillIcon(icon, ink, Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(tab.label), color = ink, style = cinemaText(12f, 16f, FontWeight.SemiBold))
+                    com.nuvio.tv.ui.components.PillText(stringResource(tab.label), cinemaText(12f, 16f, FontWeight.SemiBold), ink)
                 }
             }
         }
@@ -164,7 +164,7 @@ internal fun PlayerTrays(
                                             buttons.getValue(Tray.INSIGHT).requestFocus()
                                             person = null
                                         }) { ink ->
-                                            Text(stringResource(R.string.player_tray_cast), color = ink, style = cinemaText(12f, 16f))
+                                            com.nuvio.tv.ui.components.PillText(stringResource(R.string.player_tray_cast), cinemaText(12f, 16f), ink)
                                         }
                                     }
                                 }

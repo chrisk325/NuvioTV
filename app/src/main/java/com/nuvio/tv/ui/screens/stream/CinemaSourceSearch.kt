@@ -33,9 +33,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Icon
-import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.components.PillIcon
+import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.cinemaFocusShape
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.home.cinema.CinemaPill
@@ -79,7 +79,7 @@ internal fun SourceSearchBar(
             .clickable(interactionSource = interaction, indication = null) { editing = true }
             .padding(horizontal = 14.dp)
     ) { ink ->
-        Icon(CinemaIcons.Lens, null, tint = ink, modifier = Modifier.padding(end = 8.dp).size(15.dp))
+        PillIcon(CinemaIcons.Lens, ink, Modifier.padding(end = 8.dp).size(15.dp))
         if (editing) {
             val field = remember { FocusRequester() }
             val keyboard = LocalSoftwareKeyboardController.current
@@ -99,8 +99,8 @@ internal fun SourceSearchBar(
                     if (changed) onQuery(next.text)
                 },
                 singleLine = true,
-                textStyle = SearchText.copy(color = ink),
-                cursorBrush = SolidColor(ink),
+                textStyle = SearchText.copy(color = ink()),
+                cursorBrush = SolidColor(ink()),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions { keyboard?.hide(); stopEditing() },
                 modifier = Modifier
@@ -111,10 +111,11 @@ internal fun SourceSearchBar(
                     }
             )
         } else {
-            Text(
+            PillText(
                 text = query.ifEmpty { stringResource(R.string.cinema_sources_search) },
                 style = SearchText,
-                color = if (query.isEmpty()) ink.copy(alpha = 0.6f) else ink,
+                ink = ink,
+                alpha = if (query.isEmpty()) 0.6f else 1f,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()

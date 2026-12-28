@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.PillText
+import com.nuvio.tv.ui.components.PillIcon
 import com.nuvio.tv.ui.v2.components.v2Surface
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -588,29 +590,18 @@ internal fun SettingsTopBarTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (rawIconRes != null) {
-                Image(
-                    painter = rememberRawSvgPainter(rawIconRes),
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    contentScale = ContentScale.Fit,
-                    colorFilter = ColorFilter.tint(contentColor)
-                )
+                PillIcon(rememberRawSvgPainter(rawIconRes), { contentColor }, Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
             } else if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(16.dp)
-                )
+                PillIcon(icon, { contentColor }, Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
             }
-            Text(
+            PillText(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = if (showSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium
                 ),
-                color = contentColor,
+                ink = { contentColor },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

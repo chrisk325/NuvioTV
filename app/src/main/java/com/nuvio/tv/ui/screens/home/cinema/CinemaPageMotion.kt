@@ -33,7 +33,7 @@ internal fun rememberCinemaGridSpec(
     return remember(state, density) {
         object : BringIntoViewSpec {
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-            override val scrollAnimationSpec: AnimationSpec<Float> = CinemaTokens.homeScroll
+            override val scrollAnimationSpec: AnimationSpec<Float> = CinemaTokens.homeFollow
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val distance = latestHeaderDistance()

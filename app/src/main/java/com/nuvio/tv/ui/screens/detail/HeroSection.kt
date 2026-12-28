@@ -1,5 +1,9 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.animatedBottomPadding
+import com.nuvio.tv.ui.components.animatedFillWidth
+import com.nuvio.tv.ui.components.animatedMinHeight
+import com.nuvio.tv.ui.components.animatedHeight
 import com.nuvio.tv.ui.v2.components.nuvioControlSurface
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -35,7 +39,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -232,7 +235,7 @@ fun HeroContentSection(
             .fillMaxWidth()
             // A minimum, not a fixed height: a long tagline or synopsis grows the hero instead
             // of squeezing the meta row at its bottom (the age/status badge got clipped).
-            .then(if (cinema) Modifier.height(heroHeight) else Modifier.heightIn(min = heroHeight))
+            .then(if (cinema) Modifier.animatedHeight { heroHeight } else Modifier.animatedMinHeight { heroHeight })
             .then(
                 if (page == null) Modifier else Modifier.graphicsLayer {
                     // In by the card's own margin while the page is a card, and gone once the rows are up.
@@ -268,14 +271,14 @@ fun HeroContentSection(
                         .then(
                             if (cinema) {
                                 Modifier
-                                    .padding(bottom = if (isTrailerPlaying) logoBottomPadding else 14.dp)
+                                    .then(if (isTrailerPlaying) Modifier.animatedBottomPadding { logoBottomPadding } else Modifier.padding(bottom = 14.dp))
                                     .height(if (isTrailerPlaying) 80.dp else 110.dp)
                                     .width(if (isTrailerPlaying) 300.dp else 420.dp)
                             } else {
                                 Modifier
-                                    .height(logoHeight)
-                                    .fillMaxWidth(logoMaxWidth)
-                                    .padding(bottom = logoBottomPadding)
+                                    .animatedHeight { logoHeight }
+                                    .animatedFillWidth { logoMaxWidth }
+                                    .animatedBottomPadding { logoBottomPadding }
                             }
                         )
                         .onSizeChanged { logoBoxSize = it },

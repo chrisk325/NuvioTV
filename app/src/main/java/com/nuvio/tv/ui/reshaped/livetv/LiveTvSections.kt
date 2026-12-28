@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
+import com.nuvio.tv.ui.components.rememberPosterGridState
+import com.nuvio.tv.ui.components.rememberRowsListState
 import com.nuvio.tv.ui.components.tv.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Icon
@@ -308,6 +310,7 @@ internal fun LiveTvSportsPage(
         Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)) {
             if (sports.events.isNotEmpty()) {
                 LazyColumn(
+                    state = rememberRowsListState(),
                     modifier = Modifier.width(SideColumnWidth).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = PaddingValues(bottom = NuvioTheme.spacing.lg),
@@ -357,6 +360,7 @@ internal fun LiveTvSportsPage(
                         message = stringResource(R.string.live_tv_sports_empty_message),
                     )
                     else -> LazyVerticalGrid(
+                        state = rememberPosterGridState(),
                         columns = GridCells.Adaptive(300.dp),
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
@@ -771,6 +775,7 @@ internal fun LiveTvOnDemandPage(
         Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)) {
             if (!catalog?.categories.isNullOrEmpty()) {
                 LazyColumn(
+                    state = rememberRowsListState(),
                     modifier = Modifier.width(SideColumnWidth).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = PaddingValues(bottom = NuvioTheme.spacing.lg),
@@ -809,6 +814,7 @@ internal fun LiveTvOnDemandPage(
                         message = stringResource(R.string.live_tv_on_demand_empty_message),
                     )
                     else -> LazyVerticalGrid(
+                        state = rememberPosterGridState(),
                         columns = GridCells.Adaptive(132.dp),
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),

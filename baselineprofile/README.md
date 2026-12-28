@@ -104,6 +104,7 @@ The profile is collected on the device and written into the app:
 | --- | --- |
 | `app/src/main/generated/baselineProfiles/baseline-prof.txt` | the merged profile of all journeys |
 | `app/src/main/generated/baselineProfiles/startup-prof.txt` | the launch path of the app |
+| `app/src/main/baselineProfiles/ui-rules.txt` | hand-written wildcard rules for every screen, whether or not a journey visits it |
 
 The generator collects the startup portion of the app (the launch and the settle of the first
 screen) with the startup flag, and the five journeys without it. The startup profile therefore

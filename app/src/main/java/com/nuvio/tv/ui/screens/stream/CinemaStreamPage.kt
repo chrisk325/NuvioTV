@@ -73,7 +73,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.nuvio.tv.R
@@ -81,6 +80,8 @@ import com.nuvio.tv.core.streams.StreamBadgeSettings
 import com.nuvio.tv.core.party.PartySource
 import com.nuvio.tv.core.party.matches
 import com.nuvio.tv.domain.model.Stream
+import com.nuvio.tv.ui.components.PillIcon
+import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.SourceChipItem
 import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.components.rememberRowsListState
@@ -553,17 +554,18 @@ internal fun CinemaStreamPage(
                         .focusRequester(sortPill)
                         .onGloballyPositioned { filterRight[0] = it.boundsInRoot().right }
                 ) { ink ->
-                    Icon(CinemaIcons.Sort, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
-                    Text(
+                    PillIcon(CinemaIcons.Sort, ink, Modifier.padding(end = 7.dp).size(15.dp))
+                    PillText(
                         stringResource(R.string.cinema_sources_sort),
                         style = ControlPillText,
-                        color = ink.copy(alpha = 0.7f),
+                        ink = ink,
+                        alpha = 0.7f,
                         maxLines = 1
                     )
-                    Text(
+                    PillText(
                         sortName(sort),
                         style = ControlPillText,
-                        color = ink,
+                        ink = ink,
                         maxLines = 1,
                         modifier = Modifier.padding(start = 6.dp)
                     )
@@ -582,8 +584,8 @@ internal fun CinemaStreamPage(
                         .focusRequester(filterPill)
                         .onGloballyPositioned { filterRight[1] = it.boundsInRoot().right }
                 ) { ink ->
-                    Icon(CinemaIcons.Filter, null, tint = ink, modifier = Modifier.padding(end = 7.dp).size(15.dp))
-                    Text(stringResource(R.string.cinema_sources_filters), style = ControlPillText, color = ink, maxLines = 1)
+                    PillIcon(CinemaIcons.Filter, ink, Modifier.padding(end = 7.dp).size(15.dp))
+                    PillText(stringResource(R.string.cinema_sources_filters), ControlPillText, ink, maxLines = 1)
                     val active = filters.activeCount + (if (language != null) 1 else 0)
                     if (active > 0) SourceCount(active.toString(), ink)
                 }
@@ -621,9 +623,8 @@ internal fun CinemaStreamPage(
             ) {
                 item(key = "\u0000refresh") {
                     SourcePill(onClick = onRefresh, inset = 10.dp) { ink ->
-                        Icon(
-                            CinemaIcons.Replay, stringResource(R.string.cinema_sources_refresh),
-                            tint = ink, modifier = Modifier.size(13.dp)
+                        PillIcon(
+                            CinemaIcons.Replay, ink, Modifier.size(13.dp), stringResource(R.string.cinema_sources_refresh)
                         )
                     }
                 }
@@ -638,7 +639,7 @@ internal fun CinemaStreamPage(
                             .focusRequester(allTab)
                             .then(if (state.selectedAddonFilter == null) Modifier.focusRequester(selectedTab) else Modifier)
                     ) { ink ->
-                        Text(stringResource(R.string.stream_filter_all), style = SourceText.Pill, color = ink)
+                        PillText(stringResource(R.string.stream_filter_all), SourceText.Pill, ink)
                         if (state.allStreams.isNotEmpty()) SourceCount(state.allStreams.size.toString(), ink)
                     }
                 }
@@ -661,7 +662,7 @@ internal fun CinemaStreamPage(
                                 modifier = Modifier.padding(end = 6.dp).size(15.dp)
                             )
                         }
-                        Text(tab.name, style = SourceText.Pill, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        PillText(tab.name, SourceText.Pill, ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val count = counts[tab.name]
                         when {
                             count != null -> SourceCount(count.toString(), ink)
@@ -682,7 +683,7 @@ internal fun CinemaStreamPage(
         val spec = remember(listState, focusCentreInListPx) {
             object : BringIntoViewSpec {
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-                override val scrollAnimationSpec: AnimationSpec<Float> = CinemaTokens.homeScroll
+                override val scrollAnimationSpec: AnimationSpec<Float> = CinemaTokens.homeFollow
                 override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                     val distance = offset + size / 2f - focusCentreInListPx
                     return when {

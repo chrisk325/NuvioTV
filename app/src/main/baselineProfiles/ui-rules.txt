@@ -1,0 +1,74 @@
+# Hand-written ART profile rules, merged with the recorded profile in
+# src/main/generated/baselineProfiles and expanded against the app's classes at build time.
+#
+# The recorded profile only knows the screens its journeys visited. Everything else starts out
+# interpreted on the TV, and stays that way until the device happens to compile it while idle: the
+# first scrolls and the first transitions of a screen run at a fraction of their speed, on exactly
+# the devices that can afford it least. These rules cover the screens as a whole, so a screen that
+# is added to or moved within these packages is compiled at install time without a new recording.
+#
+# Flags: H compiled ahead of time, S used while starting, P used afterwards. Playback engines are
+# left to the recorded profile: they are large, and a list never waits for them.
+
+# The window, the side menus and what every screen is made of.
+HSPLcom/nuvio/tv/MainActivity**->**(**)**
+HSPLcom/nuvio/tv/CinemaSidebarPanel**->**(**)**
+HSPLcom/nuvio/tv/ModernSidebarBlurPanel**->**(**)**
+HSPLcom/nuvio/tv/ui/components/**->**(**)**
+HSPLcom/nuvio/tv/ui/navigation/**->**(**)**
+HSPLcom/nuvio/tv/ui/theme/**->**(**)**
+HSPLcom/nuvio/tv/ui/util/**->**(**)**
+HSPLcom/nuvio/tv/ui/v2/**->**(**)**
+HSPLcom/nuvio/tv/core/image/**->**(**)**
+HSPLcom/nuvio/tv/domain/model/**->**(**)**
+Lcom/nuvio/tv/CinemaSidebarPanel**;
+Lcom/nuvio/tv/ModernSidebarBlurPanel**;
+Lcom/nuvio/tv/ui/components/**;
+Lcom/nuvio/tv/ui/navigation/**;
+Lcom/nuvio/tv/ui/theme/**;
+Lcom/nuvio/tv/ui/util/**;
+
+# Liquid glass. The library ships no profile of its own.
+HSPLcom/kyant/backdrop/**->**(**)**
+Lcom/kyant/backdrop/**;
+
+# Home, in every layout.
+HSPLcom/nuvio/tv/ui/screens/home/**->**(**)**
+Lcom/nuvio/tv/ui/screens/home/**;
+
+# The pages a title leads to and the ones it is found on.
+HPLcom/nuvio/tv/ui/screens/detail/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/stream/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/search/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/library/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/cast/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/tmdb/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/calendar/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/collection/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/ambient/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/CatalogSeeAllScreen**->**(**)**
+HPLcom/nuvio/tv/ui/screens/ServerCatalogViewModel**->**(**)**
+Lcom/nuvio/tv/ui/screens/detail/**;
+Lcom/nuvio/tv/ui/screens/stream/**;
+Lcom/nuvio/tv/ui/screens/search/**;
+Lcom/nuvio/tv/ui/screens/library/**;
+
+# Live TV: guide, channel list and the overlay over playback.
+HPLcom/nuvio/tv/ui/reshaped/livetv/**->**(**)**
+Lcom/nuvio/tv/ui/reshaped/livetv/**;
+
+# Everything else with a list in it.
+HPLcom/nuvio/tv/ui/screens/settings/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/addon/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/plugin/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/profile/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/account/**->**(**)**
+HPLcom/nuvio/tv/ui/screens/party/**->**(**)**
+
+# The panels and menus over playback, not the playback itself.
+HPLcom/nuvio/tv/ui/screens/player/Cinema**->**(**)**
+HPLcom/nuvio/tv/ui/screens/player/**Panel**->**(**)**
+HPLcom/nuvio/tv/ui/screens/player/**Overlay**->**(**)**
+HPLcom/nuvio/tv/ui/screens/player/**Dialog**->**(**)**
+HPLcom/nuvio/tv/ui/screens/player/StreamComponents**->**(**)**
+HPLcom/nuvio/tv/ui/screens/player/SubtitleStyleRailCards**->**(**)**

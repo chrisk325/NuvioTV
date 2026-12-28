@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.home.cinema
 
+import com.nuvio.tv.ui.components.rememberRowsListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -104,7 +104,7 @@ internal fun CinemaShelvesContent(
 ) {
     val options by posterOptions.state.collectAsStateWithLifecycle()
     val density = LocalDensity.current
-    val listState = rememberLazyListState()
+    val listState = rememberRowsListState()
     var focusedRow by rememberSaveable { mutableIntStateOf(0) }
     var focusedItem by rememberSaveable { mutableIntStateOf(0) }
     // Coming back from a title puts focus on the card it was opened from.
@@ -117,7 +117,7 @@ internal fun CinemaShelvesContent(
     val spec = remember(density) {
         object : BringIntoViewSpec {
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-            override val scrollAnimationSpec = CinemaTokens.homeScroll
+            override val scrollAnimationSpec = CinemaTokens.homeFollow
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val centre = if (focusedRow == 0) FIRST_SHELF_CENTRE else cinemaRestingCentre(size / density.density)
                 val distance = offset + size / 2 - centre * density.density
@@ -192,10 +192,10 @@ internal fun CinemaShelvesContent(
                                 inset = 18.dp,
                                 modifier = Modifier.focusRequester(entry)
                             ) { ink ->
-                                Text(
+                                com.nuvio.tv.ui.components.PillText(
                                     stringResource(R.string.cinema_search_retry),
                                     style = cinemaText(12f, 16f, FontWeight.SemiBold),
-                                    color = ink
+                                    ink = ink
                                 )
                             }
                         }
