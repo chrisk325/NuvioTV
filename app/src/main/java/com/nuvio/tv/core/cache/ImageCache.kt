@@ -67,7 +67,13 @@ object ImageCache {
     val CacheTypeKey: Extras.Key<CacheType?> = Extras.Key(default = null)
 
     private const val CACHED_AT_HEADER = "X-Nuvio-Cached-At"
-    private const val PREFETCH_PARALLELISM = 4
+    private const val PREFETCH_PARALLELISM = 6
+
+    /**
+     * Downloads at once for [prefetchAhead]. Together with [PREFETCH_PARALLELISM] this stays below
+     * the image client's connections per host, so posters on screen never wait for prefetches.
+     */
+    private const val PREFETCH_AHEAD_PARALLELISM = 8
     private const val TRIM_TRIGGER_KEY = "nuvio-cache-trim-trigger"
 
     private val lock = Any()
@@ -88,6 +94,7 @@ object ImageCache {
 
     private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefetchPermits = Semaphore(PREFETCH_PARALLELISM)
+    private val prefetchAheadPermits = Semaphore(PREFETCH_AHEAD_PARALLELISM)
     private val prefetchLock = Any()
     private val prefetchedAt = HashMap<String, Long>()
 
@@ -173,7 +180,9 @@ object ImageCache {
             runCatching { diskCache(type).clear() }
         }
         synchronized(prefetchLock) {
-            prefetchedAt.keys.removeAll { it.startsWith(prefetchKeyPrefix(type)) }
+            prefetchedAt.keys.removeAll {
+                it.startsWith(prefetchKeyPrefix(type)) || it.startsWith(prefetchAheadKeyPrefix(type))
+            }
         }
         // Images may also be held decoded in memory; drop them so they reload from the network.
         SingletonImageLoader.get(context).memoryCache?.clear()
@@ -185,22 +194,59 @@ object ImageCache {
 
     private fun prefetchKeyPrefix(type: CacheType) = "${type.name}|"
 
+    private fun prefetchAheadKeyPrefix(type: CacheType) = "ahead|${type.name}|"
+
     /**
      * Downloads [targets] into the [type] cache in the background. Images already prefetched
      * within the current refresh interval are skipped. Does nothing while the cache is disabled.
      */
     fun prefetch(type: CacheType, context: Context, targets: List<ImageCacheTarget>) {
-        if (targets.isEmpty() || !CacheSettingsRepository.isEnabled(type)) return
+        if (!CacheSettingsRepository.isEnabled(type)) return
+        val appContext = context.applicationContext
+        download(
+            context = appContext,
+            targets = targets,
+            keyPrefix = prefetchKeyPrefix(type),
+            permits = prefetchPermits,
+            loader = { imageLoader(type, appContext) },
+            isWanted = { CacheSettingsRepository.isEnabled(type) },
+        )
+    }
+
+    /**
+     * Downloads [targets], images about to be scrolled to, nearest first. Works with the [type]
+     * cache off too, into the app's own disk cache, and does not queue behind [prefetch].
+     */
+    fun prefetchAhead(type: CacheType, context: Context, targets: List<ImageCacheTarget>) {
+        val appContext = context.applicationContext
+        download(
+            context = appContext,
+            targets = targets,
+            keyPrefix = prefetchAheadKeyPrefix(type),
+            permits = prefetchAheadPermits,
+            loader = { loaderFor(type, appContext) },
+            isWanted = { true },
+        )
+    }
+
+    private fun download(
+        context: Context,
+        targets: List<ImageCacheTarget>,
+        keyPrefix: String,
+        permits: Semaphore,
+        loader: () -> ImageLoader,
+        isWanted: () -> Boolean,
+    ) {
+        if (targets.isEmpty()) return
         val now = cacheNowMillis()
         val refreshMillis = CacheSettingsRepository.refreshIntervalMillis
-        val prefix = prefetchKeyPrefix(type)
         val pending = synchronized(prefetchLock) {
             targets
                 .asSequence()
                 .filter { it.imageUrl.isNotBlank() }
                 .distinctBy { it.imageUrl }
                 .filter { target ->
-                    val key = prefix + target.imageUrl
+                    val key = keyPrefix + target.imageUrl
                     val last = prefetchedAt[key]
                     if (last != null && now - last < refreshMillis) {
                         false
@@ -212,18 +258,17 @@ object ImageCache {
                 .toList()
         }
         if (pending.isEmpty()) return
-        val appContext = context.applicationContext
-        val loader = imageLoader(type, appContext)
+        val imageLoader = loader()
         pending.forEach { target ->
             prefetchScope.launch {
-                prefetchPermits.withPermit {
-                    if (!CacheSettingsRepository.isEnabled(type)) return@withPermit
+                permits.withPermit {
+                    if (!isWanted()) return@withPermit
                     val result = runCatching {
-                        loader.execute(prefetchRequest(appContext, target))
+                        imageLoader.execute(prefetchRequest(context, target))
                     }.getOrNull()
                     if (result == null || result is ErrorResult) {
                         // Allow a later retry instead of remembering a failed download.
-                        synchronized(prefetchLock) { prefetchedAt.remove(prefix + target.imageUrl) }
+                        synchronized(prefetchLock) { prefetchedAt.remove(keyPrefix + target.imageUrl) }
                     }
                 }
             }

@@ -75,6 +75,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.nuvio.tv.core.cache.UPCOMING_ROW_POSTERS
+import com.nuvio.tv.core.cache.UpcomingRowsPosterDownloadEffect
+import com.nuvio.tv.core.cache.posterCacheTarget
 import com.nuvio.tv.domain.model.CollectionFolder
 import com.nuvio.tv.domain.model.CardDepthSurface
 import com.nuvio.tv.domain.model.MetaPreview
@@ -82,6 +85,7 @@ import com.nuvio.tv.domain.model.catalogRowStableKey
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.ui.components.GridContentCard
 import com.nuvio.tv.ui.components.LocalCardDepthStyle
+import com.nuvio.tv.ui.components.LocalAlwaysBackdropWithLogo
 import com.nuvio.tv.ui.components.LocalLandscapePosterMode
 import com.nuvio.tv.ui.components.GridContinueWatchingSection
 import com.nuvio.tv.core.poster.withCustomPosterUrls
@@ -467,6 +471,28 @@ fun GridHomeContent(
                 }
             }
             result
+        }
+
+        // The grid's posters, taken a rowful at a time.
+        val posterGroups = remember(trimmedPostItems) {
+            trimmedPostItems.filter { it.first is GridItem.Content }.chunked(UPCOMING_ROW_POSTERS)
+        }
+        val posterGroupByKey = remember(posterGroups) {
+            buildMap<Any, Int> { posterGroups.forEachIndexed { group, items -> items.forEach { put(it.second, group) } } }
+        }
+        val alwaysBackdropWithLogo = LocalAlwaysBackdropWithLogo.current
+        UpcomingRowsPosterDownloadEffect(
+            rows = posterGroups,
+            lastVisibleRow = {
+                // The last group on screen may reach below it, so it counts as still to come.
+                val last = gridState.layoutInfo.visibleItemsInfo.asReversed()
+                    .firstNotNullOfOrNull { posterGroupByKey[it.key] } ?: 0
+                last - 1
+            }
+        ) { group, _ ->
+            group.mapNotNull { (item, _) ->
+                (item as? GridItem.Content)?.item?.posterCacheTarget(globalLandscape, alwaysBackdropWithLogo)
+            }
         }
 
         LazyVerticalGrid(

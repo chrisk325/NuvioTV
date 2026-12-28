@@ -56,6 +56,8 @@ object SharedCaches {
         withContext(Dispatchers.IO) {
             runCatching { SingletonImageLoader.get(context).diskCache?.clear() }
         }
+        // Images downloaded ahead went into this cache; let them be downloaded again.
+        ImageCache.resetPrefetchHistory()
     }
 
     /** Size of the addon and TMDB HTTP response caches, in bytes. */

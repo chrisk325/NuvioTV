@@ -13,6 +13,7 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.tv.core.cache.posterCacheTarget
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -523,7 +524,7 @@ fun ClassicHomeContent(
     val latestVisibleHomeRows = rememberUpdatedState(visibleHomeRows)
     val latestHomeRowKeys = rememberUpdatedState(lazyHomeRowKeys)
     LaunchedEffect(columnListState) {
-        val prefetchAhead = 1
+        val prefetchAhead = HOME_LAZY_ROWS_AHEAD
         snapshotFlow {
             val info = columnListState.layoutInfo
             val firstVisible = info.visibleItemsInfo.firstOrNull()?.index ?: -1
@@ -541,7 +542,7 @@ fun ClassicHomeContent(
                 val shown = rows.indices.filter { latestHomeRowKeys.value.getOrElse(it) { "" } in onScreen }
                 val first = shown.firstOrNull() ?: 0
                 val last = shown.lastOrNull() ?: 0
-                for (rowIdx in first..last + 2) {
+                for (rowIdx in first..last + prefetchAhead) {
                     val row = (rows.getOrNull(rowIdx) as? HomeRow.Catalog)?.row ?: continue
                     if (row.isLoading && row.items.firstOrNull()?.id?.startsWith("__placeholder_") == true) {
                         latestOnRequestLazyCatalogLoad.value(row.legacyKey())
@@ -567,6 +568,28 @@ fun ClassicHomeContent(
                     latestOnRequestLazyCatalogLoad.value(key)
                 }
             }
+        }
+    }
+
+    val upcomingRowPositions = remember(lazyHomeRowKeys) {
+        lazyHomeRowKeys.withIndex().associate { (index, key) -> key to index }
+    }
+    val alwaysBackdropWithLogo = com.nuvio.tv.ui.components.LocalAlwaysBackdropWithLogo.current
+    com.nuvio.tv.core.cache.UpcomingRowsPosterDownloadEffect(
+        rows = remember(visibleHomeRows, cinemaKinds) {
+            visibleHomeRows.mapIndexed { index, homeRow -> homeRow to cinemaKinds.getOrNull(index) }
+        },
+        // The Cinema cards read the app's own image cache.
+        cardsUsePosterCache = !cinema && com.nuvio.tv.core.cache.LocalUsePosterCache.current,
+        lastVisibleRow = {
+            columnListState.layoutInfo.visibleItemsInfo.asReversed()
+                .firstNotNullOfOrNull { upcomingRowPositions[it.key] } ?: -1
+        }
+    ) { (homeRow, kind), count ->
+        val items = (homeRow as? HomeRow.Catalog)?.row?.items.orEmpty()
+        items.take(count).mapNotNull { item ->
+            if (kind != null) cinemaPosterTarget(item, kind)
+            else item.posterCacheTarget(globalLandscape, alwaysBackdropWithLogo)
         }
     }
 

@@ -41,6 +41,7 @@ internal object AioHttp {
      */
     private const val CACHE_TTL_MS = 30L * 60L * 1000L
     private const val JIKAN_MIN_SPACING_MS = 400L
+    private const val TMDB_RATE_LIMIT_RETRIES = 2
 
     val json = Json { ignoreUnknownKeys = true }
 
@@ -127,7 +128,19 @@ internal object AioHttp {
         if (!params.containsKey("language")) all["language"] = settings.language
         all.putAll(params)
         val separator = if ('?' in path) "&" else "?"
-        return getObject("$TMDB_BASE$path$separator${query(all)}")
+        val url = "$TMDB_BASE$path$separator${query(all)}"
+        repeat(TMDB_RATE_LIMIT_RETRIES) { attempt ->
+            try {
+                return getObject(url)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // Rows ask for many titles at once; one turned away for that would be missing from its row.
+                if (error.message?.contains("429") != true) throw error
+                delay(1_000L * (attempt + 1))
+            }
+        }
+        return getObject(url)
     }
 
     // endregion

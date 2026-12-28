@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import coil3.memory.MemoryCache
+import com.nuvio.tv.core.cache.ImageCacheTarget
 import com.nuvio.tv.core.image.CustomPosterFallbackInterceptor
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.Collection
@@ -309,6 +310,18 @@ internal fun ModernCarouselItem.cardImageFallbackUrl(landscapeCustomPoster: Bool
     } else {
         metaPreview?.rawPosterUrl
     }
+
+/** The image a catalog card shows for [this], to be downloaded ahead; null for other cards. */
+internal fun ModernCarouselItem.posterDownloadTarget(
+    useLandscapePosters: Boolean,
+    alwaysShowLandscapeClearlogo: Boolean
+): ImageCacheTarget? {
+    if (payload is ModernPayload.ContinueWatching) return null
+    val url = imageUrl?.takeIf { it.isNotBlank() } ?: return null
+    val landscapeCustomPoster = useLandscapePosters && !alwaysShowLandscapeClearlogo &&
+        !metaPreview?.landscapePoster.isNullOrBlank()
+    return ImageCacheTarget(url, cardImageFallbackUrl(landscapeCustomPoster))
+}
 
 internal fun cardImageMemoryCacheKey(
     url: String,

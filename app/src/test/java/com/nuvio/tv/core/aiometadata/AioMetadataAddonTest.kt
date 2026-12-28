@@ -137,6 +137,7 @@ class AioMetadataAddonTest {
             assertEquals(200, response.code)
             val body = response.body.string()
             assertTrue("\"id\":\"${AioMetadataAddon.ID}\"" in body.replace(" ", ""))
+            assertTrue("\"pageSize\":40" in body.replace(" ", ""))
         }
     }
 

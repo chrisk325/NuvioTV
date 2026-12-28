@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import coil3.annotation.ExperimentalCoilApi
 import coil3.network.CacheStrategy
 import coil3.network.ConnectivityChecker
+import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -43,6 +44,8 @@ internal fun imageNetworkFetcherFactory(
     callFactory = callFactory,
     cacheStrategy = cacheStrategy,
     connectivityChecker = ::imageConnectivityChecker,
+    // A card and the prefetch asking for the same poster share one download.
+    concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
 )
 
 private fun ConnectivityManager.imageNetworkIsOnline(): Boolean {
