@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -10,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -24,12 +27,21 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import coil3.compose.AsyncImage
+import coil3.imageLoader
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.transformations
 import coil3.transform.Transformation
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.util.BlurTransformation
+import com.nuvio.tv.ui.util.smallArtworkUrl
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -41,8 +53,16 @@ fun MetaPreview.focusBackdropUrl(): String? =
 private const val DECODE_WIDTH = 480
 private const val DECODE_HEIGHT = 270
 
-/** How long focus must rest on a title before the page takes its picture. */
-private const val SETTLE_MS = 280L
+/** Titles passed faster than this are being scrolled through; the page waits until focus rests. */
+private const val SCROLL_THROUGH_MS = 180L
+
+/** How long the title's artwork may take before its poster, already on screen, colours the page. */
+private const val POSTER_AFTER_MS = 200L
+
+/** How long focus rests before the pictures of the titles around it are made ready, and how many. */
+private const val NEARBY_AFTER_MS = 200L
+private const val NEARBY_EACH_SIDE = 8
+private const val NEARBY_AT_ONCE = 2
 
 /** How much smaller than the screen the shading is painted. It is all soft gradients. */
 private const val SHADE_DOWNSCALE = 8f
@@ -105,31 +125,80 @@ private fun DrawScope.drawBackdropShade() {
     )
 }
 
+/** No memory cache key of its own: the one Coil makes holds the size, without which it never matches. */
+private fun pageBackdropRequest(context: Context, address: String): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(address)
+        .size(DECODE_WIDTH, DECODE_HEIGHT)
+        .transformations(BlurTransformation(radius = 24, downscale = 2), PageToneTransformation())
+        .build()
+
+/** Gets the blurred picture of [url] into memory, from a small copy where there is one. */
+private suspend fun loadPageBackdrop(context: Context, url: String): ImageRequest? {
+    for (address in listOfNotNull(smallArtworkUrl(url), url)) {
+        val request = pageBackdropRequest(context, address)
+        if (context.imageLoader.execute(request) is SuccessResult) return request
+    }
+    return null
+}
+
+/** The pictures of the titles around [index], the nearest first, for [CinemaFocusBackdrop]. */
+internal fun <T> List<T>.artworkAround(index: Int, picture: (T) -> String?): List<String> =
+    (1..NEARBY_EACH_SIDE)
+        .flatMap { step -> listOfNotNull(getOrNull(index + step), getOrNull(index - step)) }
+        .mapNotNull { item -> picture(item)?.takeIf { it.isNotBlank() } }
+        .distinct()
+
 /**
  * A page's backdrop: the focused title's picture, lightly blurred and evened out, filling the
- * screen behind a page. It changes only once focus rests, and crossfades between titles.
+ * screen behind a page. It follows focus at once, unless titles are being scrolled through, and
+ * crossfades between them. The page keeps the picture it has until the next one is loaded; if that
+ * takes a while, the title's [poster] is used in the meantime. [nearby] are the pictures of titles
+ * focus may move to next, which are made ready ahead of time.
  */
 @Composable
-fun CinemaFocusBackdrop(url: String?, modifier: Modifier = Modifier, fadeMillis: Int = 650) {
-    var shown by remember { mutableStateOf(url) }
+fun CinemaFocusBackdrop(
+    url: String?,
+    modifier: Modifier = Modifier,
+    fadeMillis: Int = 650,
+    poster: String? = null,
+    nearby: List<String> = emptyList()
+) {
+    val context = LocalContext.current
+    var shown by remember { mutableStateOf(url?.let { pageBackdropRequest(context, smallArtworkUrl(it) ?: it) }) }
+    val changedAt = remember { longArrayOf(0L) }
+    val latestPoster by rememberUpdatedState(poster)
     LaunchedEffect(url) {
-        if (url != shown) {
-            delay(SETTLE_MS)
-            shown = url
+        val now = SystemClock.uptimeMillis()
+        val first = changedAt[0] == 0L
+        val scrollingThrough = now - changedAt[0] < SCROLL_THROUGH_MS
+        changedAt[0] = now
+        if (scrollingThrough) delay(SCROLL_THROUGH_MS)
+        if (url == null) {
+            shown = null
+            return@LaunchedEffect
+        }
+        coroutineScope {
+            val artwork = async { loadPageBackdrop(context, url) }
+            val standIn = latestPoster?.takeIf { !first && it.isNotBlank() && it != url }
+            if (standIn != null && withTimeoutOrNull(POSTER_AFTER_MS) { artwork.join() } == null) {
+                val picture = loadPageBackdrop(context, standIn)
+                if (picture != null && !artwork.isCompleted) shown = picture
+            }
+            artwork.await()?.let { shown = it }
         }
     }
-    val context = LocalContext.current
+    LaunchedEffect(nearby) {
+        if (nearby.isEmpty()) return@LaunchedEffect
+        delay(NEARBY_AFTER_MS)
+        val gate = Semaphore(NEARBY_AT_ONCE)
+        nearby.forEach { picture ->
+            launch { gate.withPermit { loadPageBackdrop(context, picture) } }
+        }
+    }
     Box(modifier.fillMaxSize()) {
-        Crossfade(targetState = shown, animationSpec = tween(fadeMillis), label = "cinemaFocusBackdrop") { picture ->
-            if (picture != null) {
-                val request = remember(picture) {
-                    ImageRequest.Builder(context)
-                        .data(picture)
-                        .size(DECODE_WIDTH, DECODE_HEIGHT)
-                        .memoryCacheKey("page_backdrop_$picture")
-                        .transformations(BlurTransformation(radius = 24, downscale = 2), PageToneTransformation())
-                        .build()
-                }
+        Crossfade(targetState = shown, animationSpec = tween(fadeMillis), label = "cinemaFocusBackdrop") { request ->
+            if (request != null) {
                 AsyncImage(
                     model = request,
                     contentDescription = null,

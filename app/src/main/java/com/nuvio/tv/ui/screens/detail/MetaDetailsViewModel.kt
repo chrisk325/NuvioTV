@@ -162,6 +162,18 @@ class MetaDetailsViewModel @Inject constructor(
     val heroHandoff: com.nuvio.tv.ui.screens.home.ModernHeroHandoffEntry? =
         com.nuvio.tv.ui.screens.home.ModernHeroHandoff.find(itemType, itemId)
             ?: listedPreview?.let { listedPreviewHandoff(localizedContext, it) }
+
+    /** What the page shows of the title until its details have loaded. */
+    private val _knownDetails = MutableStateFlow(knownSoFar(metaRepository.getCachedMeta(itemType, itemId)))
+    val detailsSoFar: StateFlow<Meta?> = _knownDetails.asStateFlow()
+
+    private fun knownSoFar(early: Meta?): Meta? = knownDetails(
+        itemId = itemId,
+        itemType = itemType,
+        hero = heroHandoff,
+        listed = listedPreview ?: CinemaShelf.titleOf(itemId),
+        early = early
+    )
     private val preferredAddonBaseUrl: String? = savedStateHandle["addonBaseUrl"]
 
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
@@ -1160,6 +1172,7 @@ class MetaDetailsViewModel @Inject constructor(
         val result = metaRepository.getMeta(addonBaseUrl = baseUrl, type = itemType, id = id)
             .first { it !is NetworkResult.Loading }
         val aioMeta = (result as? NetworkResult.Success)?.data ?: return false
+        _knownDetails.value = knownSoFar(aioMeta)
         // Only what the details screen needs is added: season posters and cast members' TMDB ids.
         val meta = withTimeoutOrNull(AIO_DETAIL_GAPS_TIMEOUT_MS) {
             withContext(Dispatchers.IO) { AioMetadataIntegration.fillDetailGaps(aioMeta, id) }
@@ -1193,6 +1206,8 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private suspend fun applyMetaWithEnrichment(meta: Meta, keepAsIs: Boolean = false) {
+        // The rest is looked up elsewhere; what is known by now can be read already.
+        _knownDetails.value = knownSoFar(meta)
         if (!isServerItem) loadMoreLikeThisAsync(meta)
         val enriched = when {
             isServerItem -> meta

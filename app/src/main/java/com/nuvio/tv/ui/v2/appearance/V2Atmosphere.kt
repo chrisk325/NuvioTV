@@ -19,13 +19,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
+import coil3.imageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.nuvio.tv.domain.model.VisualStyle
 import com.nuvio.tv.ui.screens.home.HeroBackdropState
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.v2.components.v2GlassSource
-import kotlinx.coroutines.delay
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -43,23 +43,21 @@ fun V2Atmosphere(modifier: Modifier = Modifier, rich: Boolean = true) {
     val accent = NuvioTheme.colors.Secondary
     val context = LocalContext.current
     val artwork = HeroBackdropState.atmosphereUrl
-    val settledArtwork by produceState<String?>(null, artwork, showArtwork) {
-        value = null
-        if (showArtwork && artwork != null) {
-            delay(250)
-            value = artwork
-        }
-    }
-    val request = remember(context, settledArtwork) {
-        settledArtwork?.let {
+    val wanted = remember(context, artwork, showArtwork) {
+        artwork?.takeIf { showArtwork }?.let {
             ImageRequest.Builder(context).data(it).size(960, 540)
                 .memoryCachePolicy(CachePolicy.ENABLED).diskCachePolicy(CachePolicy.ENABLED)
                 .build()
         }
     }
+    // The picture there is stays until the next one is loaded.
+    val request by produceState(wanted, wanted) {
+        if (wanted != null && wanted != value) context.imageLoader.execute(wanted)
+        value = wanted
+    }
     Box(modifier.fillMaxSize().background(Color(0xFF040B13)).v2GlassSource().v2StaticBackdrop()) {
         if (request != null) {
-            key(settledArtwork) {
+            key(request) {
                 AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop,
                     alpha = .82f, modifier = Modifier.fillMaxSize())
             }

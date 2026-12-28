@@ -94,6 +94,7 @@ import com.nuvio.tv.ui.util.formatHeroRuntime
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
@@ -265,7 +266,6 @@ fun ModernHomeContent(
     val optionsItem = remember { mutableStateOf<ContinueWatchingItem?>(null) }
     val lastFocusedContinueWatchingIndex = remember { mutableIntStateOf(-1) }
     val lastHeroNavigationAtMs = remember { mutableLongStateOf(0L) }
-    val heroFocusSettleDelayMs = remember { mutableLongStateOf(MODERN_HERO_FOCUS_DEBOUNCE_MS) }
     val isFastScrolling = remember { mutableStateOf(false) }
     val isRapidHorizontalNav = remember { mutableStateOf(false) }
     val focusedCatalogSelection = remember { mutableStateOf<FocusedCatalogSelection?>(null) }
@@ -588,7 +588,7 @@ fun ModernHomeContent(
     }
 
     // Detect rapid horizontal navigation (holding DPAD left/right).
-    // Activates only when two successive item changes occur within the SAME row within 300ms
+    // Activates only when two successive item changes occur within the SAME row in a short time
     // (evaluated in onRowItemFocused using the previous navigation timestamp before overwriting it).
     val rapidNavSettleTrigger = remember { mutableIntStateOf(0) }
     val onRapidHorizontalNavChangeLambda = remember {
@@ -623,7 +623,7 @@ fun ModernHomeContent(
 
         if (isRapidHorizontalNav.value) {
             LaunchedEffect(rapidNavSettleTrigger.intValue) {
-                delay(heroFocusSettleDelayMs.longValue)
+                delay(MODERN_HERO_RAPID_NAV_MS)
                 isRapidHorizontalNav.value = false
             }
         }
@@ -949,6 +949,7 @@ fun ModernHomeContent(
 
             val liveHeroSceneState = remember(
                 resolvedHeroState,
+                activeCarouselItemState,
                 shouldPlayHeroTrailerState,
                 heroMediaDataState,
                 heroMediaMutedState,
@@ -968,7 +969,8 @@ fun ModernHomeContent(
                         trailerAudioUrl = heroMediaAudioUrl,
                         trailerPlaybackKey = heroMediaPlaybackKey,
                         trailerMuted = heroMediaMutedState.value,
-                        fullScreenBackdrop = fullScreenBackdrop
+                        fullScreenBackdrop = fullScreenBackdrop,
+                        standIn = activeCarouselItemState.value?.let { FocusedCardPicture.of(it.key) }
                     )
                 }
             }
@@ -978,11 +980,14 @@ fun ModernHomeContent(
             val heroSceneStateLambda = remember {
                 {
                     val currentLive = latestLiveHeroSceneState.value.value
-                    val isScrolling = latestVerticalRowListState.isScrollInProgress
                     val isRapidNav = isRapidHorizontalNav.value
                     val existingStable = stableHeroRef[0]
                     val stableHasPreview = existingStable?.preview?.title?.isNotBlank() == true
                     val liveHasPreview = currentLive.preview?.title?.isNotBlank() == true
+                    // A step to another row shows its title right away, not when the rows have come
+                    // to rest. Only rows that fly past, or a title still being filled in, wait for that.
+                    val isScrolling = latestVerticalRowListState.isScrollInProgress &&
+                        (isFastScrolling.value || currentLive.enrichmentActive || !liveHasPreview)
                     if (!isRapidNav && !currentLive.enrichmentActive &&
                         (!isScrolling || (!stableHasPreview && liveHasPreview))
                     ) {
@@ -1085,14 +1090,27 @@ fun ModernHomeContent(
                 stopHeroTrailer.value = onTrailerEndedLambda
             }
 
-            // The artwork of the titles next to the focused one, sharp and blurred, is made ready ahead
-            // of time, so that moving to them changes the hero at once.
-            val neighbourBackdropsState = remember(carouselRows, rowByKey, enrichedPreviews, uiState.heroEnrichmentEnabled, failedEnrichmentIds) {
+            // The artwork of the titles a press or two away from the focused one, sharp and blurred, is
+            // made ready ahead of time, so that moving to them changes the hero at once.
+            val neighbourBackdropsState = remember(carouselRows, rowByKey, rowIndexByKey, enrichedPreviews, uiState.heroEnrichmentEnabled, failedEnrichmentIds) {
                 derivedStateOf {
-                    val items = activeRowKey.value?.let { rowByKey[it] }?.items?.list.orEmpty()
+                    val rowKey = activeRowKey.value
+                    val items = rowKey?.let { rowByKey[it] }?.items?.list.orEmpty()
                     val focused = activeItemIndex.intValue
-                    listOf(focused + 1, focused - 1).mapNotNull { index ->
-                        val item = items.getOrNull(index) ?: return@mapNotNull null
+                    val rowIndex = rowKey?.let { rowIndexByKey[it] }
+                    // A row takes focus on the item it last had it on.
+                    fun landingItem(step: Int): ModernCarouselItem? {
+                        val row = rowIndex?.let { carouselRows.list.getOrNull(it + step) } ?: return null
+                        return row.items.list.getOrNull(focusedItemByRow[row.key] ?: 0)
+                    }
+                    listOf(
+                        items.getOrNull(focused + 1),
+                        landingItem(1),
+                        items.getOrNull(focused - 1),
+                        landingItem(-1),
+                        items.getOrNull(focused + 2)
+                    ).mapNotNull { item ->
+                        if (item == null) return@mapNotNull null
                         val id = item.metaPreview?.id
                         val enriched = id?.let { enrichedPreviews.value[it] }
                         // Its artwork can still change, and the hero waits for that as well.
@@ -1105,7 +1123,7 @@ fun ModernHomeContent(
                         } else {
                             firstNonBlank(preview.backdrop, preview.imageUrl, preview.poster)
                         }
-                    }
+                    }.distinct()
                 }
             }
             val heroImageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader()
@@ -1114,11 +1132,16 @@ fun ModernHomeContent(
                 snapshotFlow { neighbourBackdropsState.value }.distinctUntilChanged().collectLatest { urls ->
                     // Not while focus is only passing through.
                     delay(HERO_NEIGHBOUR_SETTLE_MS)
-                    urls.forEach { url ->
-                        ambient.prepare(
-                            heroImageLoader,
-                            modernHeroBackdropRequest(heroContext, url, heroMediaWidthPx, heroMediaHeightPx)
-                        )
+                    // Side by side, so that one slow picture does not hold up the others.
+                    coroutineScope {
+                        urls.forEach { url ->
+                            launch {
+                                ambient.prepare(
+                                    heroImageLoader,
+                                    modernHeroBackdropRequest(heroContext, url, heroMediaWidthPx, heroMediaHeightPx)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1174,7 +1197,6 @@ fun ModernHomeContent(
             }
             val onActiveItemIndexChangeLambda = remember { { index: Int -> focusHolder.activeItemIndex = index; activeItemIndex.intValue = index } }
             val onLastHeroNavigationAtMsChangeLambda = remember { { ms: Long -> lastHeroNavigationAtMs.longValue = ms } }
-            val onHeroFocusSettleDelayChangeLambda = remember { { delay: Long -> heroFocusSettleDelayMs.longValue = delay } }
             val onLastFocusedContinueWatchingIndexChangeLambda = remember { { index: Int -> lastFocusedContinueWatchingIndex.intValue = index } }
             val onFocusedCatalogSelectionChangeLambda = remember { { selection: FocusedCatalogSelection? -> focusedCatalogSelection.value = selection } }
             val onFocusedHeroMediaNonceChangeLambda = remember { { nonce: Int -> focusedHeroMediaNonce.intValue = nonce } }
@@ -1243,7 +1265,8 @@ fun ModernHomeContent(
                                 portraitMode = settings.portraitMode,
                                 showImdbRatings = settings.showImdbRatings,
                                 mdbListShowOnHero = settings.mdbListShowOnHero,
-                                mdbListRatingOrder = settings.mdbListRatingOrder
+                                mdbListRatingOrder = settings.mdbListRatingOrder,
+                                describesTitle = activeItem?.payload !is ModernPayload.ContinueWatching
                             )
                         )
                     } else {
@@ -1316,7 +1339,6 @@ fun ModernHomeContent(
                 onActiveItemIndexChange = onActiveItemIndexChangeLambda,
                 lastHeroNavigationAtMs = lastHeroNavigationAtMs,
                 onLastHeroNavigationAtMsChange = onLastHeroNavigationAtMsChangeLambda,
-                onHeroFocusSettleDelayChange = onHeroFocusSettleDelayChangeLambda,
                 lastFocusedContinueWatchingIndex = lastFocusedContinueWatchingIndex,
                 onLastFocusedContinueWatchingIndexChange = onLastFocusedContinueWatchingIndexChangeLambda,
                 focusedCatalogSelection = focusedCatalogSelection,

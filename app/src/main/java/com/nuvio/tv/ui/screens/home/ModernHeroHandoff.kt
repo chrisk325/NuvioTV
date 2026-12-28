@@ -21,7 +21,9 @@ data class ModernHeroHandoffEntry(
     val portraitMode: Boolean,
     val showImdbRatings: Boolean,
     val mdbListShowOnHero: Boolean,
-    val mdbListRatingOrder: List<String>
+    val mdbListRatingOrder: List<String>,
+    /** False for Continue Watching, whose hero describes the episode and not the title. */
+    val describesTitle: Boolean = true
 )
 
 object ModernHeroHandoff {

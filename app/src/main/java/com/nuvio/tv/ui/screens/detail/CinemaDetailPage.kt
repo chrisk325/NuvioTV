@@ -75,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.imageLoader
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.request.transformations
@@ -94,6 +96,7 @@ import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.StackBlur
 import com.nuvio.tv.ui.util.localizedGenreLabel
+import com.nuvio.tv.ui.util.smallArtworkUrl
 import kotlinx.coroutines.flow.collectLatest
 
 /** How far the page is from its resting card: shared by everything on it that moves along. */
@@ -107,7 +110,10 @@ internal class CinemaPageMotion(
     val paging: State<Float>,
     /** While the page is a card its buttons do not look focused. */
     val framed: Boolean
-)
+) {
+    /** The blurred artwork round the card, which the loaded page takes over from the loading one. */
+    var surround: ImageRequest? = null
+}
 
 internal val LocalCinemaPage = staticCompositionLocalOf<CinemaPageMotion?> { null }
 
@@ -377,8 +383,14 @@ internal fun CinemaBlurredSurround(artworkUrl: String?, motion: CinemaPageMotion
     if (gone) return
     val context = LocalContext.current
     val request = remember(artworkUrl) { softBackdropRequest(context, artworkUrl) }
+    // Artwork that changes as the details come in replaces the picture here once it has loaded.
+    var shown by remember { mutableStateOf(motion.surround ?: request) }
+    androidx.compose.runtime.LaunchedEffect(request, motion) {
+        if (shown != request && context.imageLoader.execute(request) is SuccessResult) shown = request
+        motion.surround = shown
+    }
     AsyncImage(
-        model = request,
+        model = shown,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize().drawWithContent {
@@ -488,7 +500,8 @@ private class SoftBackdrop(
 
 internal fun softBackdropRequest(context: Context, url: String?, light: Boolean = false): ImageRequest =
     ImageRequest.Builder(context)
-        .data(url)
+        // Made small and blurred, so a small copy of the artwork does, and is here far sooner.
+        .data(url?.let { smallArtworkUrl(it) ?: it })
         .crossfade(false)
         .size(if (light) 960 else 320, if (light) 540 else 180)
         .allowHardware(false)
@@ -558,12 +571,13 @@ internal fun CinemaDetailRow(
     }
 }
 
-/** The page while its title is fetched: the same card, with nothing on it yet. */
+/** The page while its title is fetched: the same card, with the [words] already known about it. */
 @Composable
 internal fun CinemaLoadingPage(
     artworkUrl: String?,
     neighbours: CinemaNeighbours?,
     motion: CinemaPageMotion,
+    words: (@Composable () -> Unit)? = null,
     alpha: () -> Float
 ) {
     val density = LocalDensity.current
@@ -588,6 +602,17 @@ internal fun CinemaLoadingPage(
             }
         ) {
             CinemaCardArt(artworkUrl, widthPx, heightPx, Modifier.fillMaxSize().cinemaParallax(motion))
+        }
+        if (words != null) {
+            val cardInfo = com.nuvio.tv.ui.navigation.LocalCardInfo.current
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    this.alpha = cardInfo?.value ?: 1f
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                }
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalCinemaPage provides motion, content = words)
+            }
         }
     }
 }

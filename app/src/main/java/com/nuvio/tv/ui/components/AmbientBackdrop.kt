@@ -78,7 +78,7 @@ internal const val AMBIENT_FINISH_MS = 100
 /** The new picture is fully in by this share of the fade; only then does the old one leave. */
 private const val AMBIENT_FADE_IN_SHARE = 0.7f
 
-private const val AMBIENT_CACHE_ENTRIES = 16
+private const val AMBIENT_CACHE_ENTRIES = 24
 
 /**
  * Where the sharp artwork sits on the page, as fractions of the page. It touches the top edge and
@@ -97,6 +97,8 @@ internal data class AmbientFrame(
 /** One title's blurred page. [masked] is [plain] with a soft-edged opening for the sharp artwork. */
 @Immutable
 internal class AmbientArt(val frame: AmbientFrame, val plain: ImageBitmap, val masked: ImageBitmap)
+
+private data class ImageRequestKey(val url: String, val memoryCacheKey: String?)
 
 /** The last blurred page Home showed, which Live TV and Settings use as their background as it is. */
 internal object HomeAmbient {
@@ -118,7 +120,8 @@ internal object HomeAmbient {
     // Loads outlive the focus that asked for them: moving on to a title whose artwork is already on
     // its way joins that load instead of starting it again. Used on the main thread only.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val loading = HashMap<Pair<String, AmbientFrame>, Deferred<AmbientArt?>>()
+    // The same address asked for at another size is a load of its own.
+    private val loading = HashMap<Pair<ImageRequestKey, AmbientFrame>, Deferred<AmbientArt?>>()
 
     fun has(url: String, frame: AmbientFrame): Boolean = cache.get(url to frame) != null
 
@@ -128,7 +131,8 @@ internal object HomeAmbient {
      */
     suspend fun load(loader: ImageLoader, request: ImageRequest, frame: AmbientFrame): AmbientArt? {
         val key = request.data.toString() to frame
-        val job = loading[key] ?: scope.async(start = CoroutineStart.LAZY) {
+        val loadKey = ImageRequestKey(key.first, request.memoryCacheKey) to frame
+        val job = loading[loadKey] ?: scope.async(start = CoroutineStart.LAZY) {
             val image = (loader.execute(request) as? SuccessResult)?.image
             cache.get(key) ?: image?.let {
                 withContext(Dispatchers.Default) {
@@ -136,8 +140,8 @@ internal object HomeAmbient {
                 }
             }?.also { cache.put(key, it) }
         }.also { started ->
-            loading[key] = started
-            started.invokeOnCompletion { loading.remove(key) }
+            loading[loadKey] = started
+            started.invokeOnCompletion { loading.remove(loadKey) }
         }
         return job.await()
     }
@@ -168,6 +172,9 @@ internal class AmbientBackdropState(val frame: AmbientFrame, initial: AmbientArt
 
     /** True from the moment the first blurred page starts to appear. */
     val appears: Boolean by derivedStateOf { current != null || incoming != null }
+
+    /** Whether the blurred page of [request] is ready already. */
+    fun isReady(request: ImageRequest): Boolean = HomeAmbient.has(request.data.toString(), frame)
 
     /** Gets the artwork of [request] ready, sharp and blurred, and returns the blurred page. */
     suspend fun prepare(loader: ImageLoader, request: ImageRequest): AmbientArt? =
