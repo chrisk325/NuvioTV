@@ -108,6 +108,7 @@ internal class CinemaPlayerActions(
     val more: () -> Unit,
     val setSpeed: (Float) -> Unit,
     val aspect: () -> Unit,
+    val blackBars: () -> Unit,
     val switchEngine: () -> Unit,
     val external: (() -> Unit)?,
     val streamInfo: () -> Unit,
@@ -378,6 +379,13 @@ private fun RoundButtons(
                 open = open == PlayerMenu.AUDIO
             )
         }
+        RoundButton(
+            CinemaGlyphs.BlackBars,
+            stringResource(if (uiState.blackBarZoom) R.string.cd_show_black_bars else R.string.cd_remove_black_bars),
+            actions.blackBars,
+            keys,
+            open = uiState.blackBarZoom
+        )
         RoundButton(
             CinemaGlyphs.More,
             stringResource(R.string.cd_more_actions),

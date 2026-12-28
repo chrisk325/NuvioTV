@@ -239,6 +239,8 @@ data class PlayerUiState(
     // Aspect ratio / resize mode
     val resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
     val aspectMode: AspectMode = AspectMode.ORIGINAL,
+    /** The black bar button is on; it replaces [aspectMode] (see PlayerBlackBarZoom). */
+    val blackBarZoom: Boolean = false,
     val tunneledSurfaceFill: Boolean = false,
     val keepZoomInsideScreen: Boolean = false,
     val layerCropZoom: Boolean = false,
@@ -430,6 +432,7 @@ sealed class PlayerEvent {
     data class OnSetSubtitleShadowSize(val size: Int) : PlayerEvent()
     data object OnResetSubtitleDefaults : PlayerEvent()
     data object OnToggleAspectRatio : PlayerEvent()
+    data object OnToggleBlackBarZoom : PlayerEvent()
     data object OnSwitchInternalPlayerEngine : PlayerEvent()
     data object OnSwitchToMpvPlayer : PlayerEvent()
     data object OnShowStreamInfo : PlayerEvent()

@@ -1336,7 +1336,8 @@ fun PlayerScreen(
                             viewModel = viewModel,
                             isPlaying = uiState.isPlaying,
                             isBuffering = uiState.isBuffering,
-                            aspectMode = uiState.aspectMode,
+                            aspectMode = uiState.layoutAspectMode,
+                            blackBarZoom = uiState.blackBarZoom,
                             subtitleStyle = uiState.effectiveSubtitleStyle,
                             subtitleLiftPx = subtitleLiftPx,
                             subtitleTrackKey = subtitleWidthKey.take(2),
@@ -1351,6 +1352,7 @@ fun PlayerScreen(
                                 isPlaying = uiState.isPlaying,
                                 isBuffering = uiState.isBuffering,
                                 aspectMode = uiState.aspectMode,
+                                blackBarZoom = uiState.blackBarZoom,
                                 tunnelingEnabled = uiState.tunnelingEnabled,
                                 keepZoomInsideScreen = uiState.keepZoomInsideScreen,
                                 layerCropZoom = uiState.layerCropZoom,
@@ -1809,6 +1811,7 @@ fun PlayerScreen(
                     Log.d("PlayerScreen", "onToggleAspectRatio called - dispatching event")
                     viewModel.onEvent(PlayerEvent.OnToggleAspectRatio)
                 },
+                onToggleBlackBars = { viewModel.onEvent(PlayerEvent.OnToggleBlackBarZoom) },
                 onSwitchPlayerEngine = { viewModel.onEvent(PlayerEvent.OnSwitchInternalPlayerEngine) },
                 onReportPlaybackIssue = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
                 onToggleMoreActions = {
@@ -2396,6 +2399,7 @@ private fun MpvPlayerSurface(
     isPlaying: Boolean,
     isBuffering: Boolean,
     aspectMode: AspectMode,
+    blackBarZoom: Boolean,
     subtitleStyle: SubtitleStyleSettings,
     subtitleLiftPx: Float,
     subtitleTrackKey: Any?,
@@ -2447,6 +2451,10 @@ private fun MpvPlayerSurface(
         mpvView.applyAspectMode(aspectMode)
     }
 
+    LaunchedEffect(mpvView, blackBarZoom) {
+        runMpvBlackBarZoom(view = mpvView, controller = viewModel.controller, enabled = blackBarZoom)
+    }
+
     LaunchedEffect(mpvView, subtitleStyle, subtitleLiftPx) {
         val height = mpvView.height
         mpvView.subtitleLiftFraction = if (subtitleLiftPx > 0f && height > 0) {
@@ -2469,6 +2477,7 @@ private fun ExoPlayerSurface(
     isPlaying: Boolean,
     isBuffering: Boolean,
     aspectMode: AspectMode,
+    blackBarZoom: Boolean,
     tunnelingEnabled: Boolean,
     keepZoomInsideScreen: Boolean,
     layerCropZoom: Boolean,
@@ -2489,6 +2498,7 @@ private fun ExoPlayerSurface(
 ) {
     val context = LocalContext.current
     val latestAspectMode by rememberUpdatedState(aspectMode)
+    val latestBlackBarZoom by rememberUpdatedState(blackBarZoom)
     val latestTunnelingEnabled by rememberUpdatedState(tunnelingEnabled)
     val latestKeepZoomInsideScreen by rememberUpdatedState(keepZoomInsideScreen)
     val latestLayerCropZoom by rememberUpdatedState(layerCropZoom)
@@ -2508,6 +2518,21 @@ private fun ExoPlayerSurface(
             enableComposeSurfaceSyncWorkaroundIfAvailable()
             this.player = player
         }
+    }
+
+    // Reads the latest values, so it can be handed to listeners and animations that outlive a composition.
+    val syncSurfaceLayout = {
+        playerView.syncExoSurfaceLayout(
+            tunnelingEnabled = latestTunnelingEnabled,
+            aspectMode = latestAspectMode,
+            keystoneZoomEffect = controller.keystoneZoomEffect,
+            onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
+            layerCropZoom = latestLayerCropZoom,
+            dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
+            videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
+            letterboxPictureAspect = controller.letterboxPictureAspectFor(player),
+            blackBarScale = controller.blackBarScale
+        )
     }
 
     AndroidView(
@@ -2558,31 +2583,13 @@ private fun ExoPlayerSurface(
                     0f
                 }
                 playerView.post {
-                    playerView.syncExoSurfaceLayout(
-                        tunnelingEnabled = latestTunnelingEnabled,
-                        aspectMode = latestAspectMode,
-                        keystoneZoomEffect = controller.keystoneZoomEffect,
-                        onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
-                        layerCropZoom = latestLayerCropZoom,
-                        dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-                        videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
-                        letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
-                    )
+                    syncSurfaceLayout()
                 }
             }
 
             override fun onRenderedFirstFrame() {
                 playerView.post {
-                    playerView.syncExoSurfaceLayout(
-                        tunnelingEnabled = latestTunnelingEnabled,
-                        aspectMode = latestAspectMode,
-                        keystoneZoomEffect = controller.keystoneZoomEffect,
-                        onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
-                        layerCropZoom = latestLayerCropZoom,
-                        dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-                        videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
-                        letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
-                    )
+                    syncSurfaceLayout()
                 }
             }
 
@@ -2596,16 +2603,7 @@ private fun ExoPlayerSurface(
         }
         player.addListener(listener)
         playerView.post {
-            playerView.syncExoSurfaceLayout(
-                tunnelingEnabled = latestTunnelingEnabled,
-                aspectMode = latestAspectMode,
-                keystoneZoomEffect = controller.keystoneZoomEffect,
-                onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
-                layerCropZoom = latestLayerCropZoom,
-                dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-                videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
-                letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
-            )
+            syncSurfaceLayout()
         }
         onDispose {
             player.removeListener(listener)
@@ -2615,16 +2613,7 @@ private fun ExoPlayerSurface(
     DisposableEffect(playerView) {
         val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             playerView.post {
-                playerView.syncExoSurfaceLayout(
-                    tunnelingEnabled = latestTunnelingEnabled,
-                    aspectMode = latestAspectMode,
-                    keystoneZoomEffect = controller.keystoneZoomEffect,
-                    onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
-                    layerCropZoom = latestLayerCropZoom,
-                    dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-                    videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
-                    letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
-                )
+                syncSurfaceLayout()
             }
         }
         val removeListener = addExoAspectLayoutChangeListener(playerView, listener)
@@ -2641,16 +2630,7 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(playerView, aspectMode, tunnelingEnabled, keepZoomInsideScreen, layerCropZoom) {
-        playerView.syncExoSurfaceLayout(
-            tunnelingEnabled = tunnelingEnabled,
-            aspectMode = aspectMode,
-            keystoneZoomEffect = controller.keystoneZoomEffect,
-            onNeedsKeystoneZoom = controller.keystoneZoomRequest(keepZoomInsideScreen),
-            layerCropZoom = layerCropZoom,
-            dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-            videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
-            letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
-        )
+        syncSurfaceLayout()
     }
 
     LaunchedEffect(player, playerView) {
@@ -2658,19 +2638,20 @@ private fun ExoPlayerSurface(
             player = player,
             playerView = playerView,
             controller = controller,
-            wantsLetterbox = { aspectModeCropsLetterbox(latestAspectMode) }
+            wantsLetterbox = { latestBlackBarZoom || aspectModeCropsLetterbox(latestAspectMode) }
         ) {
-            playerView.syncExoSurfaceLayout(
-                tunnelingEnabled = latestTunnelingEnabled,
-                aspectMode = latestAspectMode,
-                keystoneZoomEffect = controller.keystoneZoomEffect,
-                onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
-                layerCropZoom = latestLayerCropZoom,
-                dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-                videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
-                letterboxPictureAspect = controller.letterboxPictureAspectFor(player)
-            )
+            syncSurfaceLayout()
         }
+    }
+
+    LaunchedEffect(player, playerView, blackBarZoom) {
+        runBlackBarZoom(
+            player = player,
+            playerView = playerView,
+            controller = controller,
+            enabled = blackBarZoom,
+            applyScale = syncSurfaceLayout
+        )
     }
 
     LaunchedEffect(playerView, player, useLibass, libassRenderMode, libassSubtitleActive) {
@@ -2717,13 +2698,17 @@ private fun PlayerRuntimeController.keystoneZoomRequest(keepZoomInsideScreen: Bo
 private fun PlayerView.syncExoSurfaceLayout(
     tunnelingEnabled: Boolean,
     aspectMode: AspectMode,
+    /** Set while the black bar button is on: the video is laid out as Fit and scaled by this. */
+    blackBarScale: Float?,
     keystoneZoomEffect: KeystoneZoomEffect?,
     onNeedsKeystoneZoom: (() -> Unit)?,
     layerCropZoom: Boolean,
     dolbyVisionRendererActive: Boolean,
     videoEffectsActive: Boolean,
-    letterboxPictureAspect: Float? = null
+    letterboxPictureAspect: Float?
 ) {
+    @Suppress("NAME_SHADOWING")
+    val aspectMode = if (blackBarScale != null) AspectMode.ORIGINAL else aspectMode
     val videoAspect = readExoVideoAspectRatio(this)
     val viewAspect = readViewAspectRatio(width, height)
     // A frame with baked-in bars (UHD Blu-ray) is resized for the picture inside the bars.
@@ -2733,7 +2718,9 @@ private fun PlayerView.syncExoSurfaceLayout(
     val videoFraction = if (pictureAspect != null && videoAspect != null) {
         letterboxFrameFraction(aspectMode, videoAspect, pictureAspect, viewAspect)
     } else {
-        aspectModeVideoFraction(aspectMode, videoAspect, viewAspect)
+        aspectModeVideoFraction(aspectMode, videoAspect, viewAspect).let {
+            if (blackBarScale != null) AspectScale(it.scaleX * blackBarScale, it.scaleY * blackBarScale) else it
+        }
     }
     val exoPlayer = player as? ExoPlayer
     // The compositor crops: the video surface never leaves the screen and frames stay as decoded.
@@ -2793,6 +2780,13 @@ private fun PlayerView.syncExoSurfaceLayout(
     applyExoContentFrameZoom(this, surfaceLayout.zoom, surfaceLayout.verticalZoom)
     val appliedAspectMode = AspectMode.ORIGINAL
     applyExoAspectMode(appliedAspectMode)
+    if (blackBarScale != null && !compositorZoom && keystoneZoomEffect == null) {
+        // Scaled as a view, like a trailer, so the surface is not resized on every frame of the animation.
+        findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)?.let {
+            it.scaleX = blackBarScale
+            it.scaleY = blackBarScale
+        }
+    }
     setTag(
         R.id.player_view_libass_geometry_context_tag,
         LibassOverlayGeometryContext(
@@ -2800,7 +2794,7 @@ private fun PlayerView.syncExoSurfaceLayout(
             appliedAspectMode = appliedAspectMode,
             tunnelingEnabled = tunnelingEnabled,
             // Libass keeps the Fit geometry of the full frame, so subtitles in the bars stay on screen.
-            subtitleFraction = if (pictureAspect != null) {
+            subtitleFraction = if (pictureAspect != null || blackBarScale != null) {
                 aspectModeVideoFraction(AspectMode.ORIGINAL, videoAspect, viewAspect)
             } else {
                 null
@@ -3184,6 +3178,7 @@ private fun PlayerControlsOverlay(
     onShowSpeedDialog: () -> Unit,
     onShowDiscTitles: () -> Unit,
     onToggleAspectRatio: () -> Unit,
+    onToggleBlackBars: () -> Unit,
     onSwitchPlayerEngine: () -> Unit,
     onReportPlaybackIssue: () -> Unit,
     onToggleMoreActions: () -> Unit,
@@ -3312,6 +3307,7 @@ private fun PlayerControlsOverlay(
                 more = onToggleMoreActions,
                 setSpeed = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 aspect = onToggleAspectRatio,
+                blackBars = onToggleBlackBars,
                 switchEngine = { showEngineSwitchConfirm = true },
                 external = onOpenInExternalPlayer,
                 streamInfo = onShowStreamInfo,
@@ -3590,6 +3586,18 @@ private fun PlayerControlsOverlay(
                             contentColor = if (partyActive) NuvioTheme.colors.Secondary else Color.White
                         )
                     }
+
+                    ControlButton(
+                        icon = CinemaGlyphs.BlackBars,
+                        contentDescription = stringResource(
+                            if (uiState.blackBarZoom) R.string.cd_show_black_bars else R.string.cd_remove_black_bars
+                        ),
+                        onClick = onToggleBlackBars,
+                        upFocusRequester = progressUpTarget,
+                        onDownKey = onHideControls,
+                        onFocused = onResetHideTimer,
+                        contentColor = if (uiState.blackBarZoom) NuvioTheme.colors.Secondary else Color.White
+                    )
 
                     AnimatedVisibility(
                         visible = uiState.showMoreDialog,

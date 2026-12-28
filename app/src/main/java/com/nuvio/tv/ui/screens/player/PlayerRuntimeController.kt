@@ -832,6 +832,13 @@ class PlayerRuntimeController(
     // Baked-in letterbox of the current stream (see PlayerLetterboxCrop).
     internal var letterboxKey: LetterboxKey? = null
     internal var letterboxPictureAspect: Float? = null
+    // The black bar button (see PlayerBlackBarZoom).
+    internal var blackBarKey: LetterboxKey? = null
+    internal var blackBarPictureAspect: Float? = null
+    /** Scale over Fit the video is shown at while the button is on; null when it is off. */
+    internal var blackBarScale: Float? = null
+    /** The button was just pressed and the user has not been told the outcome. */
+    internal var blackBarAnswerPending: Boolean = false
     /** Reads the Dolby Vision L5 letterbox of the stream the current player extracts. */
     @Volatile internal var dolbyVisionActiveAreaProbe: com.nuvio.tv.core.player.DolbyVisionActiveAreaProbe? = null
 
@@ -902,6 +909,7 @@ class PlayerRuntimeController(
         observeTorrentSettings()
         observeStreamBadgeSettings()
         observeDeviceLocalAspectMode()
+        observeDeviceLocalBlackBarZoom()
         observeDeviceLocalTransparentLetterbox()
         observeDeviceLocalTunneledSurfaceFill()
         observeDeviceLocalKeepZoomInsideScreen()

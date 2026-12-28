@@ -21,6 +21,7 @@ import javax.inject.Singleton
  *
  * Currently stores:
  *  - aspectMode  (player aspect ratio mode)
+ *  - blackBarZoom  (player button that scales the picture over its black bars)
  *  - transparentLetterbox  (true-black bars; device compositor behavior)
  *  - tunneledSurfaceFill  (ExoPlayer surface fill while tunneling; does not affect aspectMode)
  *  - playerStatsHudButtonEnabled  (whether stats overlay button is available in stream info)
@@ -42,6 +43,7 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     }
 
     private val aspectModeKey = stringPreferencesKey("aspect_mode")
+    private val blackBarZoomKey = booleanPreferencesKey("black_bar_zoom")
     private val transparentLetterboxKey = booleanPreferencesKey("transparent_letterbox")
     private val tunneledSurfaceFillKey = booleanPreferencesKey("tunneled_surface_fill")
     private val playerStatsHudButtonEnabledKey = booleanPreferencesKey("player_stats_hud_enabled")
@@ -59,6 +61,16 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     suspend fun setAspectMode(mode: AspectMode) {
         store.edit { prefs ->
             prefs[aspectModeKey] = mode.name
+        }
+    }
+
+    val blackBarZoom: Flow<Boolean> = store.data.map { prefs ->
+        prefs[blackBarZoomKey] ?: false
+    }
+
+    suspend fun setBlackBarZoom(enabled: Boolean) {
+        store.edit { prefs ->
+            prefs[blackBarZoomKey] = enabled
         }
     }
 

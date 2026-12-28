@@ -1178,6 +1178,16 @@ internal fun PlayerRuntimeController.observeDeviceLocalAspectMode() {
     }
 }
 
+internal fun PlayerRuntimeController.observeDeviceLocalBlackBarZoom() {
+    scope.launch {
+        deviceLocalPlayerPreferences.blackBarZoom
+            .distinctUntilChanged()
+            .collect { enabled ->
+                _uiState.update { it.copy(blackBarZoom = enabled) }
+            }
+    }
+}
+
 internal fun PlayerRuntimeController.observeDeviceLocalTransparentLetterbox() {
     scope.launch {
         deviceLocalPlayerPreferences.transparentLetterbox

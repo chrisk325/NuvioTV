@@ -13,6 +13,7 @@ import `is`.xyz.mpv.Utils
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
@@ -469,6 +470,27 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         applyAspectModeInternal(mode, allowRetry = true)
     }
 
+    /** How far the video is enlarged inside mpv; subtitles are laid out on the screen, not the video. */
+    var videoZoom: Float = 1f
+        private set
+
+    fun setVideoZoom(scale: Float) {
+        if (!initialized || scale <= 0f || scale == videoZoom) return
+        runCatching {
+            mpv.setPropertyDouble("video-zoom", log2(scale.toDouble()))
+            videoZoom = scale
+        }.onFailure {
+            Log.w(TAG, "Failed to zoom the video: ${it.message}")
+        }
+    }
+
+    /** The zoom that takes the bars off a frame wider than the screen; 1 when there are none. */
+    fun frameBlackBarZoom(): Float = blackBarZoomScale(
+        frameAspect = readVideoAspectRatio(),
+        pictureAspect = null,
+        viewAspect = readViewAspectRatio(width, height)
+    )
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w == oldw && h == oldh) return
@@ -883,6 +905,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         pathAtMediaRequest = null
         appliedHi10pGnextSoftwareFallback = null
         cachedTrackList = null
+        videoZoom = 1f
     }
 
     override fun initOptions() {
