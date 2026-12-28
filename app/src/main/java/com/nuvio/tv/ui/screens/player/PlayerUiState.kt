@@ -241,6 +241,8 @@ data class PlayerUiState(
     val aspectMode: AspectMode = AspectMode.ORIGINAL,
     /** The zoom switcher's mode; any but Off replaces [aspectMode] (see PlayerBlackBarZoom). */
     val zoomMode: PlayerZoomMode = PlayerZoomMode.OFF,
+    /** The picture boost switcher's level: 0 (off) to 20. */
+    val pictureBoostLevel: Int = 0,
     val tunneledSurfaceFill: Boolean = false,
     val keepZoomInsideScreen: Boolean = false,
     val layerCropZoom: Boolean = false,
@@ -438,6 +440,8 @@ sealed class PlayerEvent {
     data object OnToggleAspectRatio : PlayerEvent()
     /** The next zoom mode, or the one before with a [direction] of -1. */
     data class OnCycleZoomMode(val direction: Int = 1) : PlayerEvent()
+    /** The next picture boost level, or the one before with a [direction] of -1. */
+    data class OnCyclePictureBoost(val direction: Int = 1) : PlayerEvent()
     data object OnSwitchInternalPlayerEngine : PlayerEvent()
     data object OnSwitchToMpvPlayer : PlayerEvent()
     data object OnShowStreamInfo : PlayerEvent()

@@ -406,6 +406,10 @@ object CinemaGlyphs {
         line(2f, "M3.2 3.4 H20.8 M3.2 20.6 H20.8")
         line(2f, "M12 7.2 V16.8 M8.8 10 L12 6.8 L15.2 10 M8.8 14 L12 17.2 L15.2 14")
     }
+    val PictureBoost by symbol("PictureBoost") {
+        line(2.1f, "M3 12 A9 9 0 1 0 21 12 A9 9 0 1 0 3 12 Z")
+        fill("M12 6.6 A5.4 5.4 0 0 1 12 17.4 Z")
+    }
     val Disc by symbol("Disc") {
         line(2.1f, "M2.4 12 A9.6 9.6 0 1 0 21.6 12 A9.6 9.6 0 1 0 2.4 12 Z")
         line(1.8f, "M9.4 12 A2.6 2.6 0 1 0 14.6 12 A2.6 2.6 0 1 0 9.4 12 Z")
