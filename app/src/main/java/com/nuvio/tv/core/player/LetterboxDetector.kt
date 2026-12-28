@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
@@ -170,15 +171,16 @@ class VideoSurfaceLetterboxSampler {
         } else {
             Failed
         }
-        is SurfaceView -> copy(surfaceView)
+        is SurfaceView -> surfaceView.holder.surface?.let { sample(it) } ?: Failed
         else -> Failed
     }
 
-    private suspend fun copy(surfaceView: SurfaceView): Sample {
-        if (surfaceView.holder.surface?.isValid != true) return Failed
+    /** The last frame drawn into [surface], such as a layer of the app's own. */
+    suspend fun sample(surface: Surface): Sample {
+        if (!surface.isValid) return Failed
         return suspendCancellableCoroutine { continuation ->
             val requested = runCatching {
-                PixelCopy.request(surfaceView, bitmap, { result ->
+                PixelCopy.request(surface, bitmap, { result ->
                     if (!continuation.isActive) return@request
                     continuation.resume(if (result == PixelCopy.SUCCESS) Copied(detect()) else Failed)
                 }, mainHandler)

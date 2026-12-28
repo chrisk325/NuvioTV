@@ -2186,7 +2186,10 @@ fun PlayerRuntimeController.onEvent(
             val editingHdr = _uiState.value.isEditingHdrSubtitleStyle
             scope.launch { playerSettingsDataStore.resetSubtitleAppearance(resetHdrText = editingHdr) }
         }
+        PlayerEvent.OnToggleBlackBarZoom -> toggleBlackBarZoom()
         PlayerEvent.OnToggleAspectRatio -> {
+            // An aspect mode chosen by hand takes over from the black bar button.
+            setBlackBarZoom(false)
             val state = _uiState.value
             val newMode = nextAspectMode(state.aspectMode)
             val label = aspectModeLabel(newMode, context::getString)
