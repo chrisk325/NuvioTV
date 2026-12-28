@@ -96,6 +96,8 @@ class DetailsPrefetcher @Inject constructor(
                 com.nuvio.tv.core.cache.CacheType.Backgrounds, context
             )
             loader.enqueue(detailsBackdropRequest(context, url, widthPx, heightPx))
+            // And the blurred picture around it, as the page asks for it.
+            coil3.SingletonImageLoader.get(context).enqueue(softBackdropRequest(context, url))
         }.onFailure { Log.w(TAG, "Backdrop preload failed", it) }
     }
 

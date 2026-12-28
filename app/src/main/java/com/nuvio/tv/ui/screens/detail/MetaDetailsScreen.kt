@@ -666,6 +666,8 @@ internal fun MetaDetailsScreen(
     val showLoading = uiState.isLoading || heldBySlide
     loadingShown[0] = showLoading
 
+    val entranceScope = rememberCoroutineScope()
+    val entrance = remember { com.nuvio.tv.ui.components.CinemaEntrance(entranceScope) }
     val rootBackgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background
     Box(
@@ -815,7 +817,8 @@ internal fun MetaDetailsScreen(
                 false
             }
     ) {
-        when {
+        // Words already on the page when its details arrive do not come in again.
+        CompositionLocalProvider(com.nuvio.tv.ui.components.LocalCinemaEntrance provides entrance) { when {
             showLoading -> {
                 val loadingTrailerUrl = uiState.trailerUrl?.takeIf {
                     uiState.isTrailerPlaying || uiState.isBackgroundTrailerPlaying
@@ -857,7 +860,24 @@ internal fun MetaDetailsScreen(
                 if (playOnLoad && !playOnLoadReturnContentRevealed) {
                     PlaybackHandoffBackdrop(backdropUrl = heroBackdropUrl)
                 } else if (cinemaMotion != null) {
-                    CinemaLoadingPage(loadingBackdropUrl, neighbours, cinemaMotion) { loadingBackdropAlpha }
+                    val known by viewModel.detailsSoFar.collectAsStateWithLifecycle()
+                    CinemaLoadingPage(
+                        loadingBackdropUrl, neighbours, cinemaMotion,
+                        words = known?.takeUnless { uiState.isTrailerPlaying && loadingTrailerRendering }?.let { details ->
+                            @Composable {
+                                // The ratings the page starts with as well.
+                                val ratings = heroHandoff?.preview?.mdbListRatings?.takeIf { !it.isEmpty() }
+                                CinemaLoadingWords(
+                                    meta = details,
+                                    ratings = ratings,
+                                    ratingOrder = uiState.mdbListRatingOrder,
+                                    showRatings = ratings == null && uiState.overallRatingsVisibility
+                                        .showStandardDetailRatings(uiState.isMdbListRatingsActive),
+                                    showFullReleaseDate = uiState.showFullReleaseDate
+                                )
+                            }
+                        }
+                    ) { loadingBackdropAlpha }
                 } else {
                     if (!loadingBackdropUrl.isNullOrBlank()) {
                         val localContext = LocalContext.current
@@ -1325,7 +1345,7 @@ internal fun MetaDetailsScreen(
                     onPosterLongPress = { item -> viewModel.posterOptions.show(item, null) }
                 )
             }
-        }
+        } }
 
         if (uiState.showListPicker) {
             val contentType = uiState.meta?.apiType?.lowercase().orEmpty()
@@ -3925,6 +3945,14 @@ private fun BackdropLayer(
             })
             if (motion.framed && isBackgroundTrailerVisible && isTrailerRendered && !leaving) CinemaPressUpHint()
             val rowsShown by remember(motion) { derivedStateOf { motion.low.value > 0f } }
+            val softContext = LocalContext.current
+            LaunchedEffect(artworkUrl) {
+                // Ready before the rows come up over it, but after everything seen first.
+                delay(600)
+                if (!artworkUrl.isNullOrBlank()) {
+                    softContext.imageLoader.enqueue(softBackdropRequest(softContext, artworkUrl, light = true))
+                }
+            }
             if (rowsShown || isScrolledPastHero) {
                 val context = LocalContext.current
                 // A lighter blur, so the backdrop (AIOMetadata's while it is used everywhere) shows through.

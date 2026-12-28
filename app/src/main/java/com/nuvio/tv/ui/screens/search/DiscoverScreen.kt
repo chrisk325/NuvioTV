@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.search
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.ui.components.artworkAround
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.components.ArtworkPage
 import com.nuvio.tv.ui.theme.CinemaGlyphs
@@ -192,8 +193,11 @@ fun DiscoverScreen(
 @Composable
 private fun DiscoverFocusBackdrop(items: List<MetaPreview>, focusedItemIndex: () -> Int) {
     val index = focusedItemIndex()
+    val title = items.getOrNull(index)
     com.nuvio.tv.ui.components.CinemaFocusBackdrop(
-        remember(items, index) { items.getOrNull(index)?.focusBackdropUrl() } ?: HeroBackdropState.fallbackArtwork
+        url = title?.focusBackdropUrl() ?: HeroBackdropState.fallbackArtwork,
+        poster = title?.poster,
+        nearby = remember(items, index) { items.artworkAround(index) { it.focusBackdropUrl() } }
     )
 }
 

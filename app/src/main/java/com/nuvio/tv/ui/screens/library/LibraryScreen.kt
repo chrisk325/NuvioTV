@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.library
 
 import com.nuvio.tv.ui.components.ArtworkPage
 import com.nuvio.tv.ui.components.GlassPill
+import com.nuvio.tv.ui.components.artworkAround
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.components.cinemaFocusWithin
 import com.nuvio.tv.ui.theme.CinemaGlyphs
@@ -889,11 +890,13 @@ fun LibraryScreen(
 @Composable
 private fun LibraryBackdrop(items: List<LibraryEntry>, focusedKey: () -> String?) {
     val key = focusedKey()
-    val picture = remember(items, key) {
-        (items.firstOrNull { "${it.type}:${it.id}" == key } ?: items.firstOrNull())
-            ?.toMetaPreview()?.focusBackdropUrl()
-    }
-    com.nuvio.tv.ui.components.CinemaFocusBackdrop(picture ?: HeroBackdropState.fallbackArtwork)
+    val index = remember(items, key) { items.indexOfFirst { "${it.type}:${it.id}" == key }.coerceAtLeast(0) }
+    val title = remember(items, index) { items.getOrNull(index)?.toMetaPreview() }
+    com.nuvio.tv.ui.components.CinemaFocusBackdrop(
+        url = title?.focusBackdropUrl() ?: HeroBackdropState.fallbackArtwork,
+        poster = title?.poster,
+        nearby = remember(items, index) { items.artworkAround(index) { it.toMetaPreview().focusBackdropUrl() } }
+    )
 }
 
 internal val LibraryTop = 85.dp

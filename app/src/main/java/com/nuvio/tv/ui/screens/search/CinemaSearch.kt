@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.nuvio.tv.ui.components.ArtworkPage
+import com.nuvio.tv.ui.components.artworkAround
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.components.glass
 import androidx.compose.foundation.Canvas
@@ -357,7 +358,12 @@ internal fun CinemaSearchPage(
     ArtworkPage(
         background = {
             com.nuvio.tv.ui.components.CinemaFocusBackdrop(
-                remember(backdropItem) { backdropItem?.focusBackdropUrl() }
+                url = backdropItem?.focusBackdropUrl(),
+                poster = backdropItem?.poster,
+                nearby = remember(shown, backdropItem) {
+                    val index = shown.indexOfFirst { it.item.id == backdropItem?.id }
+                    if (index < 0) emptyList() else shown.artworkAround(index) { it.item.focusBackdropUrl() }
+                }
             )
         },
         modifier = Modifier

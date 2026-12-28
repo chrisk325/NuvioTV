@@ -2,15 +2,19 @@ package com.nuvio.tv.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Shape
@@ -19,22 +23,52 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** The faint edge every small glass control carries while it does not have focus. */
 fun cinemaGlassBorder(shape: Shape): Border =
     Border(border = BorderStroke(0.75.dp, CinemaTokens.GlassEdge), shape = shape)
 
 /**
+ * How far the parts of a page have come in, kept outside them: text that is on the page while its
+ * title loads carries on where it is when the loaded page takes over, and does not come in twice.
+ */
+@Stable
+internal class CinemaEntrance(private val scope: CoroutineScope) {
+    private val parts = HashMap<String, Animatable<Float, AnimationVector1D>>()
+    private val started = HashSet<String>()
+
+    fun progress(part: String): Animatable<Float, AnimationVector1D> = parts.getOrPut(part) { Animatable(0f) }
+
+    fun start(part: String, order: Int) {
+        if (started.add(part)) scope.launch { progress(part).animateTo(1f, cinemaEnterSpec(order)) }
+    }
+}
+
+internal val LocalCinemaEntrance = staticCompositionLocalOf<CinemaEntrance?> { null }
+
+private fun cinemaEnterSpec(order: Int) = tween<Float>(320, delayMillis = order * 60, easing = FastOutSlowInEasing)
+
+/**
  * Brings page content in once, [order] steps of 60 ms after the page opens: a fade with a short
  * rise. Plays on the first visit only, so returning from playback or scrolling back is instant.
+ * [part] names it within a [CinemaEntrance].
  */
-fun Modifier.cinemaEnter(order: Int): Modifier = composed {
+fun Modifier.cinemaEnter(order: Int, part: String = order.toString()): Modifier = composed {
     if (!LocalCinemaStyle.current) return@composed this
     var entered by rememberSaveable { mutableStateOf(false) }
-    val progress = remember { Animatable(if (entered) 1f else 0f) }
+    val entrance = LocalCinemaEntrance.current
+    val progress = remember { if (entered) Animatable(1f) else entrance?.progress(part) ?: Animatable(0f) }
     LaunchedEffect(Unit) {
         if (!entered) {
-            progress.animateTo(1f, tween(320, delayMillis = order * 60, easing = FastOutSlowInEasing))
+            if (entrance != null) {
+                entrance.start(part, order)
+                snapshotFlow { progress.value }.first { it >= 1f }
+            } else {
+                progress.animateTo(1f, cinemaEnterSpec(order))
+            }
             entered = true
         }
     }

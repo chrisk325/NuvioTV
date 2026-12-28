@@ -30,7 +30,11 @@ internal val YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
 internal const val MODERN_HERO_TEXT_WIDTH_FRACTION = 0.42f
 internal const val MODERN_HERO_MEDIA_WIDTH_FRACTION = 0.72f
 internal const val MODERN_TRAILER_OVERSCAN_ZOOM = 1.35f
-internal const val MODERN_HERO_FOCUS_DEBOUNCE_MS = 450L
+/**
+ * Items of one row passed faster than this are being scrolled through with the key held down: the
+ * hero follows once focus rests for as long. Single presses change it at once.
+ */
+internal const val MODERN_HERO_RAPID_NAV_MS = 180L
 internal val MODERN_ROW_HEADER_FOCUS_INSET = 40.dp
 internal const val MODERN_CONTINUE_WATCHING_ROW_KEY = "continue_watching"
 internal const val MODERN_UPCOMING_ROW_KEY = "upcoming_section"
@@ -175,7 +179,9 @@ internal data class ModernHeroSceneState(
     val trailerAudioUrl: String?,
     val trailerPlaybackKey: String?,
     val trailerMuted: Boolean,
-    val fullScreenBackdrop: Boolean
+    val fullScreenBackdrop: Boolean,
+    /** The picture on the title's card, shown until [heroBackdrop] has loaded. */
+    val standIn: HeroStandIn? = null
 )
 
 internal data class ModernCatalogRowBuildCacheEntry(

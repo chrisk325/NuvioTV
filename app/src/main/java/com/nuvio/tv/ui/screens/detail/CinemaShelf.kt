@@ -135,6 +135,11 @@ internal object CinemaShelf {
         queued = 0
     }
 
+    /** The title [id] as the row it was opened from lists it. */
+    fun titleOf(id: String?): MetaPreview? =
+        current.titles.firstOrNull { it.id == id }
+            ?: held.values.firstNotNullOfOrNull { shelf -> shelf.titles.firstOrNull { it.id == id } }
+
     fun backdropOf(id: String?): String? = current.titles.firstOrNull { it.id == id }?.backdropUrl
 
     /** The titles beside [id] on the page [entry]; the page keeps them however often it is rebuilt. */

@@ -501,7 +501,7 @@ fun HeroContentSection(
                                 color = Color.White,
                                 maxLines = if (roomy) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.cinemaEnter(2).width(620.dp).padding(bottom = 8.dp)
+                                modifier = Modifier.cinemaEnter(2, "tagline").width(620.dp).padding(bottom = 8.dp)
                             )
                         }
 
@@ -514,7 +514,7 @@ fun HeroContentSection(
                                 color = Color.White.copy(alpha = 0.92f),
                                 maxLines = if (roomy) 3 else 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.cinemaEnter(2).width(620.dp)
+                                modifier = Modifier.cinemaEnter(2, "synopsis").width(620.dp)
                             )
                         }
 
@@ -534,14 +534,14 @@ fun HeroContentSection(
                                 meta.ageRating?.trim()?.takeIf { it.isNotBlank() },
                                 meta.language?.trim()?.takeIf { it.length in 2..3 }?.uppercase()
                             ),
-                            modifier = Modifier.cinemaEnter(2).padding(top = 9.dp)
+                            modifier = Modifier.cinemaEnter(2, "date").padding(top = 9.dp)
                         )
                         // The next episode still to air, for a running series, as on the Modern page.
                         DetailNextEpisodePill(
                             meta = meta,
                             textStyle = com.nuvio.tv.ui.screens.home.cinema.cinemaText(15f, 19f, FontWeight.SemiBold),
                             iconSize = 20.dp,
-                            modifier = Modifier.cinemaEnter(2).padding(top = 12.dp)
+                            modifier = Modifier.cinemaEnter(2, "next").padding(top = 12.dp)
                         )
                         Spacer(modifier = Modifier.height(16.5.dp))
                         Box(Modifier.cinemaEnter(3).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
@@ -1274,7 +1274,7 @@ private fun isSelectOrMenuKey(keyCode: Int): Boolean {
 }
 
 
-private fun formatYearRange(releaseInfo: String?): String? {
+internal fun formatYearRange(releaseInfo: String?): String? {
     if (releaseInfo.isNullOrBlank()) return null
     return releaseInfo.trim()
 }
