@@ -17,8 +17,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +47,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.compose.ui.ExperimentalComposeUiApi
 import coil3.imageLoader
@@ -63,6 +69,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+
+/** How long after Home is back in front the focus may still be on its way to the card. */
+private const val LANDING_HOLD_MS = 500L
+
+private fun LandingCard.isIn(rows: StableList<HeroCarouselRow>): Boolean =
+    rows.list.firstOrNull { it.key == rowKey }?.items?.list?.any { it.key == itemKey } == true
 
 @OptIn(
     ExperimentalFoundationApi::class,
@@ -245,9 +257,57 @@ internal fun ModernHomeRowsList(
         }
     }
 
+    // While Home is being left, and until it is back and in use, only the card it was left from can
+    // take the focus. A page that opens or closes over Home leaves the focus without an owner for a
+    // moment, and it then went to whichever card came first on screen: Home came back on that one,
+    // with its row moved over to it, while the title closed into where its own card had been.
+    val heldCard = remember {
+        val rowKey = focusState.focusedRowKey?.takeIf { focusState.hasSavedFocus }
+        val itemKey = rowKey?.let { focusState.focusedItemKeyByRow[it] }
+        mutableStateOf(
+            if (rowKey == null || itemKey == null) null
+            else LandingCard(rowKey, itemKey).takeIf { it.isIn(carouselRows) }
+        )
+    }
+    // Let go if the card itself is gone, or nothing here could be focused at all.
+    val landingCard = remember(carouselRows) {
+        derivedStateOf { heldCard.value?.takeIf { it.isIn(carouselRows) } }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val latestCarouselRowsForLanding = rememberUpdatedState(carouselRows)
+    val holdFocusedCard = remember(activeRowKey, activeItemIndex) {
+        {
+            val row = latestCarouselRowsForLanding.value.list.firstOrNull { it.key == activeRowKey.value }
+            val item = row?.items?.list?.getOrNull(activeItemIndex.value)
+            heldCard.value = if (row != null && item != null) LandingCard(row.key, item.key) else null
+        }
+    }
+    // Opened straight after coming back, Home was not resumed yet and is not paused either.
+    val latestOnNavigateToDetail = rememberUpdatedState(onNavigateToDetail)
+    val openDetail = remember(holdFocusedCard) {
+        { id: String, type: String, addonBaseUrl: String ->
+            holdFocusedCard()
+            latestOnNavigateToDetail.value(id, type, addonBaseUrl)
+        }
+    }
+    DisposableEffect(lifecycleOwner, holdFocusedCard) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) holdFocusedCard()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(lifecycleOwner) {
+        // Resumed once the page over Home is gone. A key press lets go before that, see below.
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(LANDING_HOLD_MS)
+            heldCard.value = null
+        }
+    }
+
     val focusRestorerRequester = remember(activeRowKey) {
         {
-            activeRowKey.value?.let { rowFocusRequesters[it] } ?: FocusRequester.Default
+            (activeRowKey.value ?: heldCard.value?.rowKey)?.let { rowFocusRequesters[it] } ?: FocusRequester.Default
         }
     }
 
@@ -296,6 +356,10 @@ internal fun ModernHomeRowsList(
                 .focusRequester(contentFocusRequester)
                 .focusRestorer { focusRestorerRequester() }
                 .onPreviewKeyEvent { event ->
+                    // Before the press moves the focus. Select stays on the card, and may be opening it.
+                    if (heldCard.value != null && event.type == KeyEventType.KeyDown &&
+                        event.key != Key.DirectionCenter && event.key != Key.Enter && event.key != Key.NumPadEnter
+                    ) heldCard.value = null
                     val firstRowKey = carouselRows.list.firstOrNull()?.key
                     val lastRowKey = carouselRows.list.lastOrNull()?.key
                     if (event.type == KeyEventType.KeyDown &&
@@ -441,8 +505,7 @@ internal fun ModernHomeRowsList(
                     defaultBringIntoViewSpec = defaultBringIntoViewSpec,
                     focusStateCatalogRowScrollIndex = focusState.catalogRowScrollStates[row.key] ?: 0,
                     focusStateCatalogRowScrollAnchor = focusState.catalogRowScrollAnchors[row.key],
-                    returningItemKey = focusState.focusedItemKeyByRow[row.key]
-                        .takeIf { focusState.hasSavedFocus && focusState.focusedRowKey == row.key },
+                    landingCard = landingCard,
                     focusedItemByRow = focusedItemByRow,
                     rowListStates = rowListStates,
                     loadMoreRequestedTotals = loadMoreRequestedTotals,
@@ -481,7 +544,7 @@ internal fun ModernHomeRowsList(
                     enrichedCardArtStore = enrichedCardArtStore,
                     targetFocusStore = targetFocusStore,
                     onCatalogSelectionFocused = stableOnCatalogSelectionFocused,
-                    onNavigateToDetail = onNavigateToDetail,
+                    onNavigateToDetail = openDetail,
                     onNavigateToFolderDetail = onNavigateToFolderDetail,
                     onLoadMoreCatalog = onLoadMoreCatalog,
                     onBackdropInteraction = onBackdropInteraction,

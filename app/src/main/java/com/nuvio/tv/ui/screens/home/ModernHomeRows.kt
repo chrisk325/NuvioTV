@@ -40,6 +40,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -161,8 +162,9 @@ private const val MODERN_CARD_FOCUSED_SCALE = 1.05f
 // Extra room either side of the focused card in Cinema mode.
 private val CINEMA_FOCUSED_CARD_GAP = 18.dp
 
-/** How long a returning card's gap is held open for the focus to reach it. */
-private const val LANDING_HOLD_MS = 800L
+/** The card Home was left from, and which a title opened from it closes into. */
+@Immutable
+internal data class LandingCard(val rowKey: String, val itemKey: String)
 
 internal val LocalVerticalRowsScrolling = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
@@ -492,7 +494,7 @@ internal fun ModernRowSection(
     defaultBringIntoViewSpec: BringIntoViewSpec,
     focusStateCatalogRowScrollIndex: Int,
     focusStateCatalogRowScrollAnchor: RowScrollAnchor?,
-    returningItemKey: String?,
+    landingCard: State<LandingCard?>,
     focusedItemByRow: StableRef<MutableMap<String, Int>>,
     rowListStates: StableRef<MutableMap<String, LazyListState>>,
     loadMoreRequestedTotals: StableRef<MutableMap<String, Int>>,
@@ -611,16 +613,6 @@ internal fun ModernRowSection(
             color = textColor,
             modifier = textModifier
         )
-
-        // The card that had focus when Home was left. It comes back with its gap already open, so the
-        // row does not move under a title closing into it. Only for the first build of the row.
-        val landingItemKey = remember(rowKey) {
-            mutableStateOf(returningItemKey.takeIf { rowKey !in rowListStates })
-        }
-        LaunchedEffect(landingItemKey) {
-            delay(LANDING_HOLD_MS)
-            landingItemKey.value = null
-        }
 
         val rowListState = rowListStates.getOrPut(row.key) {
             // Resolved when the row is built, so a refresh that already moved the card is seen.
@@ -1029,11 +1021,14 @@ internal fun ModernRowSection(
                     // Cinema mode opens a gap either side of the focused card so its expanded,
                     // lifted picture has room between its neighbours.
                     var cardFocused by remember { mutableStateOf(false) }
-                    val landing = remember(landingItemKey, item.key) {
-                        derivedStateOf { landingItemKey.value == item.key }
+                    // It keeps that gap while Home is away, so the row does not move under a title
+                    // closing into it.
+                    val landsHere = remember(landingCard, rowKey, item.key) {
+                        val here = LandingCard(rowKey, item.key)
+                        derivedStateOf { landingCard.value == here }
                     }
                     val focusGap by androidx.compose.animation.core.animateDpAsState(
-                        targetValue = if (cinemaRows && (cardFocused || landing.value)) CINEMA_FOCUSED_CARD_GAP else 0.dp,
+                        targetValue = if (cinemaRows && (cardFocused || landsHere.value)) CINEMA_FOCUSED_CARD_GAP else 0.dp,
                         animationSpec = com.nuvio.tv.ui.theme.CinemaTokens.stage.let {
                             androidx.compose.animation.core.spring(
                                 dampingRatio = it.dampingRatio,
@@ -1047,13 +1042,8 @@ internal fun ModernRowSection(
                     Box(
                         modifier = Modifier
                             .raiseOnFocusWithin()
-                            .onFocusChanged {
-                                if (cardFocused != it.hasFocus) {
-                                    // Focus has moved on from the card, or to another one.
-                                    if (!it.hasFocus || !landing.value) landingItemKey.value = null
-                                    cardFocused = it.hasFocus
-                                }
-                            }
+                            .onFocusChanged { if (cardFocused != it.hasFocus) cardFocused = it.hasFocus }
+                            .focusProperties { if (landingCard.value != null && !landsHere.value) canFocus = false }
                             .padding(horizontal = focusGap)
                     ) {
                         when (val payload = item.payload) {
