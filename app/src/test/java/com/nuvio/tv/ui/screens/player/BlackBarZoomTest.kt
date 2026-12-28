@@ -30,6 +30,7 @@ class BlackBarZoomTest {
     @Test
     fun videoWithoutTopAndBottomBars_isNotZoomed() {
         assertEquals(1f, blackBarZoomScale(tv, null, tv), 0.001f)
+        assertEquals(1f, blackBarZoomScale(1920f / 1076f, null, tv), 0f)
         assertEquals(1f, blackBarZoomScale(4f / 3f, null, tv), 0.001f)
         assertEquals(1f, blackBarZoomScale(null, null, tv), 0f)
         assertEquals(1f, blackBarZoomScale(tv, scope, 0f), 0f)

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * The player's own black bar button. It does what the details page does with a background trailer
@@ -25,7 +26,8 @@ import kotlinx.coroutines.launch
  * and scale the whole video evenly until the picture reaches the top and bottom of the screen.
  *
  * It is separate from the aspect modes. While it is on the video is laid out as Fit and scaled from
- * there, whatever aspect mode is chosen.
+ * there, whatever aspect mode is chosen. Like a trailer, zoomed video is drawn into the app's window
+ * (see BlackBarTexture), so it never reaches outside the screen.
  */
 
 private const val BLACK_BAR_TAG = "BlackBarZoom"
@@ -36,6 +38,8 @@ private const val FAST_SAMPLES = 25
 private const val FRAMES_WITHOUT_BARS = 20
 /** Samples after which a video that cannot be read back is reported as having no bars found. */
 private const val SAMPLES_WITHOUT_ANSWER = 75
+/** How long the zoom waits for the video to show up in its texture. */
+private const val TEXTURE_TIMEOUT_MS = 1_500L
 private const val VISIBLE_ZOOM = 1.01f
 private const val INDICATOR_MS = 2_000L
 private val ZoomAnimation = tween<Float>(durationMillis = 400)
@@ -50,7 +54,8 @@ internal fun blackBarZoomScale(frameAspect: Float?, pictureAspect: Float?, viewA
     val picture = pictureAspect?.takeIf { it > frame } ?: frame
     val fit = aspectModeVideoFraction(AspectMode.ORIGINAL, frame, viewAspect)
     val pictureHeight = fit.scaleY * frame / picture
-    return (1f / pictureHeight).coerceAtLeast(1f)
+    // A sliver of a bar is not worth taking the video off its own layer for.
+    return (1f / pictureHeight).takeIf { it > VISIBLE_ZOOM } ?: 1f
 }
 
 /**
@@ -99,6 +104,9 @@ internal class BlackBarFinder {
 internal suspend fun PlayerView.sampleLetterbox(
     sampler: VideoSurfaceLetterboxSampler
 ): VideoSurfaceLetterboxSampler.Sample {
+    blackBarTexture()?.let { texture ->
+        return if (texture.isReady) sampler.sample(texture.view) else VideoSurfaceLetterboxSampler.Failed
+    }
     // The layer crop takes the frames off the SurfaceView, which then has nothing to copy.
     val layerSurface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         videoLayerCrop()?.surface
@@ -107,6 +115,18 @@ internal suspend fun PlayerView.sampleLetterbox(
     }
     if (layerSurface != null) return sampler.sample(layerSurface)
     return videoSurfaceView?.let { sampler.sample(it) } ?: VideoSurfaceLetterboxSampler.Failed
+}
+
+/** A tunneled decoder's frames can be neither read back nor shown in a texture. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun PlayerRuntimeController.turnTunnelingOffForBlackBars() {
+    blackBarTunnelingOff = true
+    trackSelector?.let { selector ->
+        if (selector.parameters.tunnelingEnabled) {
+            selector.setParameters(selector.buildUponParameters().setTunnelingEnabled(false))
+        }
+    }
+    if (_uiState.value.tunnelingEnabled) _uiState.update { it.copy(tunnelingEnabled = false) }
 }
 
 private fun PlayerRuntimeController.blackBarPictureAspectFor(key: LetterboxKey): Float? =
@@ -136,14 +156,30 @@ internal suspend fun runBlackBarZoom(
         if (controller._uiState.value.aspectMode == AspectMode.ORIGINAL) {
             scale.animateTo(1f, ZoomAnimation) { show(value) }
         }
+        controller.blackBarOnTexture = false
         show(null)
         return
     }
+    controller.turnTunnelingOffForBlackBars()
     show(scale.value)
     val target = MutableStateFlow(scale.value)
     coroutineScope {
         launch {
-            target.collectLatest { goal -> scale.animateTo(goal, ZoomAnimation) { show(value) } }
+            target.collectLatest { goal ->
+                if (goal > 1f) {
+                    controller.blackBarOnTexture = true
+                    applyScale()
+                    withTimeoutOrNull(TEXTURE_TIMEOUT_MS) {
+                        while (playerView.blackBarTexture()?.isReady == false) delay(16)
+                    }
+                }
+                scale.animateTo(goal, ZoomAnimation) { show(value) }
+                if (goal == 1f && controller.blackBarOnTexture) {
+                    // Nothing to cut off, so the video goes back to its own layer, and HDR with it.
+                    controller.blackBarOnTexture = false
+                    applyScale()
+                }
+            }
         }
         val sampler = VideoSurfaceLetterboxSampler()
         var shownKey: LetterboxKey? = null

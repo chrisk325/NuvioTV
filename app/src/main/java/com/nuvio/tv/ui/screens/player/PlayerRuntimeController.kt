@@ -837,6 +837,10 @@ class PlayerRuntimeController(
     internal var blackBarPictureAspect: Float? = null
     /** Scale over Fit the video is shown at while the button is on; null when it is off. */
     internal var blackBarScale: Float? = null
+    /** Set while bars are zoomed away: the video is shown in a [BlackBarTexture]. */
+    internal var blackBarOnTexture: Boolean = false
+    /** The button took tunneling off for the playing stream; a tunneled decoder needs a SurfaceView. */
+    internal var blackBarTunnelingOff: Boolean = false
     /** The button was just pressed and the user has not been told the outcome. */
     internal var blackBarAnswerPending: Boolean = false
     /** Reads the Dolby Vision L5 letterbox of the stream the current player extracts. */

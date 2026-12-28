@@ -295,10 +295,12 @@ internal fun PlayerRuntimeController.initializePlayer(
             )
             // A tunneled decoder's picture bypasses the buffers the compositor crop works on.
             layerCropZoomTunnelingOff = layerCropZoom
+            blackBarTunnelingOff = deviceLocalPlayerPreferences.blackBarZoom.first()
             val tunnelingActive = playerSettings.effectiveTunnelingEnabled &&
                 !tunnelingBlockedByUsbAudio &&
                 !buildWithKeystoneZoom &&
-                !layerCropZoom
+                !layerCropZoom &&
+                !blackBarTunnelingOff
             if (rememberAudioDelayPerDeviceEnabled) {
                 applyStoredAudioDelayForCurrentRouteIfEnabled()
             }
