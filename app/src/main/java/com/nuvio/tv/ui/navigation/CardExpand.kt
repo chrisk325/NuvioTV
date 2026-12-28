@@ -101,6 +101,9 @@ internal class CardExpand {
     /** A picture of the focused card, keyed by the screen it sits on. */
     var poster by mutableStateOf<Pair<String, ImageBitmap>?>(null)
 
+    /** How the title page [artFor] opens out of Home's hero. Null for one that grows out of its card. */
+    var opening by mutableStateOf<HeroOpening?>(null)
+
     /** The title page [art] belongs to; paging on to another title must not close into it. */
     var artFor: String? = null
 
@@ -146,6 +149,9 @@ internal object HeroExpand {
 /** Called by the title page once its artwork can be seen. */
 internal val LocalArtworkReady = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** The same for the page that stands in while a title loads, if it opens out of Home's hero. */
+internal val LocalKnownArtworkReady = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /** Average the card's pixels off the screen, so no card has to know its image. */
 private fun cardPicture(view: View, rect: Rect, onPicture: (ImageBitmap, Color) -> Unit) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -180,7 +186,8 @@ private fun average(bitmap: Bitmap): Int {
 internal fun rememberCardExpand(navController: NavHostController, enabled: Boolean): CardExpand {
     val expand = remember(navController, enabled) { CardExpand() }
     val view = LocalView.current
-    DisposableEffect(expand) {
+    val trailers = com.nuvio.tv.core.player.LocalBackgroundTrailerController.current
+    DisposableEffect(expand, trailers) {
         var lastId: String? = null
         var previous: CardPath? = null
         val listener = NavController.OnDestinationChangedListener { controller, destination, args ->
@@ -206,6 +213,9 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
                     ?.takeUnless { it.isEmpty }
                 // The hero holds focus itself, so no card does while it opens a title.
                 val hero = if (card == null) HeroExpand.take(args?.getString("itemId")) else null
+                // The card opens the title Home's hero shows: its artwork grows into the page. The
+                // page still closes into the card.
+                val opening = HeroOpenings.take(args?.getString("itemId")).takeIf { card != null }
                 (card ?: hero?.bounds)?.let { rect ->
                         saved[SOURCE] = from
                         saved[BOUNDS] = RectF(rect.left, rect.top, rect.right, rect.bottom)
@@ -213,6 +223,9 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
                         expand.tint = null
                         expand.poster = null
                         expand.artFor = entry.id
+                        expand.opening = opening
+                        opening?.trailer = trailers?.growTransfer(args?.getString("itemId")) == true
+                        HeroOpenings.start(opening)
                         if (hero != null) {
                             // What is already on screen, minus the words: nothing to load or capture.
                             expand.art = hero.picture
@@ -224,6 +237,12 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
                             expand.tint = tint
                         }
                         expand.art = null
+                        if (opening?.artUrl != null) {
+                            HeroOpenings.load(view.context, opening) { picture ->
+                                if (expand.artFor == entry.id) expand.art = picture
+                            }
+                            return@let
+                        }
                         CinemaShelf.backdropOf(args?.getString("itemId"))?.let { url ->
                             val context = view.context
                             val screen = context.resources.displayMetrics
@@ -304,8 +323,12 @@ internal fun AnimatedContentScope.CardTransition(
     tint: Color?,
     art: ImageBitmap?,
     poster: ImageBitmap?,
+    opensFrom: HeroOpening? = null,
     content: @Composable () -> Unit
 ) {
+    // Followed only while the page opens. After that, and whenever it closes, the page is the card's.
+    var heroOpening by remember { mutableStateOf(opensFrom) }
+    val opening = heroOpening?.takeIf { transition.targetState == EnterExitState.Visible }
     var ready by rememberSaveable { mutableStateOf(false) }
     // Never leave the card over a page whose artwork does not load.
     LaunchedEffect(Unit) {
@@ -316,13 +339,20 @@ internal fun AnimatedContentScope.CardTransition(
     // From the hero the cover is its shaded picture, not the page's own, so the two blend.
     val hero = path?.hero == true
     val cover = animateFloatAsState(
-        if (ready) 0f else 1f, if (art != null && !hero) snap() else tween(if (hero) 320 else 150), label = "titleCover"
+        if (ready) 0f else 1f,
+        if (opening != null) tween(220, easing = LinearEasing)
+        else if (art != null && !hero) snap()
+        else tween(if (hero) 320 else 150),
+        label = "titleCover"
     )
     val markReady = remember { { ready = true } }
+    // The hero has shown what is known of the title already, so it need not wait for the rest to load.
+    val markKnownReady = remember { markReady.takeIf { opensFrom != null } }
     // The placeholder's shimmer runs only while the cover can be seen, so a loaded page draws nothing extra.
     val shimmer = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(ready) {
-        if (ready) return@LaunchedEffect
+        // The grown artwork has no placeholder to shimmer.
+        if (ready || heroOpening != null) return@LaunchedEffect
         while (true) {
             shimmer.snapTo(0f)
             shimmer.animateTo(1f, tween(1400, easing = LinearEasing))
@@ -331,7 +361,13 @@ internal fun AnimatedContentScope.CardTransition(
     val coverBrushes = remember(tint) { placeholderColours(tint ?: CinemaTokens.Page) }
     // Keep the content at the same composition position when another route covers the title.
     val progress = transition.animateFloat(
-        transitionSpec = { if (targetState == EnterExitState.Visible) CinemaTokens.cardOpen else closeSpring },
+        transitionSpec = {
+            when {
+                targetState != EnterExitState.Visible -> closeSpring
+                heroOpening != null -> HeroOpenSpec
+                else -> CinemaTokens.cardOpen
+            }
+        },
         label = "titleCard"
     ) { if (path == null || it == EnterExitState.Visible) 1f else 0f }
     val info = transition.animateFloat(
@@ -356,8 +392,21 @@ internal fun AnimatedContentScope.CardTransition(
     // The page is heavy to build, so nothing is built while the card is moving.
     var composed by rememberSaveable { mutableStateOf(path == null) }
     LaunchedEffect(Unit) {
-        snapshotFlow { progress.value }.first { it > 0.98f }
+        // Home's artwork is still visibly moving until the very end, where a card has long settled.
+        val settled = if (heroOpening != null) 0.995f else 0.98f
+        snapshotFlow { progress.value }.first { it > settled }
         composed = true
+    }
+    heroOpening?.let { followed ->
+        DisposableEffect(followed) {
+            followed.motion = progress
+            onDispose { HeroOpenings.finish(followed) }
+        }
+        LaunchedEffect(followed, opening == null) {
+            // Closed again half way, or the page has taken over completely.
+            if (opening != null) snapshotFlow { ready && cover.value <= 0f }.first { it }
+            heroOpening = null
+        }
     }
     // The words fade in once the page exists, not before it is there to be seen.
     val appeared = animateFloatAsState(if (composed) 1f else 0f, tween(120, easing = LinearEasing), label = "titleAppear")
@@ -372,7 +421,21 @@ internal fun AnimatedContentScope.CardTransition(
             )
         }
     }
-    val backdrop = if (path == null) Modifier else Modifier
+    val arrived = animateFloatAsState(if (art != null) 1f else 0f, tween(200), label = "titleArt")
+    val growing = opening?.art ?: art
+    val openingPicture = remember(opening, growing) { if (opening != null) growing?.let { HeroOpening.Picture(it) } else null }
+    val openingScrim = remember(opening) { opening?.let { com.nuvio.tv.ui.screens.detail.cinemaScrim(it.rtl) } }
+    val backdrop = if (path == null) Modifier else if (opening != null) Modifier
+        .onGloballyPositioned { origin = it.positionInWindow() }
+        // The page is built out of sight beneath the grown artwork, which then fades off it.
+        .drawWithContent {
+            val shown = cover.value
+            if (shown < 1f) drawContent()
+            if (shown <= 0f || openingScrim == null) return@drawWithContent
+            val pictureAlpha = if (opening.art != null) 1f else arrived.value
+            with(opening) { drawPage(progress.value, shown, origin, openingPicture, pictureAlpha, openingScrim) }
+        }
+    else Modifier
         .onGloballyPositioned { origin = it.positionInWindow() }
         .drawBehind {
             // Only while the card is moving: at rest the trailer plays underneath and must show through.
@@ -388,7 +451,13 @@ internal fun AnimatedContentScope.CardTransition(
             }
         }
     val frame = remember { mutableStateOf<State<Float>?>(null) }
-    val artwork = if (path == null) Modifier else Modifier.graphicsLayer {
+    val artwork = if (path == null) Modifier else if (opening != null) Modifier.graphicsLayer {
+        // Over a trailer there is no artwork to fade off the page, so the page itself fades in.
+        if (opening.trailer) {
+            alpha = 1f - cover.value
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+    } else Modifier.graphicsLayer {
         val t = progress.value.coerceIn(0f, 1f)
         if (t < 1f && size.width > 0f && size.height > 0f) {
             val card = path.bounds
@@ -418,7 +487,6 @@ internal fun AnimatedContentScope.CardTransition(
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
     }
-    val arrived = animateFloatAsState(if (art != null) 1f else 0f, tween(200), label = "titleArt")
     // Cropped exactly as the page crops it, so the hand-over cannot be seen.
     val screen = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
     val artBrush = remember(art) {
@@ -436,7 +504,7 @@ internal fun AnimatedContentScope.CardTransition(
     }
     // Known from the first frame of closing, before anything has moved.
     val leaving = path != null && transition.targetState != EnterExitState.Visible
-    val cardCover = if (path == null) Modifier else Modifier.drawWithContent {
+    val cardCover = if (path == null || opening != null) Modifier else Modifier.drawWithContent {
         val shown = cover.value
         // The page is hidden until the card is nearly there and the titles either side show.
         val t = progress.value
@@ -459,7 +527,7 @@ internal fun AnimatedContentScope.CardTransition(
     }
     CompositionLocalProvider(
         LocalCardLeaving provides leaving, LocalNeighbourOffset provides offset, LocalCardFrame provides frame, LocalCardInfo provides words,
-        LocalArtworkReady provides markReady) {
+        LocalArtworkReady provides markReady, LocalKnownArtworkReady provides markKnownReady) {
         Box(Modifier.fillMaxSize().then(backdrop)) {
             Box(Modifier.fillMaxSize().then(artwork).then(cardCover)) { if (composed) content() }
         }

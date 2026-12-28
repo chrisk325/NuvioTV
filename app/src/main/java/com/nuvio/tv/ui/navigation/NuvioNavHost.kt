@@ -545,7 +545,8 @@ private fun PlaybackNavHost(
             val cardPath = cardExpand.path?.takeIf { it.detail == backStackEntry.id }
             CardTransition(
                     cardPath, cardExpand.tint, cardExpand.art.takeIf { cardExpand.artFor == cardPath?.detail },
-                    cardExpand.poster?.takeIf { it.first == cardPath?.source }?.second
+                    cardExpand.poster?.takeIf { it.first == cardPath?.source }?.second,
+                    cardExpand.opening.takeIf { cardExpand.artFor == cardPath?.detail }
                 ) {
             val neighbours = com.nuvio.tv.ui.screens.detail.rememberCinemaNeighbours(
                 backStackEntry.id, detailArgs?.getString("itemId")

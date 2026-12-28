@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.detail
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,12 +50,10 @@ internal fun ThemeMusicEffect(
     val currentOnPlayedThrough by rememberUpdatedState(onPlayedThrough)
     val currentOnFailed by rememberUpdatedState(onFailed)
     val player = remember(theme) {
-        ThemeMusicPlayer(
-            context.applicationContext,
-            theme.url,
-            onPlayedThrough = { currentOnPlayedThrough() },
-            onFailed = { currentOnFailed(theme) }
-        )
+        (ThemeMusicWarm.take(theme) ?: ThemeMusicPlayer(context.applicationContext, theme.url)).apply {
+            this.onPlayedThrough = { currentOnPlayedThrough() }
+            this.onFailed = { currentOnFailed(theme) }
+        }
     }
     LaunchedEffect(player, paused) {
         player.setPlaying(!paused)
@@ -67,20 +67,64 @@ internal fun ThemeMusicEffect(
     }
 }
 
+/**
+ * A theme that starts loading as the card of its title is pressed, so that it can be heard as soon as
+ * the page opens. Silent until the page takes it over, and let go if none does. Main thread only.
+ */
+internal object ThemeMusicWarm {
+    private const val KEEP_MS = 10_000L
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val drop = Runnable { release() }
+    private var theme: ThemeMusic? = null
+    private var player: ThemeMusicPlayer? = null
+
+    fun warm(context: Context, theme: ThemeMusic) {
+        if (this.theme != theme || player?.failed != false) {
+            release()
+            this.theme = theme
+            player = ThemeMusicPlayer(context.applicationContext, theme.url)
+        }
+        handler.removeCallbacks(drop)
+        handler.postDelayed(drop, KEEP_MS)
+    }
+
+    fun take(theme: ThemeMusic): ThemeMusicPlayer? {
+        val ready = player?.takeIf { this.theme == theme && !it.failed } ?: return null
+        handler.removeCallbacks(drop)
+        player = null
+        this.theme = null
+        return ready
+    }
+
+    private fun release() {
+        handler.removeCallbacks(drop)
+        player?.release()
+        player = null
+        theme = null
+    }
+}
+
 @OptIn(UnstableApi::class)
-private class ThemeMusicPlayer(
-    context: Context,
-    url: String,
-    onPlayedThrough: () -> Unit,
-    onFailed: () -> Unit
-) {
+internal class ThemeMusicPlayer(context: Context, url: String) {
+    var onPlayedThrough: () -> Unit = {}
+    var onFailed: () -> Unit = {}
+    var failed = false
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var fade: Job? = null
     private var released = false
 
     private val player = ExoPlayer.Builder(context)
         // A short audio clip needs a fraction of the default video-sized buffer.
-        .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(BUFFER_BYTES).build())
+        // It starts on little: the rest arrives while it fades in.
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setTargetBufferBytes(BUFFER_BYTES)
+                .setBufferDurationsMs(15_000, 50_000, 250, 1_000)
+                .build()
+        )
         .apply {
             // YouTube slows down files that are not read in chunks.
             if ("googlevideo.com/videoplayback" in url) {
@@ -108,6 +152,7 @@ private class ThemeMusicPlayer(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    failed = true
                     if (!released) onFailed()
                 }
             })
@@ -152,7 +197,7 @@ private class ThemeMusicPlayer(
 
     private companion object {
         const val VOLUME = 0.5f
-        const val FADE_IN_MS = 1_500L
+        const val FADE_IN_MS = 400L
         const val FADE_OUT_MS = 400L
         const val FADE_STEP_MS = 40L
         const val BUFFER_BYTES = 2 * 1024 * 1024

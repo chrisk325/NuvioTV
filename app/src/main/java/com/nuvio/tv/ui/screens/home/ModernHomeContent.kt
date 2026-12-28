@@ -43,6 +43,9 @@ import com.nuvio.tv.ui.components.AmbientBackdropState
 import com.nuvio.tv.ui.components.AmbientFrame
 import com.nuvio.tv.ui.components.AmbientUnderlay
 import com.nuvio.tv.ui.components.rememberAmbientBackdropState
+import com.nuvio.tv.ui.navigation.HeroOpenings
+import com.nuvio.tv.ui.navigation.heroOpeningArtwork
+import com.nuvio.tv.ui.navigation.heroOpeningWords
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -107,6 +110,9 @@ private const val WIDE_CARD_HEIGHT_RATIO = 0.4f
 
 /** How long focus rests on a title before the artwork of its neighbours is loaded. */
 private const val HERO_NEIGHBOUR_SETTLE_MS = 150L
+
+/** How long focus rests on a title before its theme music is looked up. */
+private const val HERO_THEME_SETTLE_MS = 1_000L
 
 private class ItemIdentitySnapshot(
     var byRow: Map<String, StableList<String>> = emptyMap()
@@ -1140,25 +1146,47 @@ fun ModernHomeContent(
                 }
             }
 
-            AmbientUnderlay(ambient) {
-                backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) == true
+            // The artwork grows from here into the details page of the title it belongs to.
+            Box(Modifier.fillMaxSize().heroOpeningArtwork()) {
+                AmbientUnderlay(ambient) {
+                    backgroundTrailerController?.isRenderingFor(HOME_HERO_TRAILER_OWNER) == true
+                }
+                ModernHeroSection(
+                    heroSceneState = heroSceneStateLambda,
+                    isFullScreen = isFullScreenLambda,
+                    ambient = ambient,
+                    heroMediaWidthPx = heroMediaWidthPx,
+                    heroMediaHeightPx = heroMediaHeightPx,
+                    modifier = heroMediaModifier,
+                    onTrailerEnded = onTrailerEndedLambda,
+                    onFirstFrameRendered = onFirstFrameRenderedLambda
+                )
             }
-            ModernHeroSection(
-                heroSceneState = heroSceneStateLambda,
-                isFullScreen = isFullScreenLambda,
-                ambient = ambient,
-                heroMediaWidthPx = heroMediaWidthPx,
-                heroMediaHeightPx = heroMediaHeightPx,
-                modifier = heroMediaModifier,
-                onTrailerEnded = onTrailerEndedLambda,
-                onFirstFrameRendered = onFirstFrameRenderedLambda
-            )
+            LaunchedEffect(isRtl) {
+                // Made ahead of the first page that opens, which has no frame to spare for it.
+                withContext(Dispatchers.Default) {
+                    com.nuvio.tv.ui.screens.detail.cinemaScrim(false)
+                    if (isRtl) com.nuvio.tv.ui.screens.detail.cinemaScrim(true)
+                }
+            }
+            LaunchedEffect(activeCarouselItemState) {
+                snapshotFlow { activeCarouselItemState.value?.takeIf { it.payload is ModernPayload.Catalog }?.metaPreview }
+                    .distinctUntilChanged { old, new -> old?.id == new?.id && old?.apiType == new?.apiType }
+                    .collectLatest { title ->
+                        // Only for a title that is stayed on, so browsing asks for nothing.
+                        delay(HERO_THEME_SETTLE_MS)
+                        if (title != null && !title.id.startsWith("__placeholder_")) {
+                            com.nuvio.tv.ui.screens.detail.DetailsPrefetch.prefetchTheme(title)
+                        }
+                    }
+            }
 
             val heroMetadataModifier = remember(rowHorizontalPadding, rowsViewportHeight) {
                 Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = rowHorizontalPadding, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.none + rowsViewportHeight + NuvioTheme.spacing.lg)
                     .fillMaxWidth(MODERN_HERO_TEXT_WIDTH_FRACTION)
+                    .heroOpeningWords()
             }
 
             HeroTitleBlock(
@@ -1236,6 +1264,7 @@ fun ModernHomeContent(
             )
             val latestActiveCarouselItemState = rememberUpdatedState(activeCarouselItemState)
             val latestResolvedHeroState = rememberUpdatedState(resolvedHeroState)
+            val latestIsRtl = rememberUpdatedState(isRtl)
             val onNavigateToDetailWithHero = remember {
                 { itemId: String, itemType: String, addonBaseUrl: String ->
                     val activeItem = latestActiveCarouselItemState.value.value
@@ -1247,24 +1276,32 @@ fun ModernHomeContent(
                     } || activeItem?.metaPreview?.id == itemId
                     if (opensActiveItem && resolvedHero != null && resolvedHero.title.isNotBlank()) {
                         val settings = latestHeroHandoffSettings.value
+                        // The backdrop the hero is drawing, which the details page is handed. A press
+                        // can be quicker than the hero, which then still has the title before.
+                        val pictures = heroPictures.artwork + heroPictures.lastResort
+                        val backdropUrl = HeroBackdropState.currentHeroBackdropUrl?.takeIf { it in pictures }
+                            ?: heroPictures.first
+                        HeroBackdropState.update(backdropUrl)
+                        HeroOpenings.arm(itemId, backdropUrl, pictures, latestIsRtl.value)
                         ModernHeroHandoff.arm(
                             ModernHeroHandoffEntry(
                                 itemType = itemType,
                                 itemId = itemId,
                                 preview = resolvedHero,
-                                // The backdrop the hero is drawing, which the details page is handed.
-                                backdropUrl = HeroBackdropState.currentHeroBackdropUrl ?: heroPictures.first,
+                                backdropUrl = backdropUrl,
                                 requestWidthPx = settings.requestWidthPx,
                                 requestHeightPx = settings.requestHeightPx,
                                 portraitMode = settings.portraitMode,
                                 showImdbRatings = settings.showImdbRatings,
                                 mdbListShowOnHero = settings.mdbListShowOnHero,
                                 mdbListRatingOrder = settings.mdbListRatingOrder,
-                                describesTitle = activeItem?.payload !is ModernPayload.ContinueWatching
+                                describesTitle = activeItem?.payload !is ModernPayload.ContinueWatching,
+                                titleArtwork = backdropUrl?.takeIf { it in heroPictures.artwork }
                             )
                         )
                     } else {
                         ModernHeroHandoff.clear()
+                        HeroOpenings.disarm()
                     }
                     latestOnNavigateToDetail.value(itemId, itemType, addonBaseUrl)
                 }
@@ -1344,6 +1381,7 @@ fun ModernHomeContent(
                 isVerticalRowsScrollingState = isVerticalRowsScrollingState,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .heroOpeningWords()
                     .onFocusChanged { contentHasFocus.value = it.hasFocus }
             )
     }

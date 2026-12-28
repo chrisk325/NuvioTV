@@ -12,6 +12,7 @@ import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import java.io.IOException
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration
@@ -19,11 +20,16 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -49,6 +55,10 @@ internal data class ThemerrEntry(
     @Json(name = "youtube_theme_url") val youtubeThemeUrl: String? = null
 )
 
+/** The year in [releaseInfo], which tells soundtracks of the same name apart. */
+internal fun themeMusicYear(releaseInfo: String?): Int? =
+    releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toInt() }
+
 /** Finds the theme music of a movie or show. */
 @Singleton
 class ThemeMusicService @Inject constructor(
@@ -68,7 +78,15 @@ class ThemeMusicService @Inject constructor(
     private val themerrAdapter = moshi.adapter(ThemerrEntry::class.java)
     private val cache = LruCache<String, Lookup>(CACHE_ENTRIES)
 
-    /** The title's theme from the first source not in [failed] that has one, or null when none does. */
+    /** Lookups outlive who asked, so a page picks up the one its card started when it was pressed. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val running = ConcurrentHashMap<String, Deferred<Lookup?>>()
+
+    /**
+     * The title's theme from the first source not in [failed] that has one, or null when none does.
+     * ThemerrDB is always asked first, and the others only if it has no theme that plays. Those are
+     * asked together, so that one without a theme does not hold up the next.
+     */
     suspend fun find(
         tmdbId: Int,
         type: String,
@@ -77,19 +95,40 @@ class ThemeMusicService @Inject constructor(
         failed: Set<ThemeMusicSource> = emptySet()
     ): ThemeMusic? {
         val isMovie = (normalizeTmdbMediaType(type) ?: return null) == "movie"
-        return withContext(Dispatchers.IO) {
-            for (source in ThemeMusicSource.entries) {
-                val key = "$isMovie:$tmdbId:$source"
-                if (source in failed) {
-                    cache.put(key, Lookup(null, FAILURE_PAUSE))
-                    continue
-                }
-                val lookup = cache.get(key)?.takeUnless { it.expired }
-                    ?: lookUp(source, tmdbId, title, year, isMovie)?.also { cache.put(key, it) }
-                lookup?.url?.let { return@withContext ThemeMusic(it, source) }
+        failed.forEach { cache.put(key(it, tmdbId, isMovie), Lookup(null, FAILURE_PAUSE)) }
+        val (first, others) = (ThemeMusicSource.entries - failed).partition { it == ThemeMusicSource.THEMERR }
+        for (sources in listOf(first, others)) {
+            val answers = sources.map { it to ask(it, tmdbId, title, year, isMovie) }
+            for ((source, answer) in answers) {
+                answer.await()?.url?.let { return ThemeMusic(it, source) }
             }
-            null
         }
+        return null
+    }
+
+    private fun key(source: ThemeMusicSource, tmdbId: Int, isMovie: Boolean) = "$isMovie:$tmdbId:$source"
+
+    /** The answer kept from before, or that of a lookup shared by all who ask while it runs. */
+    private fun ask(
+        source: ThemeMusicSource,
+        tmdbId: Int,
+        title: String,
+        year: Int?,
+        isMovie: Boolean
+    ): Deferred<Lookup?> {
+        val key = key(source, tmdbId, isMovie)
+        cache.get(key)?.takeUnless { it.expired }?.let { return CompletableDeferred(it) }
+        val lookup = running.computeIfAbsent(key) {
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    lookUp(source, tmdbId, title, year, isMovie)?.also { cache.put(key, it) }
+                } finally {
+                    running.remove(key)
+                }
+            }
+        }
+        lookup.start()
+        return lookup
     }
 
     /** Null when the source could not be asked, so the title is tried again on the next visit. */

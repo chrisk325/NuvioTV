@@ -51,6 +51,7 @@ import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.thememusic.ThemeMusic
 import com.nuvio.tv.data.thememusic.ThemeMusicService
 import com.nuvio.tv.data.thememusic.ThemeMusicSource
+import com.nuvio.tv.data.thememusic.themeMusicYear
 import com.nuvio.tv.data.trailer.TrailerService
 import com.nuvio.tv.core.util.withAppLocale
 import com.nuvio.tv.core.util.isUnreleased
@@ -77,6 +78,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import android.content.Context
@@ -271,6 +273,8 @@ class MetaDetailsViewModel @Inject constructor(
         observeShowFullReleaseDate()
         observeHideUnreleasedContent()
         loadMeta()
+        // The card or hero it was opened from says enough about the title to find its theme already.
+        if (!isServerItem) _knownDetails.value?.let(::fetchThemeMusic)
     }
 
     private fun observeHideUnreleasedContent() {
@@ -1205,6 +1209,20 @@ class MetaDetailsViewModel @Inject constructor(
         )
     }
 
+    /**
+     * The title as Home's hero showed it when it was opened from there: its logo, description and
+     * artwork are on the page already, and do not change once the rest is loaded.
+     */
+    private fun keepHeroOnScreen(meta: Meta): Meta {
+        // One made from a card rather than the hero has no size.
+        val hero = heroHandoff?.takeIf { it.requestWidthPx > 0 && it.describesTitle } ?: return meta
+        return meta.copy(
+            logo = hero.preview.logo?.takeIf { it.isNotBlank() } ?: meta.logo,
+            description = hero.preview.description?.takeIf { it.isNotBlank() } ?: meta.description,
+            background = hero.titleArtwork ?: meta.background
+        )
+    }
+
     private suspend fun applyMetaWithEnrichment(meta: Meta, keepAsIs: Boolean = false) {
         // The rest is looked up elsewhere; what is known by now can be read already.
         _knownDetails.value = knownSoFar(meta)
@@ -1215,7 +1233,7 @@ class MetaDetailsViewModel @Inject constructor(
             // the networks / production companies AIOMetadata leaves out, and its trailers go first.
             keepAsIs -> enrichMeta(meta, extrasOnly = true)
             else -> enrichMeta(meta)
-        }.let { if (keepAsIs) it else withAioArtwork(it) }
+        }.let { if (keepAsIs) it else withAioArtwork(it) }.let(::keepHeroOnScreen)
 
         syncEffectiveContentId(enriched)
         val cachedNextToWatch = metaDetailsSessionState.getNextToWatch(
@@ -3339,17 +3357,25 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun findThemeMusic(meta: Meta): ThemeMusic? {
-        val tmdbId = try {
+    private suspend fun findThemeMusic(known: Meta): ThemeMusic? {
+        var meta = known
+        val tmdbId = themeMusicTmdbId(meta) ?: run {
+            // Asked before the details are here, which may name an id that can be looked up.
+            meta = _uiState.mapNotNull { it.meta }.first()
+            themeMusicTmdbId(meta)
+        } ?: return null
+        val year = themeMusicYear(meta.releaseInfo)
+        return themeMusicService.find(tmdbId, meta.apiType, meta.name, year, failedThemeMusicSources.toSet())
+    }
+
+    private suspend fun themeMusicTmdbId(meta: Meta): Int? =
+        try {
             tmdbService.ensureTmdbId(meta.id, meta.apiType, fallbackImdbId = meta.imdbId)?.toIntOrNull()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
             null
-        } ?: return null
-        val year = meta.releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toInt() }
-        return themeMusicService.find(tmdbId, meta.apiType, meta.name, year, failedThemeMusicSources.toSet())
-    }
+        }
 
     /** The theme keeps looping, but a waiting trailer may now take over from it. */
     fun onThemeMusicPlayedThrough() {
@@ -3361,7 +3387,7 @@ class MetaDetailsViewModel @Inject constructor(
         if (_themeMusic.value != theme) return
         failedThemeMusicSources += theme.source
         _themeMusic.value = null
-        val meta = _uiState.value.meta
+        val meta = _uiState.value.meta ?: _knownDetails.value
         if (meta == null) stopThemeMusic() else startThemeMusic(meta)
     }
 
