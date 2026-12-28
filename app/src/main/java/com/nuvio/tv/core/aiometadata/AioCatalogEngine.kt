@@ -25,12 +25,20 @@ internal data class AioListItem(
 
 /** AIOMetadata's getCatalog: every catalog the built-in addon offers. */
 internal object AioCatalogEngine {
+    /** The page sizes TMDB and Jikan answer with; neither gives more per call. */
     const val TMDB_PAGE_SIZE = 20
     const val JIKAN_PAGE_SIZE = 25
-    const val TVDB_PAGE_SIZE = 20
-    const val LIST_PAGE_SIZE = 20
+
+    /** How many of those pages make up one page of a catalog. */
+    private const val PROVIDER_PAGES = 2
+    private const val TMDB_MAX_PAGE = 500
+    const val TVDB_PAGE_SIZE = 40
+    const val LIST_PAGE_SIZE = 40
+
+    /** What the manifest says a page holds, for screens that ask by page number (Discover). */
+    const val CATALOG_PAGE_SIZE = TMDB_PAGE_SIZE * PROVIDER_PAGES
     const val CUSTOM_LIST_PREFIX = "list."
-    private const val PREVIEW_CONCURRENCY = 6
+    private const val PREVIEW_CONCURRENCY = 12
 
     suspend fun catalog(settings: AioMetadataSettings, type: String, catalogId: String, extras: Map<String, String>): List<JsonObject> {
         val skip = extras["skip"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
@@ -55,6 +63,48 @@ internal object AioCatalogEngine {
         }
         val isSearch = catalogId.startsWith("aiom.search")
         return applyCatalogFilters(settings, type, metas, isSearch)
+    }
+
+    /**
+     * The [PROVIDER_PAGES] TMDB pages from [skip] on, fetched at the same time, as one list. Only the
+     * first one has to succeed: titles a later one missed come with the next page of the catalog.
+     */
+    internal suspend fun tmdbPages(skip: Int, fetch: suspend (page: Int) -> List<JsonObject>): List<JsonObject> {
+        val first = skip / TMDB_PAGE_SIZE + 1
+        if (first > TMDB_MAX_PAGE) return emptyList()
+        return coroutineScope {
+            val later = (first + 1 until first + PROVIDER_PAGES).filter { it <= TMDB_MAX_PAGE }.map { page ->
+                async {
+                    try {
+                        fetch(page)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                }
+            }
+            fetch(first) + later.awaitAll().flatten()
+        }
+    }
+
+    /** [tmdbPages] for Jikan, one after the other: its calls are spaced anyway, and it says when a page is the last. */
+    private suspend fun jikanPages(skip: Int, path: (page: Int) -> String): List<JsonObject> {
+        val first = skip / JIKAN_PAGE_SIZE + 1
+        val all = mutableListOf<JsonObject>()
+        for (page in first until first + PROVIDER_PAGES) {
+            val response = try {
+                AioHttp.jikan(path(page))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (page == first) throw error
+                break
+            }
+            all += response.objects("data")
+            if (response.obj("pagination")?.bool("has_next_page") == false) break
+        }
+        return all
     }
 
     fun withPrefix(settings: AioMetadataSettings, name: String): String =
@@ -132,11 +182,11 @@ internal object AioCatalogEngine {
     }
 
     private suspend fun tmdbDiscoverCatalog(settings: AioMetadataSettings, type: String, catalogId: String, genre: String?, skip: Int): List<JsonObject> {
-        val page = skip / TMDB_PAGE_SIZE + 1
-        if (page > 500) return emptyList()
         val media = if (type == "movie") "movie" else "tv"
-        val params = discoverParameters(settings, type, catalogId, genre, page)
-        var results = AioHttp.tmdb(settings, "/discover/$media", params).objects("results")
+        val params = discoverParameters(settings, type, catalogId, genre, page = 1)
+        var results = tmdbPages(skip) { page ->
+            AioHttp.tmdb(settings, "/discover/$media", params + ("page" to page.toString())).objects("results")
+        }
         if (catalogId == "tmdb.airing_today") {
             results = results.filter { item ->
                 val spam = item.str("poster_path") == null && item.str("backdrop_path") == null &&
@@ -151,26 +201,23 @@ internal object AioCatalogEngine {
     }
 
     private suspend fun tmdbTrending(settings: AioMetadataSettings, type: String, window: String?, skip: Int): List<JsonObject> {
-        val page = skip / TMDB_PAGE_SIZE + 1
-        if (page > 500) return emptyList()
         val media = if (type == "movie") "movie" else "tv"
         val timeWindow = if (window.equals("Day", ignoreCase = true)) "day" else "week"
-        val results = AioHttp.tmdb(
-            settings,
-            "/trending/$media/$timeWindow",
-            mapOf("page" to page.toString(), "include_adult" to settings.includeAdult.toString()),
-        ).objects("results")
+        val results = tmdbPages(skip) { page ->
+            AioHttp.tmdb(
+                settings,
+                "/trending/$media/$timeWindow",
+                mapOf("page" to page.toString(), "include_adult" to settings.includeAdult.toString()),
+            ).objects("results")
+        }
         return tmdbPreviews(settings, results.mapNotNull { it.int("id")?.let { id -> AioListItem(type, tmdbId = id) } })
     }
 
     private suspend fun streamingCatalog(settings: AioMetadataSettings, type: String, catalogId: String, genre: String?, skip: Int): List<JsonObject> {
         val service = AioStreamingServices.byId(catalogId.removePrefix(AioStreamingServices.CATALOG_PREFIX)) ?: return emptyList()
-        val page = skip / TMDB_PAGE_SIZE + 1
-        if (page > 500) return emptyList()
         val media = if (type == "movie") "movie" else "tv"
         val params = linkedMapOf<String, String?>(
             "language" to settings.language,
-            "page" to page.toString(),
             "include_adult" to settings.includeAdult.toString(),
         )
         certificationFilter(settings.ageRating, media)?.let { (country, certifications) ->
@@ -184,7 +231,9 @@ internal object AioCatalogEngine {
             params["with_watch_monetization_types"] = "flatrate|free|ads"
         }
         params["sort_by"] = "popularity.desc"
-        val results = AioHttp.tmdb(settings, "/discover/$media", params).objects("results")
+        val results = tmdbPages(skip) { page ->
+            AioHttp.tmdb(settings, "/discover/$media", params + ("page" to page.toString())).objects("results")
+        }
         return tmdbPreviews(settings, results.mapNotNull { it.int("id")?.let { id -> AioListItem(type, tmdbId = id) } })
     }
 
@@ -431,7 +480,7 @@ internal object AioCatalogEngine {
             .distinctBy { it.obj("show")?.int("id") }
             .sortedBy { it.str("airstamp") ?: "" }
             .drop(skip)
-            .take(TMDB_PAGE_SIZE)
+            .take(TMDB_PAGE_SIZE * PROVIDER_PAGES)
         val items = entries.mapNotNull { entry ->
             val show = entry.obj("show") ?: return@mapNotNull null
             val externals = show.obj("externals")
@@ -452,7 +501,6 @@ internal object AioCatalogEngine {
     // region MyAnimeList
 
     private suspend fun malCatalog(settings: AioMetadataSettings, catalogId: String, genre: String?, skip: Int): List<JsonObject> {
-        val page = skip / JIKAN_PAGE_SIZE + 1
         val sfw = if (settings.sfw) "&sfw=true" else ""
         val limit = "&limit=$JIKAN_PAGE_SIZE"
         val decade = mapOf(
@@ -463,34 +511,34 @@ internal object AioCatalogEngine {
             "mal.20sDecade" to ("2020-01-01" to "2029-12-31"),
         )
         val anime: List<JsonObject> = when (catalogId) {
-            "mal.airing" -> AioHttp.jikan("/seasons/now?page=$page$limit$sfw").objects("data")
-            "mal.upcoming" -> AioHttp.jikan("/seasons/upcoming?page=$page$limit$sfw").objects("data")
-            "mal.top_anime" -> AioHttp.jikan("/top/anime?page=$page$limit$sfw").objects("data")
-            "mal.top_movies" -> AioHttp.jikan("/top/anime?type=movie&page=$page$limit$sfw").objects("data")
-            "mal.top_series" -> AioHttp.jikan("/top/anime?type=tv&page=$page$limit$sfw").objects("data")
-            "mal.most_popular" -> AioHttp.jikan("/top/anime?filter=bypopularity&page=$page$limit$sfw").objects("data")
-            "mal.most_favorites" -> AioHttp.jikan("/top/anime?filter=favorite&page=$page$limit$sfw").objects("data")
+            "mal.airing" -> jikanPages(skip) { page -> "/seasons/now?page=$page$limit$sfw" }
+            "mal.upcoming" -> jikanPages(skip) { page -> "/seasons/upcoming?page=$page$limit$sfw" }
+            "mal.top_anime" -> jikanPages(skip) { page -> "/top/anime?page=$page$limit$sfw" }
+            "mal.top_movies" -> jikanPages(skip) { page -> "/top/anime?type=movie&page=$page$limit$sfw" }
+            "mal.top_series" -> jikanPages(skip) { page -> "/top/anime?type=tv&page=$page$limit$sfw" }
+            "mal.most_popular" -> jikanPages(skip) { page -> "/top/anime?filter=bypopularity&page=$page$limit$sfw" }
+            "mal.most_favorites" -> jikanPages(skip) { page -> "/top/anime?filter=favorite&page=$page$limit$sfw" }
             "mal.schedule" -> {
                 val day = (genre ?: currentWeekday()).lowercase()
-                AioHttp.jikan("/schedules?filter=$day&page=$page$limit$sfw").objects("data")
+                jikanPages(skip) { page -> "/schedules?filter=$day&page=$page$limit$sfw" }
             }
             "mal.genres" -> {
                 val genreId = malGenreId(settings, genre)
                 val genreParam = genreId?.let { "genres=$it&" }.orEmpty()
-                AioHttp.jikan("/anime?${genreParam}order_by=members&sort=desc&page=$page$limit$sfw").objects("data")
+                jikanPages(skip) { page -> "/anime?${genreParam}order_by=members&sort=desc&page=$page$limit$sfw" }
                     .filter { it.str("type")?.lowercase() in setOf("tv", "movie", "ova", "ona") }
             }
             "mal.studios" -> {
                 val studios = AioOptions.current(settings).malStudios
                 val studioId = (genre?.let { name -> studios.firstOrNull { it.name == name } } ?: studios.firstOrNull())?.id
                     ?: return emptyList()
-                AioHttp.jikan("/anime?producers=$studioId&order_by=members&sort=desc&page=$page$limit").objects("data")
+                jikanPages(skip) { page -> "/anime?producers=$studioId&order_by=members&sort=desc&page=$page$limit" }
             }
             "mal.seasons" -> {
                 val season = genre ?: AioOptions.currentMalSeason()
                 val name = season.substringBefore(' ').lowercase()
                 val year = season.substringAfter(' ').toIntOrNull() ?: return emptyList()
-                AioHttp.jikan("/seasons/$year/$name?page=$page$limit$sfw").objects("data")
+                jikanPages(skip) { page -> "/seasons/$year/$name?page=$page$limit$sfw" }
             }
             "mal.season_top", "mal.season_top_new" -> {
                 val all = currentSeasonByScore(settings)
@@ -499,11 +547,11 @@ internal object AioCatalogEngine {
                 } else {
                     all
                 }
-                chosen.drop(skip).take(JIKAN_PAGE_SIZE)
+                chosen.drop(skip).take(JIKAN_PAGE_SIZE * PROVIDER_PAGES)
             }
             else -> decade[catalogId]?.let { (start, end) ->
                 val genreParam = malGenreId(settings, genre)?.let { "&genres=$it" }.orEmpty()
-                AioHttp.jikan("/anime?start_date=$start&end_date=$end&order_by=members&sort=desc&page=$page$limit$genreParam$sfw").objects("data")
+                jikanPages(skip) { page -> "/anime?start_date=$start&end_date=$end&order_by=members&sort=desc&page=$page$limit$genreParam$sfw" }
             }.orEmpty()
         }
         return malPreviews(settings, anime)

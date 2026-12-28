@@ -73,6 +73,9 @@ import kotlinx.coroutines.withContext
 /** How long after Home is back in front the focus may still be on its way to the card. */
 private const val LANDING_HOLD_MS = 500L
 
+/** How many rows below the screen load their catalog early, so that their posters can be too. */
+internal const val HOME_LAZY_ROWS_AHEAD = 8
+
 private fun LandingCard.isIn(rows: StableList<HeroCarouselRow>): Boolean =
     rows.list.firstOrNull { it.key == rowKey }?.items?.list?.any { it.key == itemKey } == true
 
@@ -228,10 +231,19 @@ internal fun ModernHomeRowsList(
             }
     }
 
+    com.nuvio.tv.core.cache.UpcomingRowsPosterDownloadEffect(
+        rows = carouselRows.list,
+        lastVisibleRow = { verticalRowListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+    ) { row, count ->
+        row.items.list.take(count).mapNotNull {
+            it.posterDownloadTarget(useLandscapePosters, alwaysShowLandscapeClearlogo)
+        }
+    }
+
     val latestOnRequestLazyCatalogLoad = rememberUpdatedState(onRequestLazyCatalogLoad)
     val latestCarouselRowsForLazy = rememberUpdatedState(carouselRows)
     LaunchedEffect(verticalRowListState) {
-        val prefetchAheadForLazy = 2
+        val prefetchAheadForLazy = HOME_LAZY_ROWS_AHEAD
         snapshotFlow {
             val info = verticalRowListState.layoutInfo
             val firstVisible = info.visibleItemsInfo.firstOrNull()?.index ?: -1
