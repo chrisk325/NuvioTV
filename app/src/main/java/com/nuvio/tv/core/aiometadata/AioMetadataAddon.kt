@@ -85,6 +85,7 @@ object AioMetadataAddon {
                         put("name", catalog.name)
                         // Only sent when false: a catalog without it goes on Home.
                         if (!catalog.showInHome) put("showInHome", false)
+                        if (catalog.extra.any { it.name == "skip" }) put("pageSize", AioCatalogEngine.CATALOG_PAGE_SIZE)
                         putJsonArray("extra") {
                             catalog.extra.forEach { extra ->
                                 addJsonObject {

@@ -12,8 +12,11 @@ import coil3.request.crossfade
 import coil3.request.transformations
 import coil3.size.Size
 import coil3.transform.Transformation
+import com.nuvio.tv.core.cache.ImageCacheTarget
+import com.nuvio.tv.core.cache.posterCacheTarget
 import com.nuvio.tv.core.image.CustomPosterFallbackInterceptor
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.domain.model.PosterShape
 import kotlin.math.roundToInt
 
 /**
@@ -117,6 +120,13 @@ private object Unbar : coil3.transform.Transformation() {
         if (height >= input.height) return input
         return android.graphics.Bitmap.createBitmap(input, 0, (input.height - height) / 2, input.width, height)
     }
+}
+
+/** The picture a poster card of [kind] loads for [item]; null for the kinds that show wide artwork. */
+internal fun cinemaPosterTarget(item: MetaPreview, kind: CinemaRowKind?): ImageCacheTarget? {
+    if (kind == CinemaRowKind.WIDE || kind == CinemaRowKind.FEATURE) return null
+    if (item.posterShape != PosterShape.POSTER) return null
+    return item.posterCacheTarget(landscapeMode = false, alwaysBackdropWithLogo = false)
 }
 
 /**

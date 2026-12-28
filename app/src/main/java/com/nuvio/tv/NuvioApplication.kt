@@ -29,8 +29,8 @@ import com.nuvio.tv.core.image.StaleWhileRevalidateCacheStrategy
 import com.nuvio.tv.core.runtime.PluginRuntimeHooks
 import com.nuvio.tv.core.sync.StartupSyncService
 import com.nuvio.tv.core.sync.androidtv.AndroidTvChannelSyncService
-import com.nuvio.tv.core.network.IPv4FirstDns
 import com.nuvio.tv.core.network.NoDelaySocketFactory
+import com.nuvio.tv.core.network.imageConnections
 import com.nuvio.tv.core.network.imageNetworkFetcherFactory
 import com.nuvio.tv.data.local.ImagePerformancePreferences
 import com.nuvio.tv.data.local.SentrySettingsDataStore
@@ -109,6 +109,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         CacheSettingsRepository.initialize(this)
         com.nuvio.tv.core.network.AppUserAgentRepository.initialize(this)
         super.onCreate()
+        // Most catalogs and posters come from these, so the first Home row does not wait for DNS.
+        com.nuvio.tv.core.network.FastDns.shared.prefetch(listOf("api.themoviedb.org", "image.tmdb.org"))
         // The built-in AIOMetadata addon's settings and HTTP, before any screen asks for addons.
         aioMetadataBootstrap.start()
         // AIOStreams on this device (Full builds), started again if it was left on.
@@ -145,13 +147,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun newImageLoader(context: android.content.Context): ImageLoader {
         val imageOkHttpClient by lazy {
-            val imageDispatcher = okhttp3.Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 16
-            }
             OkHttpClient.Builder()
-                .dispatcher(imageDispatcher)
-                .dns(IPv4FirstDns())
+                .imageConnections()
                 .socketFactory(NoDelaySocketFactory)
                 .connectTimeout(4, TimeUnit.SECONDS)
                 .readTimeout(5, TimeUnit.SECONDS)

@@ -75,6 +75,7 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.nuvio.tv.core.cache.posterCacheTarget
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.stableKey
 import com.nuvio.tv.domain.model.stableItemKeys
@@ -411,6 +412,21 @@ internal fun CatalogRowSection(
             cinemaKind != com.nuvio.tv.ui.screens.home.cinema.CinemaRowKind.FEATURE
         ) {
             CinemaPosterPrefetch(catalogRow.items, listState, posterCardStyle, rowFocused)
+        }
+
+        val landscapePosters = LocalLandscapePosterMode.current
+        val alwaysBackdropWithLogo = LocalAlwaysBackdropWithLogo.current
+        com.nuvio.tv.core.cache.RowPosterDownloadEffect(
+            listState = listState,
+            items = catalogRow.items,
+            // The Cinema cards read the app's own image cache.
+            cardsUsePosterCache = cinemaKind == null && com.nuvio.tv.core.cache.LocalUsePosterCache.current
+        ) { item ->
+            if (cinemaKind != null) {
+                com.nuvio.tv.ui.screens.home.cinema.cinemaPosterTarget(item, cinemaKind)
+            } else {
+                item.posterCacheTarget(landscapePosters, alwaysBackdropWithLogo)
+            }
         }
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
