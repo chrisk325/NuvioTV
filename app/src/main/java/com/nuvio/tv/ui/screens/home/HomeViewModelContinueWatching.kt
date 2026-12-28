@@ -97,6 +97,10 @@ internal data class CwMetaSummary(
     /** The addon's landscape poster, shown on Continue Watching cards when present. */
     val landscapePoster: String? = null
 ) {
+    /** [backdropUrl], unless it is only one of the title's posters. */
+    val background: String?
+        get() = backdropUrl?.takeIf { it.isNotBlank() && it != landscapePoster && it != poster }
+
     fun watchableEpisodes(): List<CwVideoSummary> {
         val candidates = videos.filter { it.season != null && it.episode != null && (it.season ?: 0) > 0 }
         fun isFutureRelease(raw: String?): Boolean = isEpisodeReleaseAired(raw) == false
@@ -2090,7 +2094,7 @@ private suspend fun HomeViewModel.enrichInProgressItem(
             name = if (settings.useBasicInfo) tmdbData?.name ?: meta.name else meta.name,
             // The meta addon's poster wins over the one stored with the progress entry.
             poster = meta.poster.normalizeImageUrl() ?: item.progress.poster ?: if (settings.useArtwork) tmdbData?.poster.normalizeImageUrl() else null,
-            backdrop = if (settings.useArtwork) tmdbData?.backdrop.normalizeImageUrl() ?: meta.backdropUrl.normalizeImageUrl() ?: item.progress.backdrop else meta.backdropUrl.normalizeImageUrl() ?: item.progress.backdrop,
+            backdrop = if (settings.useArtwork) tmdbData?.backdrop.normalizeImageUrl() ?: meta.background.normalizeImageUrl() ?: item.progress.backdrop ?: meta.backdropUrl.normalizeImageUrl() else meta.background.normalizeImageUrl() ?: item.progress.backdrop ?: meta.backdropUrl.normalizeImageUrl(),
             logo = if (settings.useArtwork) tmdbData?.logo.normalizeImageUrl() ?: meta.logo.normalizeImageUrl() ?: item.progress.logo else meta.logo.normalizeImageUrl() ?: item.progress.logo,
             episodeTitle = if (settings.useEpisodes) tmdbData?.episodeTitle
                 ?: video?.title?.takeIf { it.isNotBlank() }
@@ -2193,7 +2197,7 @@ private suspend fun HomeViewModel.enrichNextUpItem(
         name = if (settings.useBasicInfo) tmdbData?.name ?: meta.name else meta.name,
         // The meta addon's poster wins over the one stored with the progress entry.
         poster = meta.poster.normalizeImageUrl() ?: item.info.poster ?: if (settings.useArtwork) tmdbData?.poster else null,
-        backdrop = if (settings.useArtwork) tmdbData?.backdrop ?: meta.backdropUrl.normalizeImageUrl() ?: item.info.backdrop else meta.backdropUrl.normalizeImageUrl() ?: item.info.backdrop,
+        backdrop = if (settings.useArtwork) tmdbData?.backdrop ?: meta.background.normalizeImageUrl() ?: item.info.backdrop ?: meta.backdropUrl.normalizeImageUrl() else meta.background.normalizeImageUrl() ?: item.info.backdrop ?: meta.backdropUrl.normalizeImageUrl(),
         logo = if (settings.useArtwork) tmdbData?.logo ?: meta.logo.normalizeImageUrl() ?: item.info.logo else meta.logo.normalizeImageUrl() ?: item.info.logo,
         season = video?.season ?: item.info.season,
         episode = video?.episode ?: item.info.episode,

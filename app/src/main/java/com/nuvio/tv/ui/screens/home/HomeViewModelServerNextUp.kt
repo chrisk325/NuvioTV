@@ -217,7 +217,7 @@ private suspend fun HomeViewModel.enrichServerNextUpCard(card: ServerNextUpCard)
         info = info.copy(
             name = meta.name.ifBlank { info.name },
             poster = meta.poster ?: info.poster,
-            backdrop = meta.backdropUrl ?: info.backdrop,
+            backdrop = meta.background ?: info.backdrop ?: meta.backdropUrl,
             logo = meta.logo ?: info.logo,
             episodeTitle = info.episodeTitle ?: video?.title,
             episodeDescription = info.episodeDescription ?: video?.overview,

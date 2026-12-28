@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
@@ -78,7 +79,7 @@ internal const val AMBIENT_FINISH_MS = 100
 /** The new picture is fully in by this share of the fade; only then does the old one leave. */
 private const val AMBIENT_FADE_IN_SHARE = 0.7f
 
-private const val AMBIENT_CACHE_ENTRIES = 24
+private const val AMBIENT_CACHE_ENTRIES = 36
 
 /**
  * Where the sharp artwork sits on the page, as fractions of the page. It touches the top edge and
@@ -120,6 +121,9 @@ internal object HomeAmbient {
     // Loads outlive the focus that asked for them: moving on to a title whose artwork is already on
     // its way joins that load instead of starting it again. Used on the main thread only.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Never on all cores at once: scrolling needs them too.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val baking = Dispatchers.Default.limitedParallelism(2)
     // The same address asked for at another size is a load of its own.
     private val loading = HashMap<Pair<ImageRequestKey, AmbientFrame>, Deferred<AmbientArt?>>()
 
@@ -134,11 +138,17 @@ internal object HomeAmbient {
         val loadKey = ImageRequestKey(key.first, request.memoryCacheKey) to frame
         val job = loading[loadKey] ?: scope.async(start = CoroutineStart.LAZY) {
             val image = (loader.execute(request) as? SuccessResult)?.image
+            // Handed to the GPU now, between frames, and not in the first frame of its fade.
+            (image as? BitmapImage)?.bitmap?.prepareToDraw()
             cache.get(key) ?: image?.let {
-                withContext(Dispatchers.Default) {
+                withContext(baking) {
                     runCatching { bakeAmbient(it.toAmbientSource(), frame) }.getOrNull()
                 }
-            }?.also { cache.put(key, it) }
+            }?.also {
+                it.plain.prepareToDraw()
+                it.masked.prepareToDraw()
+                cache.put(key, it)
+            }
         }.also { started ->
             loading[loadKey] = started
             started.invokeOnCompletion { loading.remove(loadKey) }

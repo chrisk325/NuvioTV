@@ -94,11 +94,11 @@ import com.nuvio.tv.ui.util.formatHeroRuntime
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -843,14 +843,12 @@ fun ModernHomeContent(
                         item.heroPreview.backdrop?.takeIf { it.isNotBlank() }
                     }
                     
-                    val heroBackdrop = firstNonBlank(
-                        resolvedHero?.backdrop,
-                        resolvedHero?.imageUrl,
-                        resolvedHero?.poster,
-                        activeRowFallbackBackdrop
-                    )
-                    
-                    Triple(heroBackdrop, resolvedHero, effectiveEnrichmentActive)
+                    val pictures = activeCarouselItem
+                        ?.let { heroPicturesOf(it, enrichedItem.takeUnless { enrichmentActive }) }
+                        ?.takeIf { it.first != null }
+                        ?: heroPictures(artwork = listOf(activeRowFallbackBackdrop), lastResort = emptyList())
+
+                    Triple(pictures, resolvedHero, effectiveEnrichmentActive)
                 }
             }
 
@@ -949,18 +947,17 @@ fun ModernHomeContent(
 
             val liveHeroSceneState = remember(
                 resolvedHeroState,
-                activeCarouselItemState,
                 shouldPlayHeroTrailerState,
                 heroMediaDataState,
                 heroMediaMutedState,
                 fullScreenBackdrop
             ) {
                 derivedStateOf {
-                    val (heroBackdrop, resolvedHero, enrichmentActive) = resolvedHeroState.value
+                    val (pictures, resolvedHero, enrichmentActive) = resolvedHeroState.value
                     val (heroMediaUrl, heroMediaAudioUrl, heroMediaPlaybackKey) = heroMediaDataState.value
                     val preview = if (enrichmentActive) null else resolvedHero
                     ModernHeroSceneState(
-                        heroBackdrop = heroBackdrop,
+                        heroBackdrop = pictures.first,
                         preview = preview,
                         enrichmentActive = enrichmentActive,
                         shouldPlayTrailer = shouldPlayHeroTrailerState.value,
@@ -970,7 +967,7 @@ fun ModernHomeContent(
                         trailerPlaybackKey = heroMediaPlaybackKey,
                         trailerMuted = heroMediaMutedState.value,
                         fullScreenBackdrop = fullScreenBackdrop,
-                        standIn = activeCarouselItemState.value?.let { FocusedCardPicture.of(it.key) }
+                        pictures = pictures
                     )
                 }
             }
@@ -1117,32 +1114,29 @@ fun ModernHomeContent(
                         val pending = uiState.heroEnrichmentEnabled && id != null && enriched == null &&
                             id !in failedEnrichmentIds.value
                         if (pending) return@mapNotNull null
-                        val preview = item.heroPreview
-                        if (enriched != null) {
-                            firstNonBlank(enriched.backdropUrl, preview.imageUrl, enriched.poster)
-                        } else {
-                            firstNonBlank(preview.backdrop, preview.imageUrl, preview.poster)
-                        }
+                        heroPicturesOf(item, enriched).takeIf { it.first != null }
                     }.distinct()
                 }
             }
             val heroImageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader()
             val heroContext = LocalContext.current
             LaunchedEffect(neighbourBackdropsState, ambient, heroImageLoader, heroContext, heroMediaWidthPx, heroMediaHeightPx) {
-                snapshotFlow { neighbourBackdropsState.value }.distinctUntilChanged().collectLatest { urls ->
-                    // Not while focus is only passing through.
+                snapshotFlow { neighbourBackdropsState.value }.distinctUntilChanged().collectLatest { titles ->
+                    // Not while focus is only passing through, and not while the rows are moving.
                     delay(HERO_NEIGHBOUR_SETTLE_MS)
-                    // Side by side, so that one slow picture does not hold up the others.
-                    coroutineScope {
-                        urls.forEach { url ->
-                            launch {
-                                ambient.prepare(
-                                    heroImageLoader,
-                                    modernHeroBackdropRequest(heroContext, url, heroMediaWidthPx, heroMediaHeightPx)
+                    snapshotFlow { verticalRowListState.isScrollInProgress }.first { !it }
+                    prepareHeroArtwork(
+                        ambient,
+                        heroImageLoader,
+                        titles.mapNotNull { pictures ->
+                            pictures.first?.let { url ->
+                                HeroArtworkTarget(
+                                    modernHeroBackdropRequest(heroContext, url, heroMediaWidthPx, heroMediaHeightPx),
+                                    pictures
                                 )
                             }
                         }
-                    }
+                    )
                 }
             }
 
@@ -1245,7 +1239,7 @@ fun ModernHomeContent(
             val onNavigateToDetailWithHero = remember {
                 { itemId: String, itemType: String, addonBaseUrl: String ->
                     val activeItem = latestActiveCarouselItemState.value.value
-                    val (heroBackdrop, resolvedHero, _) = latestResolvedHeroState.value.value
+                    val (heroPictures, resolvedHero, _) = latestResolvedHeroState.value.value
                     val opensActiveItem = when (val payload = activeItem?.payload) {
                         is ModernPayload.Catalog -> payload.itemId == itemId
                         is ModernPayload.ContinueWatching -> payload.item.contentId() == itemId
@@ -1259,7 +1253,7 @@ fun ModernHomeContent(
                                 itemId = itemId,
                                 preview = resolvedHero,
                                 // The backdrop the hero is drawing, which the details page is handed.
-                                backdropUrl = HeroBackdropState.currentHeroBackdropUrl ?: heroBackdrop,
+                                backdropUrl = HeroBackdropState.currentHeroBackdropUrl ?: heroPictures.first,
                                 requestWidthPx = settings.requestWidthPx,
                                 requestHeightPx = settings.requestHeightPx,
                                 portraitMode = settings.portraitMode,
