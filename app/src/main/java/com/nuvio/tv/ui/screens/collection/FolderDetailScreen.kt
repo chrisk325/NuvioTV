@@ -98,6 +98,7 @@ import com.nuvio.tv.ui.screens.home.HomeScreenFocusState
 import com.nuvio.tv.ui.screens.home.key
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.screens.home.ModernHomeContent
+import com.nuvio.tv.ui.screens.home.RowScrollAnchor
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -597,7 +598,7 @@ private fun RowsContent(
     focusState: HomeScreenFocusState,
     onNavigateToDetail: (String, String, String) -> Unit,
     onLoadMoreCatalog: (String, String, String) -> Unit = { _, _, _ -> },
-    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
+    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, RowScrollAnchor>, Int, Int) -> Unit,
     isItemWatched: (MetaPreview) -> Boolean = { false },
     onItemFocus: (MetaPreview) -> Unit = {},
     onItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },
@@ -672,7 +673,8 @@ private fun RowsContent(
                 focusedRowKey,
                 itemKeys,
                 rowStates.mapValues { it.value.firstVisibleItemIndex },
-                emptyMap(), // rows here are restored by index
+                // Rows here are restored by index.
+                rowStates.mapValues { RowScrollAnchor("", it.value.firstVisibleItemScrollOffset) },
                 -1, // rowIndex
                 rowFocusedItemIndex[focusedRowKey] ?: 0 // itemIndex — positional fallback
             )
@@ -839,7 +841,8 @@ private fun RowsContent(
                     catalogRow != null -> {
                         val listState = rowStates.getOrPut(rowKey) {
                             com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
-                                firstVisibleItemIndex = focusState.catalogRowScrollStates[rowKey] ?: 0
+                                firstVisibleItemIndex = focusState.catalogRowScrollStates[rowKey] ?: 0,
+                                firstVisibleItemScrollOffset = focusState.catalogRowScrollAnchors[rowKey]?.offset ?: 0
                             )
                         }
                         val rowFocusRequester = rowFocusRequesters.getOrPut(rowKey) { FocusRequester() }
@@ -903,7 +906,7 @@ private fun FollowLayoutContent(
     onLoadMoreCatalog: (String, String, String) -> Unit = { _, _, _ -> },
     onSelectTab: (Int) -> Unit = {},
     onLoadMoreForSelectedTab: () -> Unit = {},
-    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
+    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, RowScrollAnchor>, Int, Int) -> Unit,
     onItemFocus: (MetaPreview) -> Unit = {},
     onPreloadAdjacentItem: (MetaPreview) -> Unit = {},
     onCatalogItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },

@@ -161,6 +161,9 @@ private const val MODERN_CARD_FOCUSED_SCALE = 1.05f
 // Extra room either side of the focused card in Cinema mode.
 private val CINEMA_FOCUSED_CARD_GAP = 18.dp
 
+/** How long a returning card's gap is held open for the focus to reach it. */
+private const val LANDING_HOLD_MS = 800L
+
 internal val LocalVerticalRowsScrolling = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
 /**
@@ -488,7 +491,8 @@ internal fun ModernRowSection(
     rowTitleBottom: Dp,
     defaultBringIntoViewSpec: BringIntoViewSpec,
     focusStateCatalogRowScrollIndex: Int,
-    focusStateCatalogRowScrollAnchor: String?,
+    focusStateCatalogRowScrollAnchor: RowScrollAnchor?,
+    returningItemKey: String?,
     focusedItemByRow: StableRef<MutableMap<String, Int>>,
     rowListStates: StableRef<MutableMap<String, LazyListState>>,
     loadMoreRequestedTotals: StableRef<MutableMap<String, Int>>,
@@ -608,13 +612,27 @@ internal fun ModernRowSection(
             modifier = textModifier
         )
 
+        // The card that had focus when Home was left. It comes back with its gap already open, so the
+        // row does not move under a title closing into it. Only for the first build of the row.
+        val landingItemKey = remember(rowKey) {
+            mutableStateOf(returningItemKey.takeIf { rowKey !in rowListStates })
+        }
+        LaunchedEffect(landingItemKey) {
+            delay(LANDING_HOLD_MS)
+            landingItemKey.value = null
+        }
+
         val rowListState = rowListStates.getOrPut(row.key) {
             // Resolved when the row is built, so a refresh that already moved the card is seen.
-            val restoredIndex = focusStateCatalogRowScrollAnchor
-                ?.let { anchor -> row.items.list.indexOfFirst { it.key == anchor } }
+            val anchoredIndex = focusStateCatalogRowScrollAnchor
+                ?.let { anchor -> row.items.list.indexOfFirst { it.key == anchor.itemKey } }
                 ?.takeIf { it >= 0 }
-                ?: focusStateCatalogRowScrollIndex
-            NuvioLazyCaching.cardRowState(firstVisibleItemIndex = restoredIndex)
+            NuvioLazyCaching.cardRowState(
+                firstVisibleItemIndex = anchoredIndex ?: focusStateCatalogRowScrollIndex,
+                // Back to the pixel, so the focused card is where its title closes into.
+                firstVisibleItemScrollOffset =
+                    if (anchoredIndex != null) focusStateCatalogRowScrollAnchor?.offset ?: 0 else 0
+            )
         }
 
         val firstItemKey = row.items.list.firstOrNull()?.key
@@ -659,7 +677,17 @@ internal fun ModernRowSection(
             if (pendingRowFocusKey.value != row.key) return@LaunchedEffect
             val targetIndex = (pendingRowFocusIndex.value ?: 0)
                 .coerceIn(0, (row.items.list.size - 1).coerceAtLeast(0))
-            if (!rowListState.isScrollInProgress) {
+            // Not measured yet on the frame the row is built.
+            if (rowListState.layoutInfo.visibleItemsInfo.isEmpty()) androidx.compose.runtime.withFrameNanos { }
+            // A card that is on screen is left where it is: jumping it to the row's start only made it
+            // slide back to its place, in full view of a title closing into it.
+            val targetKey = row.items.list.getOrNull(targetIndex)?.key
+            val layout = rowListState.layoutInfo
+            val onScreen = layout.visibleItemsInfo.any {
+                it.index == targetIndex && it.key == targetKey &&
+                    it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+            }
+            if (!onScreen && !rowListState.isScrollInProgress) {
                 runCatching { rowListState.scrollToItem(targetIndex) }
             }
         }
@@ -1001,8 +1029,11 @@ internal fun ModernRowSection(
                     // Cinema mode opens a gap either side of the focused card so its expanded,
                     // lifted picture has room between its neighbours.
                     var cardFocused by remember { mutableStateOf(false) }
+                    val landing = remember(landingItemKey, item.key) {
+                        derivedStateOf { landingItemKey.value == item.key }
+                    }
                     val focusGap by androidx.compose.animation.core.animateDpAsState(
-                        targetValue = if (cinemaRows && cardFocused) CINEMA_FOCUSED_CARD_GAP else 0.dp,
+                        targetValue = if (cinemaRows && (cardFocused || landing.value)) CINEMA_FOCUSED_CARD_GAP else 0.dp,
                         animationSpec = com.nuvio.tv.ui.theme.CinemaTokens.stage.let {
                             androidx.compose.animation.core.spring(
                                 dampingRatio = it.dampingRatio,
@@ -1016,7 +1047,13 @@ internal fun ModernRowSection(
                     Box(
                         modifier = Modifier
                             .raiseOnFocusWithin()
-                            .onFocusChanged { if (cardFocused != it.hasFocus) cardFocused = it.hasFocus }
+                            .onFocusChanged {
+                                if (cardFocused != it.hasFocus) {
+                                    // Focus has moved on from the card, or to another one.
+                                    if (!it.hasFocus || !landing.value) landingItemKey.value = null
+                                    cardFocused = it.hasFocus
+                                }
+                            }
                             .padding(horizontal = focusGap)
                     ) {
                         when (val payload = item.payload) {

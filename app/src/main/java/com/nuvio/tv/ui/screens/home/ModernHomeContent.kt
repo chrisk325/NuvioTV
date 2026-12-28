@@ -152,7 +152,7 @@ fun ModernHomeContent(
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     onItemFocus: (MetaPreview) -> Unit = {},
     onPreloadAdjacentItem: (MetaPreview) -> Unit = {},
-    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
+    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, RowScrollAnchor>, Int, Int) -> Unit,
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0,
     onRequestLazyCatalogLoad: (String) -> Unit = {},
@@ -678,7 +678,7 @@ fun ModernHomeContent(
                         ?.takeIf { key -> rowState.items.list.any { it.key == key } }
                         ?: rowState.items.list.getOrNull(state.firstVisibleItemIndex)?.key
                         ?: return@mapNotNull null
-                    rowState.key to anchorKey
+                    rowState.key to RowScrollAnchor(anchorKey, state.firstVisibleItemScrollOffset)
                 }
                 .toMap()
 

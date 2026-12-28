@@ -441,6 +441,8 @@ internal fun ModernHomeRowsList(
                     defaultBringIntoViewSpec = defaultBringIntoViewSpec,
                     focusStateCatalogRowScrollIndex = focusState.catalogRowScrollStates[row.key] ?: 0,
                     focusStateCatalogRowScrollAnchor = focusState.catalogRowScrollAnchors[row.key],
+                    returningItemKey = focusState.focusedItemKeyByRow[row.key]
+                        .takeIf { focusState.hasSavedFocus && focusState.focusedRowKey == row.key },
                     focusedItemByRow = focusedItemByRow,
                     rowListStates = rowListStates,
                     loadMoreRequestedTotals = loadMoreRequestedTotals,

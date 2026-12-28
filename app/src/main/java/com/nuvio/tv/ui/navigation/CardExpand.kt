@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.toBitmap
@@ -83,6 +84,9 @@ import com.nuvio.tv.ui.theme.CinemaTokens
 private const val SOURCE = "cinema.source"
 private const val BOUNDS = "cinema.bounds"
 private const val HERO = "cinema.hero"
+
+/** After a row's glide has ended, and before the page is built and takes the focus from the card. */
+private const val CARD_SETTLED_MS = 400L
 
 /**
  * [hero] is a title opened from the home hero: its "card" is the hero's own full-screen picture,
@@ -209,11 +213,13 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
             if (!enabled || destination.route != Screen.Detail.route) return@OnDestinationChangedListener
             val saved = entry.savedStateHandle
             val pushing = from != null && controller.previousBackStackEntry?.id == from
+            var anchor: CinemaMenuAnchor.Card? = null
             if (pushing && !CinemaShelf.paging && args?.getString("playOnLoad") != "true" &&
                 !ServerCatalog.isCollection(args?.getString("itemId"), args?.getString("itemType"))
             ) {
-                val card = CinemaMenuAnchor.current()?.takeIf { it.hasFocus }?.windowBounds()
-                    ?.takeUnless { it.isEmpty }
+                val pressed = CinemaMenuAnchor.current()?.takeIf { it.hasFocus }
+                val card = pressed?.windowBounds()?.takeUnless { it.isEmpty }
+                if (card != null) anchor = pressed
                 // The hero holds focus itself, so no card does while it opens a title.
                 val hero = if (card == null) HeroExpand.take(args?.getString("itemId")) else null
                 val reuse = HeroReuse.take(args?.getString("itemId")).takeIf { card != null }
@@ -269,6 +275,22 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
                 source, entry.id, Rect(rect.left, rect.top, rect.right, rect.bottom), saved.get<Boolean>(HERO) == true
             )
             if (pushing && source == from) expand.path = previous
+            val opened = previous
+            val pressed = anchor
+            if (pressed != null && opened != null) view.postDelayed({
+                // A row still gliding as its card was pressed has stopped by now, further on than the
+                // card was measured. The page closes to where the card has ended up.
+                val now = pressed.takeIf { it.hasFocus }?.windowBounds()?.takeUnless { it.isEmpty }
+                if (now != null && lastId == entry.id && previous === opened) {
+                    val moved = opened.bounds.translate(now.center - opened.bounds.center)
+                    if ((moved.topLeft - opened.bounds.topLeft).getDistance() > 1f) {
+                        val settled = opened.copy(bounds = moved)
+                        saved[BOUNDS] = RectF(moved.left, moved.top, moved.right, moved.bottom)
+                        previous = settled
+                        if (expand.path === opened) expand.path = settled
+                    }
+                }
+            }, CARD_SETTLED_MS)
         }
         if (enabled) navController.addOnDestinationChangedListener(listener)
         onDispose { navController.removeOnDestinationChangedListener(listener) }
@@ -290,13 +312,31 @@ internal val LocalCardFrame = staticCompositionLocalOf<androidx.compose.runtime.
  * is clipped by path, which this class of TV cannot do at full screen every frame. The lower
  * corners slide off the bottom edge as the card grows.
  */
-private class CardCrop(val width: Float, val inset: Float, val radius: Float, val below: Float) : Shape {
+private class CardCrop(val width: Float, val top: Float, val bottom: Float, val radius: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val x = (size.width - width) / 2f
         return Outline.Rounded(
-            RoundRect(x, inset, size.width - x, size.height + below, CornerRadius(radius))
+            RoundRect(x, top, size.width - x, bottom, CornerRadius(radius))
         )
     }
+}
+
+/**
+ * How the page is drawn when it is [t] of the way from [card] to a page of [page]: scaled by [scale]
+ * and cropped to [width] by the rows from [top] to [bottom], all in the page's own pixels. At 0 that
+ * is exactly the card, whatever its shape.
+ */
+private class CardFit(t: Float, card: Rect, page: Size, side: Float, inset: Float) {
+    private val span = page.width - 2f * side
+    private val tall = (page.height - inset).coerceAtLeast(1f)
+    private val shown = lerp(card.width, span, t)
+    val scale = maxOf(lerp(card.height / tall, 1f, t), shown / span.coerceAtLeast(1f))
+    val width = shown / scale
+
+    /** What a card wider than the page leaves over, taken off evenly above and below its middle. */
+    private val spare = ((tall - lerp(card.height, tall, t) / scale) / 2f).coerceAtLeast(0f)
+    val top = inset + spare
+    val bottom = page.height - spare
 }
 
 /**
@@ -304,6 +344,11 @@ private class CardCrop(val width: Float, val inset: Float, val radius: Float, va
  * long tail of a spring, whose last pixels crept along while the page was being built.
  */
 private val openGlide: FiniteAnimationSpec<Float> = tween(440, easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f))
+
+/** Between these the closing artwork turns into the card, which it is well before it has landed. */
+private const val LANDING_FROM = 0.6f
+private const val LANDING_BY = 0.1f
+private const val LANDED = 0.015f
 
 /** The screen underneath is rebuilt on the first frame of closing, so the card waits that out. */
 private val closeSpring: FiniteAnimationSpec<Float> = object : FiniteAnimationSpec<Float> {
@@ -407,6 +452,10 @@ internal fun AnimatedContentScope.CardTransition(
             )
         }
     }
+    // Known from the first frame of closing, before anything has moved.
+    val leaving = path != null && transition.targetState != EnterExitState.Visible
+    // The card's own picture comes up in the artwork as that shrinks into it, so what lands is the card.
+    val landing = if (leaving && !hero && art != null) poster else null
     val backdrop = if (path == null) Modifier else Modifier
         .onGloballyPositioned { origin = it.positionInWindow() }
         .drawBehind {
@@ -415,6 +464,7 @@ internal fun AnimatedContentScope.CardTransition(
             if (t >= 1f) return@drawBehind
             drawRect(CinemaTokens.Page, alpha = (t * 1.2f).coerceIn(0f, 1f))
             // The card stays where it was under the growing artwork and goes in the last fifth.
+            if (landing != null) return@drawBehind
             val brush = posterBrush ?: return@drawBehind
             val alpha = 1f - (5f * t - 4f).coerceIn(0f, 1f)
             val card = path.bounds
@@ -431,9 +481,8 @@ internal fun AnimatedContentScope.CardTransition(
             // remain visible briefly as the neighbouring cards slide away.
             val rest = (1f - (frame.value?.value ?: if (composed) 1f else 0f)).coerceIn(0f, 1f)
             val inset = FrameTop.toPx() * rest
-            val span = size.width - 2f * FrameSide.toPx() * rest
-            val width = lerp(card.width, span, t)
-            val scale = maxOf(lerp(card.height / (size.height - inset).coerceAtLeast(1f), 1f, t), width / span.coerceAtLeast(1f))
+            val fit = CardFit(t, card, size, FrameSide.toPx() * rest, inset)
+            val scale = fit.scale
             // Let the side previews emerge continuously at the end of the
             // expansion and tuck back in before returning to the poster.
             val reveal = ((t - 0.8f) * 5f).coerceIn(0f, 1f)
@@ -445,10 +494,16 @@ internal fun AnimatedContentScope.CardTransition(
             // The hero's picture has square corners: it rounds off only as it settles into the frame.
             val from = if (path.hero) 0f else CinemaTokens.CardRadius.toPx()
             val radius = lerp(from, FrameRadius.toPx() * rest, t) * mask / scale
-            shape = CardCrop(lerp(size.width, width / scale, mask), inset * mask, radius, radius * t)
+            shape = CardCrop(
+                width = lerp(size.width, fit.width, mask),
+                top = fit.top * mask,
+                bottom = lerp(size.height, fit.bottom, mask) + radius * t,
+                radius = radius
+            )
             clip = true
             // Over the hero it is the same picture, so it can be there almost at once without a dip.
-            alpha = (t * if (path.hero) 5f else 2f).coerceAtMost(1f)
+            // Closing, it stays solid and turns into the card instead, then uncovers the real one as it lands.
+            alpha = if (landing != null) (t / LANDED).coerceAtMost(1f) else (t * if (path.hero) 5f else 2f).coerceAtMost(1f)
             // Fade each draw on its own instead of through a screen-sized buffer.
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
@@ -469,8 +524,6 @@ internal fun AnimatedContentScope.CardTransition(
             androidx.compose.ui.graphics.ShaderBrush(shader)
         }
     }
-    // Known from the first frame of closing, before anything has moved.
-    val leaving = path != null && transition.targetState != EnterExitState.Visible
     val cardCover = if (path == null) Modifier else Modifier.drawWithContent {
         val shown = cover.value
         // The page is hidden until the card is nearly there and the titles either side show.
@@ -491,6 +544,15 @@ internal fun AnimatedContentScope.CardTransition(
         if (brush == null || arrived.value < 1f) drawPlaceholderCard(coverBrushes, at, extent, round, shown, shimmer.value)
         if (brush == null) return@drawWithContent
         drawRoundRect(brush, at, extent, round, alpha = over * arrived.value)
+        val turned = ((LANDING_FROM - t) / (LANDING_FROM - LANDING_BY)).coerceIn(0f, 1f)
+        if (landing == null || turned <= 0f) return@drawWithContent
+        val fit = CardFit(t.coerceIn(0f, 1f), path.bounds, size, side, at.y)
+        drawImage(
+            landing,
+            dstOffset = IntOffset(((size.width - fit.width) / 2f).roundToInt(), fit.top.roundToInt()),
+            dstSize = IntSize(fit.width.roundToInt(), (fit.bottom - fit.top).roundToInt()),
+            alpha = turned * turned * (3f - 2f * turned)
+        )
     }
     CompositionLocalProvider(
         LocalCardLeaving provides leaving, LocalNeighbourOffset provides offset, LocalCardFrame provides frame, LocalCardInfo provides words,

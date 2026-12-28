@@ -1100,7 +1100,7 @@ class HomeViewModel @Inject constructor(
         focusedRowKey: String?,
         focusedItemKeyByRow: Map<String, String>,
         catalogRowScrollStates: Map<String, Int>,
-        catalogRowScrollAnchors: Map<String, String>,
+        catalogRowScrollAnchors: Map<String, RowScrollAnchor>,
         focusedRowIndex: Int = 0,
         focusedItemIndex: Int = 0
     ) {

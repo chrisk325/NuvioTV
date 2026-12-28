@@ -3,6 +3,14 @@ package com.nuvio.tv.ui.screens.home
 import androidx.compose.runtime.Immutable
 
 /**
+ * Where a row was scrolled to. It has to come back to the pixel: a title closes into its card where
+ * that was, and a row that is off then slides away under it. [itemKey] is the card at its start, as
+ * an index goes stale once a row gains items in front; blank for rows that are restored by index.
+ */
+@Immutable
+data class RowScrollAnchor(val itemKey: String, val offset: Int)
+
+/**
  * Stores focus and scroll state for the HomeScreen to enable proper state restoration
  * when navigating back from detail screens.
  */
@@ -45,8 +53,8 @@ data class HomeScreenFocusState(
      * Key format: "${addonId}_${type}_${catalogId}"
      */
     val catalogRowScrollStates: Map<String, Int> = emptyMap(),
-    /** Key of the card each row's window started on: an index goes stale once a row gains items in front. */
-    val catalogRowScrollAnchors: Map<String, String> = emptyMap(),
+    /** The card each row's window started on, and how far into it. */
+    val catalogRowScrollAnchors: Map<String, RowScrollAnchor> = emptyMap(),
 
     /**
      * Optional stable key for the currently focused card in grid-style layouts.

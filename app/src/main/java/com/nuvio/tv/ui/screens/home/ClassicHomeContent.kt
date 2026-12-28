@@ -127,7 +127,7 @@ fun ClassicHomeContent(
     onRequestHeroTrailerPreview: (MetaPreview) -> Unit = {},
     onItemFocus: (MetaPreview) -> Unit = {},
     catalogSeeAllLabel: String? = null,
-    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
+    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, RowScrollAnchor>, Int, Int) -> Unit,
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0,
     onRequestLazyCatalogLoad: (String) -> Unit = {},
@@ -380,7 +380,7 @@ fun ClassicHomeContent(
                 currentFocusSnapshot.rowKey,
                 emptyMap(), // Classic doesn't use ID-based restoration for inner rows yet
                 focusState.catalogRowScrollStates + rowStates.mapValues { it.value.firstVisibleItemIndex },
-                focusState.catalogRowScrollAnchors,
+                focusState.catalogRowScrollAnchors + rowStates.mapValues { RowScrollAnchor("", it.value.firstVisibleItemScrollOffset) },
                 currentFocusSnapshot.rowIndex,
                 currentFocusSnapshot.itemIndex
             )
@@ -662,7 +662,8 @@ fun ClassicHomeContent(
 
                     val listState = rowStates.getOrPut(catalogKey) {
                         com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
-                            firstVisibleItemIndex = focusState.catalogRowScrollStates[catalogKey] ?: 0
+                            firstVisibleItemIndex = focusState.catalogRowScrollStates[catalogKey] ?: 0,
+                            firstVisibleItemScrollOffset = focusState.catalogRowScrollAnchors[catalogKey]?.offset ?: 0
                         )
                     }
                     val rowFocusRequester = rowFocusRequesters.getOrPut(catalogKey) { FocusRequester() }
@@ -741,7 +742,8 @@ fun ClassicHomeContent(
                     }
                     val listState = rowStates.getOrPut(collectionKey) {
                         com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
-                            firstVisibleItemIndex = focusState.catalogRowScrollStates[collectionKey] ?: 0
+                            firstVisibleItemIndex = focusState.catalogRowScrollStates[collectionKey] ?: 0,
+                            firstVisibleItemScrollOffset = focusState.catalogRowScrollAnchors[collectionKey]?.offset ?: 0
                         )
                     }
 
@@ -790,7 +792,8 @@ fun ClassicHomeContent(
         val anchor = CinemaRowAnchor(
             listState = rowStates.getOrPut(extra.key) {
                 com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
-                    firstVisibleItemIndex = focusState.catalogRowScrollStates[extra.key] ?: 0
+                    firstVisibleItemIndex = focusState.catalogRowScrollStates[extra.key] ?: 0,
+                    firstVisibleItemScrollOffset = focusState.catalogRowScrollAnchors[extra.key]?.offset ?: 0
                 )
             },
             focusRequester = requester,
@@ -1341,7 +1344,8 @@ fun ClassicHomeContent(
 
                         val listState = rowStates.getOrPut(catalogKey) {
                             com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
-                                firstVisibleItemIndex = focusState.catalogRowScrollStates[catalogKey] ?: 0
+                                firstVisibleItemIndex = focusState.catalogRowScrollStates[catalogKey] ?: 0,
+                                firstVisibleItemScrollOffset = focusState.catalogRowScrollAnchors[catalogKey]?.offset ?: 0
                             )
                         }
                         val rowFocusRequester = rowFocusRequesters.getOrPut(catalogKey) { FocusRequester() }
@@ -1406,7 +1410,8 @@ fun ClassicHomeContent(
                         }
                         val listState = rowStates.getOrPut(collectionKey) {
                             com.nuvio.tv.ui.components.NuvioLazyCaching.cardRowState(
-                                firstVisibleItemIndex = focusState.catalogRowScrollStates[collectionKey] ?: 0
+                                firstVisibleItemIndex = focusState.catalogRowScrollStates[collectionKey] ?: 0,
+                                firstVisibleItemScrollOffset = focusState.catalogRowScrollAnchors[collectionKey]?.offset ?: 0
                             )
                         }
 
