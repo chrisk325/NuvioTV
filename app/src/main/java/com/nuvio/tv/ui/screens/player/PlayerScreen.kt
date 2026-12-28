@@ -1812,6 +1812,7 @@ fun PlayerScreen(
                     viewModel.onEvent(PlayerEvent.OnToggleAspectRatio)
                 },
                 onCycleZoomMode = { viewModel.onEvent(PlayerEvent.OnCycleZoomMode(it)) },
+                onCyclePictureBoost = { viewModel.onEvent(PlayerEvent.OnCyclePictureBoost(it)) },
                 onSwitchPlayerEngine = { viewModel.onEvent(PlayerEvent.OnSwitchInternalPlayerEngine) },
                 onReportPlaybackIssue = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
                 onToggleMoreActions = {
@@ -2530,7 +2531,8 @@ private fun ExoPlayerSurface(
             onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
             layerCropZoom = latestLayerCropZoom,
             dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-            videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
+            videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null ||
+                controller.pictureBoostActive,
             letterboxPictureAspect = controller.letterboxPictureAspectFor(player),
             blackBarScale = controller.blackBarScale,
             blackBarOnTexture = controller.blackBarOnTexture
@@ -3209,6 +3211,7 @@ private fun PlayerControlsOverlay(
     onShowDiscTitles: () -> Unit,
     onToggleAspectRatio: () -> Unit,
     onCycleZoomMode: (Int) -> Unit,
+    onCyclePictureBoost: (Int) -> Unit,
     onSwitchPlayerEngine: () -> Unit,
     onReportPlaybackIssue: () -> Unit,
     onToggleMoreActions: () -> Unit,
@@ -3338,6 +3341,7 @@ private fun PlayerControlsOverlay(
                 setSpeed = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 aspect = onToggleAspectRatio,
                 zoomMode = onCycleZoomMode,
+                pictureBoost = onCyclePictureBoost,
                 switchEngine = { showEngineSwitchConfirm = true },
                 external = onOpenInExternalPlayer,
                 streamInfo = onShowStreamInfo,
@@ -3669,6 +3673,24 @@ private fun PlayerControlsOverlay(
                                     Color.White
                                 }
                             )
+                            if (uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER) {
+                                ControlButton(
+                                    icon = CinemaGlyphs.PictureBoost,
+                                    contentDescription = stringResource(
+                                        R.string.cd_picture_boost,
+                                        pictureBoostLabel(uiState.pictureBoostLevel)
+                                    ),
+                                    onClick = { onCyclePictureBoost(1) },
+                                    upFocusRequester = progressUpTarget,
+                                    onDownKey = onHideControls,
+                                    onFocused = onResetHideTimer,
+                                    contentColor = if (uiState.pictureBoostLevel > 0) {
+                                        NuvioTheme.colors.Secondary
+                                    } else {
+                                        Color.White
+                                    }
+                                )
+                            }
                             ControlButton(
                                 icon = CinemaGlyphs.Swap,
                                 contentDescription = stringResource(R.string.cd_switch_player_engine),

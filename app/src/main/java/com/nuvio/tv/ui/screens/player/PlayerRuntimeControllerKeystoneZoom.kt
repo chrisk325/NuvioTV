@@ -48,20 +48,20 @@ internal fun PlayerRuntimeController.requestKeystoneZoom() {
         return
     }
     keystoneZoomForCurrentStream = true
-    rebuildPlayerForKeystoneZoom()
+    rebuildPlayerForVideoEffects()
 }
 
 internal fun PlayerRuntimeController.disableKeystoneZoomForCurrentStream() {
     keystoneZoomForCurrentStream = false
     if (keystoneZoomEffect == null || keystoneZoomSwitchInFlight) return
-    rebuildPlayerForKeystoneZoom()
+    rebuildPlayerForVideoEffects()
 }
 
 internal fun PlayerRuntimeController.dropKeystoneZoomForCurrentStream(): Boolean {
     keystoneZoomBlockedForCurrentStream = true
     keystoneZoomForCurrentStream = false
     if (keystoneZoomEffect == null || keystoneZoomSwitchInFlight) return false
-    return rebuildPlayerForKeystoneZoom()
+    return rebuildPlayerForVideoEffects()
 }
 
 internal fun PlayerRuntimeController.maybeDropKeystoneZoomForTracks(tracks: Tracks): Boolean {
@@ -75,7 +75,8 @@ internal fun PlayerRuntimeController.maybeDropKeystoneZoomForTracks(tracks: Trac
     return dropKeystoneZoomForCurrentStream()
 }
 
-private fun PlayerRuntimeController.rebuildPlayerForKeystoneZoom(): Boolean {
+/** Rebuilds the player at its position, for a change to the video effects it is built with. */
+internal fun PlayerRuntimeController.rebuildPlayerForVideoEffects(): Boolean {
     val player = _exoPlayer ?: return false
     val resumePosition = player.currentPosition.takeIf { it > 0L }
     keystoneZoomSwitchInFlight = true

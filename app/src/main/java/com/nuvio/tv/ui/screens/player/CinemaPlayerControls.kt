@@ -110,6 +110,8 @@ internal class CinemaPlayerActions(
     val aspect: () -> Unit,
     /** Steps the zoom mode by +1 or -1. */
     val zoomMode: (Int) -> Unit,
+    /** Steps the picture boost by +1 or -1. */
+    val pictureBoost: (Int) -> Unit,
     val switchEngine: () -> Unit,
     val external: (() -> Unit)?,
     val streamInfo: () -> Unit,
@@ -455,6 +457,13 @@ internal fun CinemaMoreMenu(
             stringResource(R.string.cinema_player_zoom_mode),
             stringResource(uiState.zoomMode.labelResId)
         ) { direction, repeat -> if (repeat == 0) actions.zoomMode(direction) }
+        if (uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER) {
+            rows += CinemaMenuRow.Stepper(
+                "pictureBoost",
+                stringResource(R.string.player_picture_boost),
+                pictureBoostLabel(uiState.pictureBoostLevel)
+            ) { direction, repeat -> if (repeat == 0) actions.pictureBoost(direction) }
+        }
         command("stream", stringResource(R.string.cinema_player_stream_details), action = actions.streamInfo)
         actions.party?.let {
             val state = if (partyActive) stringResource(R.string.subtitle_style_on) else null
@@ -888,3 +897,7 @@ private fun Modifier.playerKeys(onUp: () -> Unit, onDown: () -> Unit, onFocused:
     .onFocusChanged { if (it.isFocused) onFocused() }
 
 private fun FocusRequester.tryFocus(): Boolean = runCatching { requestFocus() }.isSuccess
+
+@Composable
+internal fun pictureBoostLabel(level: Int): String =
+    if (level == 0) stringResource(R.string.player_zoom_mode_off) else level.toString()

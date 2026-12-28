@@ -293,12 +293,16 @@ internal fun PlayerRuntimeController.initializePlayer(
                 layerCropZoom = layerCropZoom,
                 internalPlayerEngine = overrideInternalPlayerEngine ?: settingsInternalPlayerEngine
             )
+            val buildWithPictureBoost = shouldBuildWithPictureBoost(
+                overrideInternalPlayerEngine ?: settingsInternalPlayerEngine
+            )
             // A tunneled decoder's picture bypasses the buffers the compositor crop works on.
             layerCropZoomTunnelingOff = layerCropZoom
             blackBarTunnelingOff = deviceLocalPlayerPreferences.zoomMode.first() != PlayerZoomMode.OFF
             val tunnelingActive = playerSettings.effectiveTunnelingEnabled &&
                 !tunnelingBlockedByUsbAudio &&
                 !buildWithKeystoneZoom &&
+                !buildWithPictureBoost &&
                 !layerCropZoom &&
                 !blackBarTunnelingOff
             if (rememberAudioDelayPerDeviceEnabled) {
@@ -1300,6 +1304,11 @@ internal fun PlayerRuntimeController.initializePlayer(
                     handler.audioDelayUs = audioDelayUs.get()
                 }
             }
+            // Under libass, so subtitles keep their own colors.
+            if (buildWithPictureBoost) {
+                videoEffects.add(0, PictureBoostEffect { pictureBoostLevel ?: 0 })
+            }
+            pictureBoostActive = buildWithPictureBoost
             if (buildWithKeystoneZoom) {
                 videoEffects.add(0, createKeystoneZoomEffect())
             } else {
@@ -1735,6 +1744,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                             (_exoPlayer !== this@apply || streamFallbackJob?.isActive == true)) return
                         if (isReleasingPlayer && error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) return
                         if (!isInBackground && com.nuvio.tv.reshaped.livetv.LiveEdgeRecovery.tryRejoin(error, _exoPlayer)) return
+                        if (recoverFromPictureBoostError(error.errorCode)) return
                         onDolbyVisionP5PlayerError(error.errorCode)
                         cancelFirstFrameWatchdog()
                         val detailedError = error.toDisplayMessage(context)
@@ -2083,6 +2093,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     ) {
                         currentDiagnostics = currentDiagnostics.copy(dv81DecoderName = decoderName)
                         currentVideoDecoderName = decoderName
+                        maybeDropPictureBoostForDecoder(decoderName)
                         // Hi10P and VC-1: the FFmpeg video renderer ignores video effects, so libass
                         // can't draw into its frames and draws over them instead.
                         if (FfmpegVideoFallback.isFfmpegVideoDecoderName(decoderName)) {
