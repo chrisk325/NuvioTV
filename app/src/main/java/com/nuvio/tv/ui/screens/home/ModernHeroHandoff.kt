@@ -23,7 +23,9 @@ data class ModernHeroHandoffEntry(
     val mdbListShowOnHero: Boolean,
     val mdbListRatingOrder: List<String>,
     /** False for Continue Watching, whose hero describes the episode and not the title. */
-    val describesTitle: Boolean = true
+    val describesTitle: Boolean = true,
+    /** [backdropUrl] when it is the title's own artwork, which the details page then keeps. */
+    val titleArtwork: String? = null
 )
 
 object ModernHeroHandoff {

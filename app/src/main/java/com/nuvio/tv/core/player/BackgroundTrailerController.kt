@@ -148,6 +148,27 @@ class BackgroundTrailerController @Inject constructor() {
 
     fun pendingTransfer(itemId: String): BackgroundTrailerTransfer? = transfer?.takeIf { it.itemId == itemId }
 
+    /**
+     * Lets the trailer handed to [itemId] grow to the whole screen right away, before its page is
+     * there to ask for it. False when no such trailer can be seen.
+     */
+    fun growTransfer(itemId: String?): Boolean {
+        val owner = pinnedOwner ?: return false
+        val active = requests[owner] ?: return false
+        if (itemId == null || transfer?.itemId != itemId || !isRendering(active.videoUrl)) return false
+        requests[owner] = BackgroundTrailerRequest(
+            videoUrl = active.videoUrl,
+            audioUrl = active.audioUrl,
+            muted = active.muted,
+            cropToFill = active.cropToFill,
+            autoCropLetterbox = active.autoCropLetterbox,
+            alpha = active.alpha,
+            onEnded = active.onEnded,
+            onFirstFrameRendered = active.onFirstFrameRendered
+        )
+        return true
+    }
+
     fun cancelTransfer(itemId: String) {
         if (transfer?.itemId == itemId) cancelPinnedTransfer()
     }

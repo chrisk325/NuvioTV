@@ -223,7 +223,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCinemaCardShad
 
 /** A title's picture on its card. */
 @Composable
-private fun CinemaCardArt(url: String?, widthPx: Int, heightPx: Int, modifier: Modifier) {
+private fun CinemaCardArt(url: String?, widthPx: Int, heightPx: Int, modifier: Modifier, onShown: (() -> Unit)? = null) {
     if (url.isNullOrBlank()) return
     val context = LocalContext.current
     // The request the page itself makes, so a card that lands finds its picture already decoded.
@@ -234,6 +234,8 @@ private fun CinemaCardArt(url: String?, widthPx: Int, heightPx: Int, modifier: M
         contentDescription = null,
         contentScale = ContentScale.Crop,
         alignment = Alignment.TopEnd,
+        onSuccess = { onShown?.invoke() },
+        onError = { onShown?.invoke() },
         modifier = modifier
     )
 }
@@ -315,6 +317,14 @@ private fun CinemaBlurredArrival(title: MetaPreview, step: Int, motion: CinemaPa
 private const val SCRIM_STRENGTH = 0.7f
 
 internal fun cinemaScrim(rtl: Boolean): ImageBitmap {
+    val slot = if (rtl) 1 else 0
+    return bakedScrims[slot] ?: bakeCinemaScrim(rtl).also { bakedScrims[slot] = it }
+}
+
+/** The shade is the same on every page, so it is made once, ahead of the first page that opens. */
+private val bakedScrims = arrayOfNulls<ImageBitmap>(2)
+
+private fun bakeCinemaScrim(rtl: Boolean): ImageBitmap {
     val w = 192
     val h = 108
     fun ramp(at: Float, vararg stops: Pair<Float, Float>): Float {
@@ -601,7 +611,12 @@ internal fun CinemaLoadingPage(
                 drawCinemaCardShade(scrim, motion, 0)
             }
         ) {
-            CinemaCardArt(artworkUrl, widthPx, heightPx, Modifier.fillMaxSize().cinemaParallax(motion))
+            // With its artwork there the page can be seen, and what is known of the title with it.
+            // Under a trailer it stays out of sight and is not waited for.
+            val artworkReady = com.nuvio.tv.ui.navigation.LocalKnownArtworkReady.current
+            CinemaCardArt(artworkUrl, widthPx, heightPx, Modifier.fillMaxSize().cinemaParallax(motion)) {
+                if (alpha() >= 1f) artworkReady?.invoke()
+            }
         }
         if (words != null) {
             val cardInfo = com.nuvio.tv.ui.navigation.LocalCardInfo.current

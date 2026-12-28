@@ -1,11 +1,15 @@
 package com.nuvio.tv.ui.screens.detail
 
+import android.os.SystemClock
 import android.util.Log
 import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.tmdb.TmdbService
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
+import com.nuvio.tv.data.local.TrailerSettingsDataStore
 import com.nuvio.tv.data.mediaserver.ServerItemRef
+import com.nuvio.tv.data.thememusic.ThemeMusicService
+import com.nuvio.tv.data.thememusic.themeMusicYear
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.repository.MetaRepository
 import kotlinx.coroutines.CancellationException
@@ -15,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -34,7 +39,9 @@ class DetailsPrefetcher @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val metaRepository: MetaRepository,
     private val tmdbService: TmdbService,
-    private val layoutPreferenceDataStore: LayoutPreferenceDataStore
+    private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
+    private val trailerSettingsDataStore: TrailerSettingsDataStore,
+    private val themeMusicService: ThemeMusicService
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -42,6 +49,7 @@ class DetailsPrefetcher @Inject constructor(
     fun prefetch(preview: MetaPreview) {
         ListedPreviews.remember(preview)
         preloadBackdrop(preview)
+        prefetchTheme(preview, load = true)
         val type = preview.apiType
         val id = preview.id
         if (type.isBlank() || id.isBlank()) return
@@ -75,6 +83,33 @@ class DetailsPrefetcher @Inject constructor(
         }
         jobs[key] = job
         job.invokeOnCompletion { jobs.remove(key, job) }
+    }
+
+    /**
+     * Looks up the theme music of a title that may be opened next; its page shares the lookup and
+     * its answer. With [load] a theme that is known already starts loading as well.
+     */
+    fun prefetchTheme(preview: MetaPreview, load: Boolean) {
+        val type = preview.apiType
+        val id = preview.id
+        if (type.isBlank() || id.isBlank() || ServerItemRef.isServerId(id)) return
+        val asked = SystemClock.uptimeMillis()
+        scope.launch {
+            try {
+                if (!trailerSettingsDataStore.settings.first().themeMusic) return@launch
+                val tmdbId = tmdbService.ensureTmdbId(id, type, fallbackImdbId = preview.imdbId)?.toIntOrNull()
+                    ?: return@launch
+                val theme = themeMusicService.find(tmdbId, type, preview.name, themeMusicYear(preview.releaseInfo))
+                // Later than this the page is opening, and making a player would cost it frames.
+                if (theme != null && load && SystemClock.uptimeMillis() - asked < THEME_LOAD_WITHIN_MS) {
+                    withContext(Dispatchers.Main) { ThemeMusicWarm.warm(context, theme) }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                Log.w(TAG, "Theme prefetch failed type=$type id=$id", error)
+            }
+        }
     }
 
     /**
@@ -119,6 +154,7 @@ class DetailsPrefetcher @Inject constructor(
 
     private companion object {
         const val TAG = "DetailsPrefetcher"
+        const val THEME_LOAD_WITHIN_MS = 120L
     }
 }
 
@@ -134,6 +170,11 @@ object DetailsPrefetch {
     fun prefetch(preview: MetaPreview) {
         val installed = prefetcher
         if (installed != null) installed.prefetch(preview) else ListedPreviews.remember(preview)
+    }
+
+    /** Looks up the theme music of a title that has been focused for a while. */
+    fun prefetchTheme(preview: MetaPreview) {
+        prefetcher?.prefetchTheme(preview, load = false)
     }
 }
 

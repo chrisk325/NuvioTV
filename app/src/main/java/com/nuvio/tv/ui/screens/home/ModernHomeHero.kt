@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -77,6 +79,8 @@ import com.nuvio.tv.ui.components.AmbientOverlay
 import com.nuvio.tv.ui.components.HomeAmbient
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.TrailerPlayer
+import com.nuvio.tv.ui.navigation.HeroOpenings
+import com.nuvio.tv.ui.navigation.shownBitmap
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -253,8 +257,22 @@ internal fun ModernHeroMediaLayer(
         displayedBackdrop?.let { HeroBackdropState.update(it) }
     }
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
+    // What each slot has drawn, for the details page to grow out of.
+    val slotPictures = remember { arrayOfNulls<Pair<String, ImageBitmap>>(2) }
+    DisposableEffect(Unit) {
+        val shown = {
+            heroMediaRect?.let { rect ->
+                val picture = slotPictures[activeSlot]
+                HeroOpenings.Shown(picture?.second, picture?.first, rect)
+            }
+        }
+        HeroOpenings.hero = shown
+        onDispose { if (HeroOpenings.hero === shown) HeroOpenings.hero = null }
+    }
     Box(
         modifier = modifier.onGloballyPositioned { coordinates ->
+            // While it grows into the details page it is on its way out of here.
+            if (HeroOpenings.current != null) return@onGloballyPositioned
             val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
             if (heroMediaRect != rect) heroMediaRect = rect
         }
@@ -271,6 +289,7 @@ internal fun ModernHeroMediaLayer(
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         alpha = (1f - backdropBlend.value) * (1f - transitionProgressState.value)
                     },
+                onSuccess = { slotPictures[0] = it.result.request.data.toString() to it.result.image.shownBitmap() },
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopEnd
             )
@@ -286,6 +305,7 @@ internal fun ModernHeroMediaLayer(
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         alpha = backdropBlend.value * (1f - transitionProgressState.value)
                     },
+                onSuccess = { slotPictures[1] = it.result.request.data.toString() to it.result.image.shownBitmap() },
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopEnd
             )
