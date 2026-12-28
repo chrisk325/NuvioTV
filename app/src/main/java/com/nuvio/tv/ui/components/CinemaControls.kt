@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,8 +43,23 @@ internal class CinemaEntrance(private val scope: CoroutineScope) {
 
     fun progress(part: String): Animatable<Float, AnimationVector1D> = parts.getOrPut(part) { Animatable(0f) }
 
+    private var moving by mutableIntStateOf(0)
+
+    /** Something can still be seen coming in, so this is no time for heavy work. */
+    val isMoving: Boolean get() = moving > 0
+
     fun start(part: String, order: Int) {
-        if (started.add(part)) scope.launch { progress(part).animateTo(1f, cinemaEnterSpec(order)) }
+        if (!started.add(part)) return
+        moving++
+        scope.launch {
+            var seen = true
+            progress(part).animateTo(1f, cinemaEnterSpec(order)) {
+                if (seen && value > 0.9f) {
+                    seen = false
+                    moving--
+                }
+            }
+        }
     }
 }
 

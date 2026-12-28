@@ -79,7 +79,7 @@ import com.nuvio.tv.ui.components.AmbientOverlay
 import com.nuvio.tv.ui.components.HomeAmbient
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.TrailerPlayer
-import com.nuvio.tv.ui.navigation.HeroOpenings
+import com.nuvio.tv.ui.navigation.HeroReuse
 import com.nuvio.tv.ui.navigation.shownBitmap
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -257,22 +257,15 @@ internal fun ModernHeroMediaLayer(
         displayedBackdrop?.let { HeroBackdropState.update(it) }
     }
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
-    // What each slot has drawn, for the details page to grow out of.
+    // What each slot has drawn, for the details page to open with.
     val slotPictures = remember { arrayOfNulls<Pair<String, ImageBitmap>>(2) }
     DisposableEffect(Unit) {
-        val shown = {
-            heroMediaRect?.let { rect ->
-                val picture = slotPictures[activeSlot]
-                HeroOpenings.Shown(picture?.second, picture?.first, rect)
-            }
-        }
-        HeroOpenings.hero = shown
-        onDispose { if (HeroOpenings.hero === shown) HeroOpenings.hero = null }
+        val shown = { slotPictures[activeSlot] }
+        HeroReuse.shown = shown
+        onDispose { if (HeroReuse.shown === shown) HeroReuse.shown = null }
     }
     Box(
         modifier = modifier.onGloballyPositioned { coordinates ->
-            // While it grows into the details page it is on its way out of here.
-            if (HeroOpenings.current != null) return@onGloballyPositioned
             val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
             if (heroMediaRect != rect) heroMediaRect = rect
         }

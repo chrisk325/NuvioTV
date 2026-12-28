@@ -663,11 +663,14 @@ internal fun MetaDetailsScreen(
     // Details that arrive during a slide wait for its end: building the page would make it stutter.
     val loadingShown = remember { booleanArrayOf(true) }
     val heldBySlide by remember { derivedStateOf { paging.value != 0f && loadingShown[0] } }
-    val showLoading = uiState.isLoading || heldBySlide
-    loadingShown[0] = showLoading
-
     val entranceScope = rememberCoroutineScope()
     val entrance = remember { com.nuvio.tv.ui.components.CinemaEntrance(entranceScope) }
+    // So do details that arrive while the words Home's hero knew are still fading in.
+    val wordsKnown = com.nuvio.tv.ui.navigation.LocalKnownArtworkReady.current != null
+    val heldByWords by remember { derivedStateOf { wordsKnown && loadingShown[0] && entrance.isMoving } }
+    val showLoading = uiState.isLoading || heldBySlide || heldByWords
+    loadingShown[0] = showLoading
+
     val rootBackgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background
     Box(
