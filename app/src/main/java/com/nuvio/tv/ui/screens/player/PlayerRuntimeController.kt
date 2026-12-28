@@ -832,16 +832,16 @@ class PlayerRuntimeController(
     // Baked-in letterbox of the current stream (see PlayerLetterboxCrop).
     internal var letterboxKey: LetterboxKey? = null
     internal var letterboxPictureAspect: Float? = null
-    // The black bar button (see PlayerBlackBarZoom).
+    // The zoom switcher (see PlayerBlackBarZoom).
     internal var blackBarKey: LetterboxKey? = null
     internal var blackBarPictureAspect: Float? = null
-    /** Scale over Fit the video is shown at while the button is on; null when it is off. */
-    internal var blackBarScale: Float? = null
-    /** Set while bars are zoomed away: the video is shown in a [BlackBarTexture]. */
+    /** Scale over Fit the video is shown at while a zoom mode is on; null when it is off. */
+    internal var blackBarScale: AspectScale? = null
+    /** Set while the video is zoomed: the video is shown in a [BlackBarTexture]. */
     internal var blackBarOnTexture: Boolean = false
-    /** The button took tunneling off for the playing stream; a tunneled decoder needs a SurfaceView. */
+    /** A zoom mode took tunneling off for the playing stream; a tunneled decoder needs a SurfaceView. */
     internal var blackBarTunnelingOff: Boolean = false
-    /** The button was just pressed and the user has not been told the outcome. */
+    /** Removing black bars was just picked and the user has not been told the outcome. */
     internal var blackBarAnswerPending: Boolean = false
     /** Reads the Dolby Vision L5 letterbox of the stream the current player extracts. */
     @Volatile internal var dolbyVisionActiveAreaProbe: com.nuvio.tv.core.player.DolbyVisionActiveAreaProbe? = null
@@ -913,7 +913,7 @@ class PlayerRuntimeController(
         observeTorrentSettings()
         observeStreamBadgeSettings()
         observeDeviceLocalAspectMode()
-        observeDeviceLocalBlackBarZoom()
+        observeDeviceLocalZoomMode()
         observeDeviceLocalTransparentLetterbox()
         observeDeviceLocalTunneledSurfaceFill()
         observeDeviceLocalKeepZoomInsideScreen()

@@ -108,7 +108,8 @@ internal class CinemaPlayerActions(
     val more: () -> Unit,
     val setSpeed: (Float) -> Unit,
     val aspect: () -> Unit,
-    val blackBars: () -> Unit,
+    /** Steps the zoom mode by +1 or -1. */
+    val zoomMode: (Int) -> Unit,
     val switchEngine: () -> Unit,
     val external: (() -> Unit)?,
     val streamInfo: () -> Unit,
@@ -380,13 +381,6 @@ private fun RoundButtons(
             )
         }
         RoundButton(
-            CinemaGlyphs.BlackBars,
-            stringResource(if (uiState.blackBarZoom) R.string.cd_show_black_bars else R.string.cd_remove_black_bars),
-            actions.blackBars,
-            keys,
-            open = uiState.blackBarZoom
-        )
-        RoundButton(
             CinemaGlyphs.More,
             stringResource(R.string.cd_more_actions),
             actions.more,
@@ -456,6 +450,11 @@ internal fun CinemaMoreMenu(
             detail = stringResource(uiState.aspectMode.labelResId),
             onClick = actions.aspect
         )
+        rows += CinemaMenuRow.Stepper(
+            "zoom",
+            stringResource(R.string.cinema_player_zoom_mode),
+            stringResource(uiState.zoomMode.labelResId)
+        ) { direction, repeat -> if (repeat == 0) actions.zoomMode(direction) }
         command("stream", stringResource(R.string.cinema_player_stream_details), action = actions.streamInfo)
         actions.party?.let {
             val state = if (partyActive) stringResource(R.string.subtitle_style_on) else null

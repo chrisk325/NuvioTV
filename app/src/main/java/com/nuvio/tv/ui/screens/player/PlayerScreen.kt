@@ -1811,7 +1811,7 @@ fun PlayerScreen(
                     Log.d("PlayerScreen", "onToggleAspectRatio called - dispatching event")
                     viewModel.onEvent(PlayerEvent.OnToggleAspectRatio)
                 },
-                onToggleBlackBars = { viewModel.onEvent(PlayerEvent.OnToggleBlackBarZoom) },
+                onCycleZoomMode = { viewModel.onEvent(PlayerEvent.OnCycleZoomMode(it)) },
                 onSwitchPlayerEngine = { viewModel.onEvent(PlayerEvent.OnSwitchInternalPlayerEngine) },
                 onReportPlaybackIssue = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
                 onToggleMoreActions = {
@@ -2702,9 +2702,9 @@ private fun PlayerRuntimeController.keystoneZoomRequest(keepZoomInsideScreen: Bo
 private fun PlayerView.syncExoSurfaceLayout(
     tunnelingEnabled: Boolean,
     aspectMode: AspectMode,
-    /** Set while the black bar button is on: the video is laid out as Fit and scaled by this. */
-    blackBarScale: Float?,
-    /** The bars are being zoomed away, so the video belongs in a texture that cannot leave the screen. */
+    /** Set while a zoom mode is on: the video is laid out as Fit and scaled by this. */
+    blackBarScale: AspectScale?,
+    /** The video is being zoomed, so the video belongs in a texture that cannot leave the screen. */
     blackBarOnTexture: Boolean,
     keystoneZoomEffect: KeystoneZoomEffect?,
     onNeedsKeystoneZoom: (() -> Unit)?,
@@ -2725,7 +2725,11 @@ private fun PlayerView.syncExoSurfaceLayout(
         letterboxFrameFraction(aspectMode, videoAspect, pictureAspect, viewAspect)
     } else {
         aspectModeVideoFraction(aspectMode, videoAspect, viewAspect).let {
-            if (blackBarScale != null) AspectScale(it.scaleX * blackBarScale, it.scaleY * blackBarScale) else it
+            if (blackBarScale != null) {
+                AspectScale(it.scaleX * blackBarScale.scaleX, it.scaleY * blackBarScale.scaleY)
+            } else {
+                it
+            }
         }
     }
     val exoPlayer = player as? ExoPlayer
@@ -2802,8 +2806,8 @@ private fun PlayerView.syncExoSurfaceLayout(
     if (blackBarScale != null && !compositorZoom && keystoneZoomEffect == null) {
         // Scaled as a view, like a trailer.
         findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)?.let {
-            it.scaleX = blackBarScale
-            it.scaleY = blackBarScale
+            it.scaleX = blackBarScale.scaleX
+            it.scaleY = blackBarScale.scaleY
         }
     }
     setTag(
@@ -3204,7 +3208,7 @@ private fun PlayerControlsOverlay(
     onShowSpeedDialog: () -> Unit,
     onShowDiscTitles: () -> Unit,
     onToggleAspectRatio: () -> Unit,
-    onToggleBlackBars: () -> Unit,
+    onCycleZoomMode: (Int) -> Unit,
     onSwitchPlayerEngine: () -> Unit,
     onReportPlaybackIssue: () -> Unit,
     onToggleMoreActions: () -> Unit,
@@ -3333,7 +3337,7 @@ private fun PlayerControlsOverlay(
                 more = onToggleMoreActions,
                 setSpeed = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 aspect = onToggleAspectRatio,
-                blackBars = onToggleBlackBars,
+                zoomMode = onCycleZoomMode,
                 switchEngine = { showEngineSwitchConfirm = true },
                 external = onOpenInExternalPlayer,
                 streamInfo = onShowStreamInfo,
@@ -3613,18 +3617,6 @@ private fun PlayerControlsOverlay(
                         )
                     }
 
-                    ControlButton(
-                        icon = CinemaGlyphs.BlackBars,
-                        contentDescription = stringResource(
-                            if (uiState.blackBarZoom) R.string.cd_show_black_bars else R.string.cd_remove_black_bars
-                        ),
-                        onClick = onToggleBlackBars,
-                        upFocusRequester = progressUpTarget,
-                        onDownKey = onHideControls,
-                        onFocused = onResetHideTimer,
-                        contentColor = if (uiState.blackBarZoom) NuvioTheme.colors.Secondary else Color.White
-                    )
-
                     AnimatedVisibility(
                         visible = uiState.showMoreDialog,
                         enter = slideInHorizontally(
@@ -3660,6 +3652,22 @@ private fun PlayerControlsOverlay(
                                 upFocusRequester = progressUpTarget,
                                 onDownKey = onHideControls,
                                 onFocused = onResetHideTimer
+                            )
+                            ControlButton(
+                                icon = CinemaGlyphs.BlackBars,
+                                contentDescription = stringResource(
+                                    R.string.cd_zoom_mode,
+                                    stringResource(uiState.zoomMode.labelResId)
+                                ),
+                                onClick = { onCycleZoomMode(1) },
+                                upFocusRequester = progressUpTarget,
+                                onDownKey = onHideControls,
+                                onFocused = onResetHideTimer,
+                                contentColor = if (uiState.zoomMode != PlayerZoomMode.OFF) {
+                                    NuvioTheme.colors.Secondary
+                                } else {
+                                    Color.White
+                                }
                             )
                             ControlButton(
                                 icon = CinemaGlyphs.Swap,
