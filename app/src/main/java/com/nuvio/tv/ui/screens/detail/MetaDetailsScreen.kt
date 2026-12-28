@@ -817,8 +817,7 @@ internal fun MetaDetailsScreen(
                 false
             }
     ) {
-        // Words already on the page when its details arrive do not come in again.
-        CompositionLocalProvider(com.nuvio.tv.ui.components.LocalCinemaEntrance provides entrance) { when {
+        when {
             showLoading -> {
                 val loadingTrailerUrl = uiState.trailerUrl?.takeIf {
                     uiState.isTrailerPlaying || uiState.isBackgroundTrailerPlaying
@@ -861,23 +860,26 @@ internal fun MetaDetailsScreen(
                     PlaybackHandoffBackdrop(backdropUrl = heroBackdropUrl)
                 } else if (cinemaMotion != null) {
                     val known by viewModel.detailsSoFar.collectAsStateWithLifecycle()
-                    CinemaLoadingPage(
-                        loadingBackdropUrl, neighbours, cinemaMotion,
-                        words = known?.takeUnless { uiState.isTrailerPlaying && loadingTrailerRendering }?.let { details ->
-                            @Composable {
-                                // The ratings the page starts with as well.
-                                val ratings = heroHandoff?.preview?.mdbListRatings?.takeIf { !it.isEmpty() }
-                                CinemaLoadingWords(
-                                    meta = details,
-                                    ratings = ratings,
-                                    ratingOrder = uiState.mdbListRatingOrder,
-                                    showRatings = ratings == null && uiState.overallRatingsVisibility
-                                        .showStandardDetailRatings(uiState.isMdbListRatingsActive),
-                                    showFullReleaseDate = uiState.showFullReleaseDate
-                                )
+                    // Words already on the page when its details arrive do not come in again.
+                    CompositionLocalProvider(com.nuvio.tv.ui.components.LocalCinemaEntrance provides entrance) {
+                        CinemaLoadingPage(
+                            loadingBackdropUrl, neighbours, cinemaMotion,
+                            words = known?.takeUnless { uiState.isTrailerPlaying && loadingTrailerRendering }?.let { details ->
+                                @Composable {
+                                    // The ratings the page starts with as well.
+                                    val ratings = heroHandoff?.preview?.mdbListRatings?.takeIf { !it.isEmpty() }
+                                    CinemaLoadingWords(
+                                        meta = details,
+                                        ratings = ratings,
+                                        ratingOrder = uiState.mdbListRatingOrder,
+                                        showRatings = ratings == null && uiState.overallRatingsVisibility
+                                            .showStandardDetailRatings(uiState.isMdbListRatingsActive),
+                                        showFullReleaseDate = uiState.showFullReleaseDate
+                                    )
+                                }
                             }
-                        }
-                    ) { loadingBackdropAlpha }
+                        ) { loadingBackdropAlpha }
+                    }
                 } else {
                     if (!loadingBackdropUrl.isNullOrBlank()) {
                         val localContext = LocalContext.current
@@ -1091,261 +1093,263 @@ internal fun MetaDetailsScreen(
                 if (playOnLoad && !playOnLoadReturnContentRevealed) {
                     PlaybackHandoffBackdrop(backdropUrl = heroBackdropUrl ?: meta.backdropUrl)
                 }
-                MetaDetailsContent(
-                    modifier = Modifier.graphicsLayer {
-                        alpha = playOnLoadReturnContentAlpha
-                    },
-                    drawBackground = playOnLoad && !playOnLoadReturnContentRevealed,
-                    heroBackdropUrl = heroBackdropUrl ?: viewModel.heroHandoff?.backdropUrl,
-                    heroHandoff = viewModel.heroHandoff,
-                    cinemaMotion = cinemaMotion,
-                    neighbours = neighbours,
-                    onRowsUp = { rowsUp = it },
-                    scrollTopToken = scrollTopToken,
-                    onScrolledTop = { restorePlayFocusAfterTrailerBackToken += 1 },
-                    meta = meta,
-                    detailReturnEpisodeFocusRequest = DetailReturnEpisodeFocusRequest(
-                        season = returnFocusSeason,
-                        episode = returnFocusEpisode
-                    ),
-                    onDetailReturnEpisodeFocusConsumed = onReturnFocusConsumed,
-                    lastFocusedEpisodeIdBySeason = viewModel.lastFocusedEpisodeIdBySeason,
-                    heroRestoreToken = heroRestoreToken,
-                    seasons = uiState.seasons,
-                    selectedSeason = uiState.selectedSeason,
-                    episodesForSeason = uiState.episodesForSeason,
-                    isInLibrary = uiState.isInLibrary,
-                    librarySourceMode = uiState.librarySourceMode,
-                    nextToWatch = uiState.nextToWatch,
-                    episodeProgressMap = uiState.episodeProgressMap,
-                    watchedEpisodes = uiState.watchedEpisodes,
-                    episodeWatchedPendingKeys = uiState.episodeWatchedPendingKeys,
-                    blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
-                    seasonPostersEnabled = uiState.seasonPostersEnabled,
-                    randomEpisodeEnabled = uiState.randomEpisodeEnabled,
-                    episodeShuffle = uiState.episodeShuffle,
-                    shufflePoolEmpty = uiState.shufflePoolEmpty,
-                    onEpisodeShuffleChange = viewModel::setEpisodeShuffle,
-                    episodeOptionsOverlayStyle = uiState.episodeOptionsOverlayStyle,
-                    showFullReleaseDate = uiState.showFullReleaseDate,
-                    overallRatingsVisibility = uiState.overallRatingsVisibility,
-                    detailImdbRatingsVisibility = uiState.detailImdbRatingsVisibility,
-                    isMovieWatched = uiState.isMovieWatched,
-                    isMovieWatchedPending = uiState.isMovieWatchedPending,
-                    moreLikeThis = uiState.moreLikeThis,
-                    moreLikeThisSource = uiState.moreLikeThisSource,
-                    posterCardCornerRadiusDp = posterCardCornerRadiusDp,
-                    detailRowCardSize = detailRowCardSize,
-                    collection = uiState.collection,
-                    collectionName = uiState.collectionName,
-                    relatedWatchedStatus = uiState.relatedWatchedStatus,
-                    episodeImdbRatings = uiState.episodeImdbRatings,
-                    isEpisodeRatingsLoading = uiState.isEpisodeRatingsLoading,
-                    episodeRatingsError = uiState.episodeRatingsError,
-                    // The home hero's ratings stand in until the page's own have loaded.
-                    mdbListRatings = uiState.mdbListRatings
-                        ?: viewModel.heroHandoff?.preview?.mdbListRatings?.takeIf { !it.isEmpty() },
-                    mdbListRatingOrder = uiState.mdbListRatingOrder,
-                    isMdbListRatingsActive = uiState.isMdbListRatingsActive,
-                    tmdbRating = uiState.tmdbRating,
-                    comments = uiState.comments,
-                    commentsCurrentPage = uiState.commentsCurrentPage,
-                    commentsPageCount = uiState.commentsPageCount,
-                    isCommentsLoading = uiState.isCommentsLoading,
-                    isCommentsLoadingMore = uiState.isCommentsLoadingMore,
-                    commentsError = uiState.commentsError,
-                    shouldShowCommentsSection = uiState.shouldShowCommentsSection,
-                    commentsMode = uiState.commentsMode,
-                    commentsEpisodeTarget = uiState.commentsEpisodeTarget,
-                    selectedComment = uiState.selectedComment,
-                    onSeasonSelected = { viewModel.onEvent(MetaDetailsEvent.OnSeasonSelected(it)) },
-                    onEpisodeClick = playEpisode,
-                    onEpisodeManualPlayClick = playEpisodeManually,
-                    onPlayClick = playTitle,
-                    onPlayManuallyClick = playTitleManually,
-                    onEpisodeStartFromBeginningClick = onEpisodeStartFromBeginningClick@{ video ->
-                        if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {
-                            Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
-                            return@onEpisodeStartFromBeginningClick
-                        }
-                        onPlayStartFromBeginningClick(
-                            video.id,
-                            meta.apiType,
-                            meta.id,
-                            meta.name,
-                            video.thumbnail ?: meta.poster,
-                            meta.backdropUrl,
-                            meta.logo,
-                            video.season,
-                            video.episode,
-                            video.title,
-                            null,
-                            null,
-                            video.runtime,
-                            meta.resolveContentLanguage()
-                        )
-                    },
-                    onPlayStartFromBeginningClick = onPlayStartFromBeginningClick@{ videoId ->
-                        if (!playbackAvailability.canStream(meta.apiType, videoId, meta.id)) {
-                            Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
-                            return@onPlayStartFromBeginningClick
-                        }
-                        onPlayStartFromBeginningClick(
-                            videoId,
-                            meta.apiType,
-                            meta.id,
-                            meta.name,
-                            meta.poster,
-                            meta.backdropUrl,
-                            meta.logo,
-                            null,
-                            null,
-                            null,
-                            genresString,
-                            yearString,
-                            null,
-                            meta.resolveContentLanguage()
-                        )
-                    },
-                    showManualPlayOption = effectiveAutoplayEnabled,
-                    onPlayButtonFocused = { viewModel.onEvent(MetaDetailsEvent.OnPlayButtonFocused) },
-                    onToggleLibrary = { viewModel.onEvent(MetaDetailsEvent.OnToggleLibrary) },
-                    onLibraryLongPress = { viewModel.onEvent(MetaDetailsEvent.OnLibraryLongPress) },
-                    onToggleMovieWatched = { viewModel.onEvent(MetaDetailsEvent.OnToggleMovieWatched) },
-                    onToggleEpisodeWatched = { video ->
-                        viewModel.onEvent(MetaDetailsEvent.OnToggleEpisodeWatched(video))
-                    },
-                    onMarkSeasonWatched = { season ->
-                        viewModel.onEvent(MetaDetailsEvent.OnMarkSeasonWatched(season))
-                    },
-                    onMarkSeasonUnwatched = { season ->
-                        viewModel.onEvent(MetaDetailsEvent.OnMarkSeasonUnwatched(season))
-                    },
-                    onMarkPreviousEpisodesWatched = { video ->
-                        viewModel.onEvent(MetaDetailsEvent.OnMarkPreviousEpisodesWatched(video))
-                    },
-                    onMarkPreviousSeasonsWatched = { season ->
-                        viewModel.onEvent(MetaDetailsEvent.OnMarkPreviousSeasonsWatched(season))
-                    },
-                    isSeasonFullyWatched = { season ->
-                        viewModel.isSeasonFullyWatched(season)
-                    },
-                    trailerUrl = uiState.trailerUrl,
-                    trailerAudioUrl = uiState.trailerAudioUrl,
-                    isTrailerPlaying = uiState.isTrailerPlaying,
-                    isBackgroundTrailerPlaying = uiState.isBackgroundTrailerPlaying,
-                    pauseBackgroundTrailerOnScroll = uiState.pauseBackgroundTrailerOnScroll,
-                    isTrailerPaused = isTrailerPaused,
-                    isTrailerMuted = uiState.isTrailerMuted,
-                    showTrailerControls = uiState.showTrailerControls,
-                    hideLogoDuringTrailer = uiState.hideLogoDuringTrailer,
-                    trailerButtonEnabled = uiState.trailerButtonEnabled,
-                    isSharedTrailerOverlayVisible = uiState.isSharedTrailerOverlayVisible,
-                    isSharedTrailerLoading = uiState.isSharedTrailerLoading,
-                    sharedTrailerUrl = uiState.sharedTrailerUrl,
-                    sharedTrailerAudioUrl = uiState.sharedTrailerAudioUrl,
-                    sharedTrailerErrorMessage = uiState.sharedTrailerErrorMessage,
-                    selectedSharedTrailer = uiState.selectedSharedTrailer,
-                    trailerSeekToken = trailerSeekToken,
-                    trailerSeekDeltaMs = trailerSeekDeltaMs,
-                    onTrailerControlKey = { keyCode, action, repeatCount ->
-                        if (!uiState.showTrailerControls || !uiState.isTrailerPlaying) {
-                            false
-                        } else if (action != KeyEvent.ACTION_DOWN) {
-                            false
-                        } else {
-                            val seekStepMs = when {
-                                repeatCount >= 12 -> 12_000L
-                                repeatCount >= 6 -> 8_000L
-                                repeatCount >= 2 -> 5_000L
-                                else -> 3_000L
+                CompositionLocalProvider(com.nuvio.tv.ui.components.LocalCinemaEntrance provides entrance) {
+                    MetaDetailsContent(
+                        modifier = Modifier.graphicsLayer {
+                            alpha = playOnLoadReturnContentAlpha
+                        },
+                        drawBackground = playOnLoad && !playOnLoadReturnContentRevealed,
+                        heroBackdropUrl = heroBackdropUrl ?: viewModel.heroHandoff?.backdropUrl,
+                        heroHandoff = viewModel.heroHandoff,
+                        cinemaMotion = cinemaMotion,
+                        neighbours = neighbours,
+                        onRowsUp = { rowsUp = it },
+                        scrollTopToken = scrollTopToken,
+                        onScrolledTop = { restorePlayFocusAfterTrailerBackToken += 1 },
+                        meta = meta,
+                        detailReturnEpisodeFocusRequest = DetailReturnEpisodeFocusRequest(
+                            season = returnFocusSeason,
+                            episode = returnFocusEpisode
+                        ),
+                        onDetailReturnEpisodeFocusConsumed = onReturnFocusConsumed,
+                        lastFocusedEpisodeIdBySeason = viewModel.lastFocusedEpisodeIdBySeason,
+                        heroRestoreToken = heroRestoreToken,
+                        seasons = uiState.seasons,
+                        selectedSeason = uiState.selectedSeason,
+                        episodesForSeason = uiState.episodesForSeason,
+                        isInLibrary = uiState.isInLibrary,
+                        librarySourceMode = uiState.librarySourceMode,
+                        nextToWatch = uiState.nextToWatch,
+                        episodeProgressMap = uiState.episodeProgressMap,
+                        watchedEpisodes = uiState.watchedEpisodes,
+                        episodeWatchedPendingKeys = uiState.episodeWatchedPendingKeys,
+                        blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
+                        seasonPostersEnabled = uiState.seasonPostersEnabled,
+                        randomEpisodeEnabled = uiState.randomEpisodeEnabled,
+                        episodeShuffle = uiState.episodeShuffle,
+                        shufflePoolEmpty = uiState.shufflePoolEmpty,
+                        onEpisodeShuffleChange = viewModel::setEpisodeShuffle,
+                        episodeOptionsOverlayStyle = uiState.episodeOptionsOverlayStyle,
+                        showFullReleaseDate = uiState.showFullReleaseDate,
+                        overallRatingsVisibility = uiState.overallRatingsVisibility,
+                        detailImdbRatingsVisibility = uiState.detailImdbRatingsVisibility,
+                        isMovieWatched = uiState.isMovieWatched,
+                        isMovieWatchedPending = uiState.isMovieWatchedPending,
+                        moreLikeThis = uiState.moreLikeThis,
+                        moreLikeThisSource = uiState.moreLikeThisSource,
+                        posterCardCornerRadiusDp = posterCardCornerRadiusDp,
+                        detailRowCardSize = detailRowCardSize,
+                        collection = uiState.collection,
+                        collectionName = uiState.collectionName,
+                        relatedWatchedStatus = uiState.relatedWatchedStatus,
+                        episodeImdbRatings = uiState.episodeImdbRatings,
+                        isEpisodeRatingsLoading = uiState.isEpisodeRatingsLoading,
+                        episodeRatingsError = uiState.episodeRatingsError,
+                        // The home hero's ratings stand in until the page's own have loaded.
+                        mdbListRatings = uiState.mdbListRatings
+                            ?: viewModel.heroHandoff?.preview?.mdbListRatings?.takeIf { !it.isEmpty() },
+                        mdbListRatingOrder = uiState.mdbListRatingOrder,
+                        isMdbListRatingsActive = uiState.isMdbListRatingsActive,
+                        tmdbRating = uiState.tmdbRating,
+                        comments = uiState.comments,
+                        commentsCurrentPage = uiState.commentsCurrentPage,
+                        commentsPageCount = uiState.commentsPageCount,
+                        isCommentsLoading = uiState.isCommentsLoading,
+                        isCommentsLoadingMore = uiState.isCommentsLoadingMore,
+                        commentsError = uiState.commentsError,
+                        shouldShowCommentsSection = uiState.shouldShowCommentsSection,
+                        commentsMode = uiState.commentsMode,
+                        commentsEpisodeTarget = uiState.commentsEpisodeTarget,
+                        selectedComment = uiState.selectedComment,
+                        onSeasonSelected = { viewModel.onEvent(MetaDetailsEvent.OnSeasonSelected(it)) },
+                        onEpisodeClick = playEpisode,
+                        onEpisodeManualPlayClick = playEpisodeManually,
+                        onPlayClick = playTitle,
+                        onPlayManuallyClick = playTitleManually,
+                        onEpisodeStartFromBeginningClick = onEpisodeStartFromBeginningClick@{ video ->
+                            if (!playbackAvailability.canStream(meta.apiType, video.id, meta.id, video)) {
+                                Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
+                                return@onEpisodeStartFromBeginningClick
                             }
-                            when (keyCode) {
-                                KeyEvent.KEYCODE_DPAD_CENTER,
-                                KeyEvent.KEYCODE_ENTER,
-                                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                    isTrailerPaused = !isTrailerPaused
-                                    trailerSeekOverlayVisible = true
-                                    true
-                                }
-                                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                                    isTrailerPaused = !isTrailerPaused
-                                    true
-                                }
-                                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                                    isTrailerPaused = true
-                                    true
-                                }
-                                KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                                    isTrailerPaused = false
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_UP -> {
-                                    trailerSeekOverlayVisible = true
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    trailerSeekOverlayVisible = false
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                    trailerSeekDeltaMs = -seekStepMs
-                                    trailerSeekToken += 1
-                                    trailerSeekOverlayVisible = true
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                    trailerSeekDeltaMs = seekStepMs
-                                    trailerSeekToken += 1
-                                    trailerSeekOverlayVisible = true
-                                    true
-                                }
-                                else -> false
+                            onPlayStartFromBeginningClick(
+                                video.id,
+                                meta.apiType,
+                                meta.id,
+                                meta.name,
+                                video.thumbnail ?: meta.poster,
+                                meta.backdropUrl,
+                                meta.logo,
+                                video.season,
+                                video.episode,
+                                video.title,
+                                null,
+                                null,
+                                video.runtime,
+                                meta.resolveContentLanguage()
+                            )
+                        },
+                        onPlayStartFromBeginningClick = onPlayStartFromBeginningClick@{ videoId ->
+                            if (!playbackAvailability.canStream(meta.apiType, videoId, meta.id)) {
+                                Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
+                                return@onPlayStartFromBeginningClick
                             }
-                        }
-                    },
-                    onTrailerProgressChanged = onTrailerProgressChanged,
-                    onTrailerEnded = {
-                        restorePlayFocusAfterTrailerBackToken += 1
-                        isTrailerPaused = false
-                        viewModel.onEvent(MetaDetailsEvent.OnTrailerEnded)
-                    },
-                    onToggleTrailerSound = { viewModel.onEvent(MetaDetailsEvent.OnToggleTrailerSound) },
-                    onTrailerButtonClick = { viewModel.onEvent(MetaDetailsEvent.OnTrailerButtonClick) },
-                    onSharedTrailerSelected = { viewModel.onEvent(MetaDetailsEvent.OnSharedTrailerSelected(it)) },
-                    onDismissSharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnDismissSharedTrailer) },
-                    onRetrySharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnRetrySharedTrailer) },
-                    onRetryComments = { viewModel.onEvent(MetaDetailsEvent.OnRetryComments) },
-                    onLoadMoreComments = { viewModel.onEvent(MetaDetailsEvent.OnLoadMoreComments) },
-                    onCommentsModeSelected = { viewModel.onEvent(MetaDetailsEvent.OnCommentsModeSelected(it)) },
-                    onCommentsEpisodeSelected = { viewModel.onEvent(MetaDetailsEvent.OnCommentsEpisodeSelected(it)) },
-                    onCommentClick = {
-                        commentOverlayDirection = 0
-                        viewModel.onEvent(MetaDetailsEvent.OnCommentSelected(it))
-                    },
-                    onShowPreviousComment = {
-                        commentOverlayDirection = -1
-                        viewModel.onEvent(MetaDetailsEvent.OnAdvanceCommentOverlay(direction = -1))
-                    },
-                    onShowNextComment = {
-                        commentOverlayDirection = 1
-                        viewModel.onEvent(MetaDetailsEvent.OnAdvanceCommentOverlay(direction = 1))
-                    },
-                    onDismissCommentOverlay = {
-                        commentOverlayDirection = 0
-                        viewModel.onEvent(MetaDetailsEvent.OnDismissCommentOverlay)
-                    },
-                    commentOverlayDirection = commentOverlayDirection,
-                    restorePlayFocusAfterTrailerBackToken = restorePlayFocusAfterTrailerBackToken,
-                    restoreSharedTrailerFocusToken = restoreSharedTrailerFocusToken,
-                    onSharedTrailerFocusRestored = { restoreSharedTrailerFocusToken = 0 },
-                    onNavigateToCastDetail = onNavigateToCastDetail,
-                    onNavigateToTmdbEntityBrowse = onNavigateToTmdbEntityBrowse,
-                    onNavigateToDetail = onNavigateToDetail,
-                    onPosterLongPress = { item -> viewModel.posterOptions.show(item, null) }
-                )
+                            onPlayStartFromBeginningClick(
+                                videoId,
+                                meta.apiType,
+                                meta.id,
+                                meta.name,
+                                meta.poster,
+                                meta.backdropUrl,
+                                meta.logo,
+                                null,
+                                null,
+                                null,
+                                genresString,
+                                yearString,
+                                null,
+                                meta.resolveContentLanguage()
+                            )
+                        },
+                        showManualPlayOption = effectiveAutoplayEnabled,
+                        onPlayButtonFocused = { viewModel.onEvent(MetaDetailsEvent.OnPlayButtonFocused) },
+                        onToggleLibrary = { viewModel.onEvent(MetaDetailsEvent.OnToggleLibrary) },
+                        onLibraryLongPress = { viewModel.onEvent(MetaDetailsEvent.OnLibraryLongPress) },
+                        onToggleMovieWatched = { viewModel.onEvent(MetaDetailsEvent.OnToggleMovieWatched) },
+                        onToggleEpisodeWatched = { video ->
+                            viewModel.onEvent(MetaDetailsEvent.OnToggleEpisodeWatched(video))
+                        },
+                        onMarkSeasonWatched = { season ->
+                            viewModel.onEvent(MetaDetailsEvent.OnMarkSeasonWatched(season))
+                        },
+                        onMarkSeasonUnwatched = { season ->
+                            viewModel.onEvent(MetaDetailsEvent.OnMarkSeasonUnwatched(season))
+                        },
+                        onMarkPreviousEpisodesWatched = { video ->
+                            viewModel.onEvent(MetaDetailsEvent.OnMarkPreviousEpisodesWatched(video))
+                        },
+                        onMarkPreviousSeasonsWatched = { season ->
+                            viewModel.onEvent(MetaDetailsEvent.OnMarkPreviousSeasonsWatched(season))
+                        },
+                        isSeasonFullyWatched = { season ->
+                            viewModel.isSeasonFullyWatched(season)
+                        },
+                        trailerUrl = uiState.trailerUrl,
+                        trailerAudioUrl = uiState.trailerAudioUrl,
+                        isTrailerPlaying = uiState.isTrailerPlaying,
+                        isBackgroundTrailerPlaying = uiState.isBackgroundTrailerPlaying,
+                        pauseBackgroundTrailerOnScroll = uiState.pauseBackgroundTrailerOnScroll,
+                        isTrailerPaused = isTrailerPaused,
+                        isTrailerMuted = uiState.isTrailerMuted,
+                        showTrailerControls = uiState.showTrailerControls,
+                        hideLogoDuringTrailer = uiState.hideLogoDuringTrailer,
+                        trailerButtonEnabled = uiState.trailerButtonEnabled,
+                        isSharedTrailerOverlayVisible = uiState.isSharedTrailerOverlayVisible,
+                        isSharedTrailerLoading = uiState.isSharedTrailerLoading,
+                        sharedTrailerUrl = uiState.sharedTrailerUrl,
+                        sharedTrailerAudioUrl = uiState.sharedTrailerAudioUrl,
+                        sharedTrailerErrorMessage = uiState.sharedTrailerErrorMessage,
+                        selectedSharedTrailer = uiState.selectedSharedTrailer,
+                        trailerSeekToken = trailerSeekToken,
+                        trailerSeekDeltaMs = trailerSeekDeltaMs,
+                        onTrailerControlKey = { keyCode, action, repeatCount ->
+                            if (!uiState.showTrailerControls || !uiState.isTrailerPlaying) {
+                                false
+                            } else if (action != KeyEvent.ACTION_DOWN) {
+                                false
+                            } else {
+                                val seekStepMs = when {
+                                    repeatCount >= 12 -> 12_000L
+                                    repeatCount >= 6 -> 8_000L
+                                    repeatCount >= 2 -> 5_000L
+                                    else -> 3_000L
+                                }
+                                when (keyCode) {
+                                    KeyEvent.KEYCODE_DPAD_CENTER,
+                                    KeyEvent.KEYCODE_ENTER,
+                                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                        isTrailerPaused = !isTrailerPaused
+                                        trailerSeekOverlayVisible = true
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                                        isTrailerPaused = !isTrailerPaused
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                                        isTrailerPaused = true
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                                        isTrailerPaused = false
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_UP -> {
+                                        trailerSeekOverlayVisible = true
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                        trailerSeekOverlayVisible = false
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                        trailerSeekDeltaMs = -seekStepMs
+                                        trailerSeekToken += 1
+                                        trailerSeekOverlayVisible = true
+                                        true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                        trailerSeekDeltaMs = seekStepMs
+                                        trailerSeekToken += 1
+                                        trailerSeekOverlayVisible = true
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                        },
+                        onTrailerProgressChanged = onTrailerProgressChanged,
+                        onTrailerEnded = {
+                            restorePlayFocusAfterTrailerBackToken += 1
+                            isTrailerPaused = false
+                            viewModel.onEvent(MetaDetailsEvent.OnTrailerEnded)
+                        },
+                        onToggleTrailerSound = { viewModel.onEvent(MetaDetailsEvent.OnToggleTrailerSound) },
+                        onTrailerButtonClick = { viewModel.onEvent(MetaDetailsEvent.OnTrailerButtonClick) },
+                        onSharedTrailerSelected = { viewModel.onEvent(MetaDetailsEvent.OnSharedTrailerSelected(it)) },
+                        onDismissSharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnDismissSharedTrailer) },
+                        onRetrySharedTrailer = { viewModel.onEvent(MetaDetailsEvent.OnRetrySharedTrailer) },
+                        onRetryComments = { viewModel.onEvent(MetaDetailsEvent.OnRetryComments) },
+                        onLoadMoreComments = { viewModel.onEvent(MetaDetailsEvent.OnLoadMoreComments) },
+                        onCommentsModeSelected = { viewModel.onEvent(MetaDetailsEvent.OnCommentsModeSelected(it)) },
+                        onCommentsEpisodeSelected = { viewModel.onEvent(MetaDetailsEvent.OnCommentsEpisodeSelected(it)) },
+                        onCommentClick = {
+                            commentOverlayDirection = 0
+                            viewModel.onEvent(MetaDetailsEvent.OnCommentSelected(it))
+                        },
+                        onShowPreviousComment = {
+                            commentOverlayDirection = -1
+                            viewModel.onEvent(MetaDetailsEvent.OnAdvanceCommentOverlay(direction = -1))
+                        },
+                        onShowNextComment = {
+                            commentOverlayDirection = 1
+                            viewModel.onEvent(MetaDetailsEvent.OnAdvanceCommentOverlay(direction = 1))
+                        },
+                        onDismissCommentOverlay = {
+                            commentOverlayDirection = 0
+                            viewModel.onEvent(MetaDetailsEvent.OnDismissCommentOverlay)
+                        },
+                        commentOverlayDirection = commentOverlayDirection,
+                        restorePlayFocusAfterTrailerBackToken = restorePlayFocusAfterTrailerBackToken,
+                        restoreSharedTrailerFocusToken = restoreSharedTrailerFocusToken,
+                        onSharedTrailerFocusRestored = { restoreSharedTrailerFocusToken = 0 },
+                        onNavigateToCastDetail = onNavigateToCastDetail,
+                        onNavigateToTmdbEntityBrowse = onNavigateToTmdbEntityBrowse,
+                        onNavigateToDetail = onNavigateToDetail,
+                        onPosterLongPress = { item -> viewModel.posterOptions.show(item, null) }
+                    )
+                }
             }
-        } }
+        }
 
         if (uiState.showListPicker) {
             val contentType = uiState.meta?.apiType?.lowercase().orEmpty()
