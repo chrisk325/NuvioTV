@@ -1035,7 +1035,8 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
         .takeIf { it > 0 }
 
     fun mergeItem(currentItem: MetaPreview): MetaPreview = currentItem.copy(
-        background = meta.backdropUrl ?: currentItem.backdropUrl,
+        // Its own background only: a landscape poster in its place would cover the hero in text.
+        background = meta.background?.takeIf { it.isNotBlank() } ?: currentItem.background,
         logo = meta.logo ?: currentItem.logo,
         description = meta.description ?: currentItem.description,
         imdbRating = meta.imdbRating ?: currentItem.imdbRating,
@@ -1074,7 +1075,8 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
 
 private fun HomeViewModel.updateCatalogItemArtworkOnly(itemId: String, meta: Meta) {
     fun mergeItem(currentItem: MetaPreview): MetaPreview = currentItem.copy(
-        background = meta.backdropUrl ?: currentItem.backdropUrl,
+        // Its own background only: a landscape poster in its place would cover the hero in text.
+        background = meta.background?.takeIf { it.isNotBlank() } ?: currentItem.background,
         logo = meta.logo ?: currentItem.logo
     )
 

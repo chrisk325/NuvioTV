@@ -155,7 +155,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                 .socketFactory(NoDelaySocketFactory)
                 .connectTimeout(4, TimeUnit.SECONDS)
                 .readTimeout(5, TimeUnit.SECONDS)
-                .callTimeout(8, TimeUnit.SECONDS)
+                // A connection that stalls is given up on above. One that is only slow gets the time to
+                // finish: large artwork cut off half way starts from nothing the next time.
+                .callTimeout(30, TimeUnit.SECONDS)
                 .addInterceptor(PlexArtworkInterceptor { if (::plexArtworkSigner.isInitialized) plexArtworkSigner else null })
                 .addNetworkInterceptor(PlexArtworkInterceptor.Token { if (::plexArtworkSigner.isInitialized) plexArtworkSigner else null })
                 .addInterceptor(SiloArtworkInterceptor({ if (::siloArtworkRefresher.isInitialized) siloArtworkRefresher else null }))

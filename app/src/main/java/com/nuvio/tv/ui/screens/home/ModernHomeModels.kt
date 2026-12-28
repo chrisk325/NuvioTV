@@ -180,8 +180,8 @@ internal data class ModernHeroSceneState(
     val trailerPlaybackKey: String?,
     val trailerMuted: Boolean,
     val fullScreenBackdrop: Boolean,
-    /** The picture on the title's card, shown until [heroBackdrop] has loaded. */
-    val standIn: HeroStandIn? = null
+    /** Where else the title's artwork can come from; [heroBackdrop] is the first of them. */
+    val pictures: HeroPictures? = null
 )
 
 internal data class ModernCatalogRowBuildCacheEntry(

@@ -107,8 +107,6 @@ import coil3.request.ImageRequest
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.request.transformations
-import coil3.size.Precision
-import coil3.size.Scale
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.FocusedPosterTrailerPlaybackTarget
 import com.nuvio.tv.domain.model.CardDepthSurface
@@ -1392,22 +1390,6 @@ private fun ModernCarouselCard(
         .focusRequester(focusRequester)
         .onFocusChanged {
             cardFocusedRef[0] = it.isFocused
-            if (it.isFocused) {
-                // Before the hero hears of the title, so that it has this to show at once.
-                FocusedCardPicture.show(
-                    item.key,
-                    imageModel?.takeUnless { isCollectionFolder }?.let { model ->
-                        HeroStandIn(
-                            // As the card itself draws it, so that it comes out of the memory cache.
-                            request = model.newBuilder(context.applicationContext)
-                                .scale(Scale.FILL)
-                                .precision(Precision.INEXACT)
-                                .build(),
-                            landscape = requestWidthPx > requestHeightPx
-                        )
-                    }
-                )
-            }
             collectionFocusedState?.value = it.isFocused
             onFocusStateChanged(it.isFocused)
             if (it.isFocused) {

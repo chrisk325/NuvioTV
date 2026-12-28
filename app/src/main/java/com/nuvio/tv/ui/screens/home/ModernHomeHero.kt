@@ -108,7 +108,7 @@ internal fun ModernHeroScene(
 ) {
     ModernHeroMediaLayer(
         heroBackdrop = { state().heroBackdrop },
-        heroStandIn = { state().standIn },
+        heroPictures = { state().pictures },
         enrichmentActive = { state().enrichmentActive },
         shouldPlayHeroTrailer = { state().shouldPlayTrailer },
         heroTrailerFirstFrameRendered = { state().trailerFirstFrameRendered },
@@ -139,7 +139,7 @@ internal fun ModernHeroScene(
 @Composable
 internal fun ModernHeroMediaLayer(
     heroBackdrop: () -> String?,
-    heroStandIn: () -> HeroStandIn?,
+    heroPictures: () -> HeroPictures?,
     enrichmentActive: () -> Boolean,
     shouldPlayHeroTrailer: () -> Boolean,
     heroTrailerFirstFrameRendered: () -> Boolean,
@@ -158,7 +158,7 @@ internal fun ModernHeroMediaLayer(
     val latestShouldPlayHeroTrailer = rememberUpdatedState(shouldPlayHeroTrailer)
     val latestHeroTrailerFirstFrameRendered = rememberUpdatedState(heroTrailerFirstFrameRendered)
     val latestHeroBackdrop = rememberUpdatedState(heroBackdrop)
-    val latestHeroStandIn = rememberUpdatedState(heroStandIn)
+    val latestHeroPictures = rememberUpdatedState(heroPictures)
     val latestEnrichmentActive = rememberUpdatedState(enrichmentActive)
     val shouldPlay by remember { derivedStateOf { latestShouldPlayHeroTrailer.value() } }
     val trailerRendered by remember { derivedStateOf { latestHeroTrailerFirstFrameRendered.value() } }
@@ -179,10 +179,10 @@ internal fun ModernHeroMediaLayer(
     } else {
         displayedBackdropRef[0]
     }
-    // Kept together with the backdrop it stands in for.
-    val rawStandIn by remember { derivedStateOf { latestHeroStandIn.value() } }
-    val displayedStandInRef = remember { arrayOfNulls<HeroStandIn>(1) }
-    if (rawBackdrop != null && !enriching) displayedStandInRef[0] = rawStandIn
+    // Kept together with the backdrop they belong to.
+    val rawPictures by remember { derivedStateOf { latestHeroPictures.value() } }
+    val displayedPicturesRef = remember { arrayOfNulls<HeroPictures>(1) }
+    if (rawBackdrop != null && !enriching) displayedPicturesRef[0] = rawPictures
     val imageModel = remember(
         localContext,
         displayedBackdrop,
@@ -204,11 +204,13 @@ internal fun ModernHeroMediaLayer(
     val backdropBlend = remember { Animatable(0f) }
     val backgroundImageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader()
     val latestArtworkTarget = rememberUpdatedState(
-        imageModel?.let { HeroArtworkTarget(it, displayedStandInRef[0]) }
+        remember(imageModel, displayedPicturesRef[0]) {
+            imageModel?.let { HeroArtworkTarget(it, displayedPicturesRef[0]) }
+        }
     )
     // The sharp artwork and its blurred page are made ready first and then change in one fade, so
     // the page never shows the colours of the title before. Artwork that is not here yet is not
-    // waited for: the picture on the title's card stands in until it is.
+    // waited for long: a small copy, or the title's artwork from elsewhere, comes in its place.
     LaunchedEffect(ambient, backgroundImageLoader) {
         snapshotFlow { latestArtworkTarget.value }
             .filterNotNull()
@@ -217,6 +219,10 @@ internal fun ModernHeroMediaLayer(
             .collectLatest { artwork ->
                 val model = artwork.request
                 val art = artwork.art
+                // The details page opens on the artwork that is here.
+                if (latestArtworkTarget.value?.hasSubstitute(artwork.source) == true) {
+                    HeroBackdropState.update(artwork.source.data.toString())
+                }
                 // A fade the new artwork interrupted is hurried to its end, not cut off.
                 coroutineScope {
                     launch { ambient.finishFade() }
