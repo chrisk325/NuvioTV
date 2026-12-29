@@ -203,7 +203,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1342
-        versionName = "1.8.28-beta.1"
+        versionName = "1.8.29-beta.2"
 
         buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
         buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
