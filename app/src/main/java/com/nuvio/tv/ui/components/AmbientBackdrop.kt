@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The blurred picture is this small; it holds no detail, so scaling it up to the screen shows none missing. */
@@ -80,6 +81,9 @@ internal const val AMBIENT_FINISH_MS = 100
 private const val AMBIENT_FADE_IN_SHARE = 0.7f
 
 private const val AMBIENT_CACHE_ENTRIES = 36
+
+/** How many loads may go on for titles that focus has left: a step back finds them ready. */
+private const val AMBIENT_LOADS_LEFT_ALONE = 3
 
 /**
  * Where the sharp artwork sits on the page, as fractions of the page. It touches the top edge and
@@ -125,7 +129,26 @@ internal object HomeAmbient {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val baking = Dispatchers.Default.limitedParallelism(2)
     // The same address asked for at another size is a load of its own.
-    private val loading = HashMap<Pair<ImageRequestKey, AmbientFrame>, Deferred<AmbientArt?>>()
+    private val loading = HashMap<Pair<ImageRequestKey, AmbientFrame>, Load>()
+    // Loads nobody waits for any more, the one left longest first.
+    private val leftAlone = LinkedHashSet<Load>()
+
+    private class Load(val art: Deferred<AmbientArt?>) {
+        var waiting = 0
+    }
+
+    /**
+     * Only the last few titles left behind may still finish. Skimming along a row used to leave a
+     * full-size download, decode and blur running for each title passed: the one it stopped on
+     * waited behind all of them, with the old hero on screen, while their bitmaps used up the memory.
+     */
+    private fun giveUpOldLoads() {
+        while (leftAlone.size > AMBIENT_LOADS_LEFT_ALONE) {
+            val oldest = leftAlone.first()
+            leftAlone.remove(oldest)
+            oldest.art.cancel()
+        }
+    }
 
     fun has(url: String, frame: AmbientFrame): Boolean = cache.get(url to frame) != null
 
@@ -136,7 +159,8 @@ internal object HomeAmbient {
     suspend fun load(loader: ImageLoader, request: ImageRequest, frame: AmbientFrame): AmbientArt? {
         val key = request.data.toString() to frame
         val loadKey = ImageRequestKey(key.first, request.memoryCacheKey) to frame
-        val job = loading[loadKey] ?: scope.async(start = CoroutineStart.LAZY) {
+        // One that is being cancelled is of no use to a title that is come back to.
+        val load = loading[loadKey]?.takeIf { !it.art.isCancelled } ?: Load(scope.async(start = CoroutineStart.LAZY) {
             val image = (loader.execute(request) as? SuccessResult)?.image
             // Handed to the GPU now, between frames, and not in the first frame of its fade.
             (image as? BitmapImage)?.bitmap?.prepareToDraw()
@@ -149,11 +173,27 @@ internal object HomeAmbient {
                 it.masked.prepareToDraw()
                 cache.put(key, it)
             }
-        }.also { started ->
+        }).also { started ->
+            giveUpOldLoads()
             loading[loadKey] = started
-            started.invokeOnCompletion { loading.remove(loadKey) }
+            started.art.invokeOnCompletion {
+                // On whichever thread it ended.
+                scope.launch {
+                    if (loading[loadKey] === started) loading.remove(loadKey)
+                    leftAlone.remove(started)
+                }
+            }
         }
-        return job.await()
+        load.waiting++
+        leftAlone.remove(load)
+        try {
+            return load.art.await()
+        } finally {
+            load.waiting--
+            // Given up on only once another load wants the room: the title that is shown first as a
+            // small copy leaves the sharp one for a moment, and comes straight back for it.
+            if (load.waiting == 0 && !load.art.isCompleted) leftAlone += load
+        }
     }
 }
 

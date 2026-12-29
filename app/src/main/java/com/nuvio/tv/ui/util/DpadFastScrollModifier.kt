@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
  * native TV launcher — the list snaps along at a readable pace without
  * tearing on typical TV refresh rates.
  */
-private const val DEFAULT_VERTICAL_VELOCITY_DP_PER_SEC = 3200f
+private const val DEFAULT_VERTICAL_VELOCITY_DP_PER_SEC = 2400f
 
 /**
  * Maximum idle gap between key events before the drag is torn down on its
@@ -46,7 +46,7 @@ private const val DEFAULT_MAX_FRAME_DT_SEC = 0.048f
  * Time the vertical takeover takes to reach full speed. Starting at full
  * velocity made the list lurch the instant the key repeat kicked in.
  */
-private const val DEFAULT_ACCELERATION_RAMP_MS = 220L
+private const val DEFAULT_ACCELERATION_RAMP_MS = 400L
 
 private enum class FastScrollMode { None, Vertical }
 
@@ -116,7 +116,7 @@ fun Modifier.dpadVerticalFastScroll(
     resolveVerticalLanding: (sign: Int) -> String?,
     onFastScrollingChanged: (Boolean) -> Unit = {},
     shouldHaltForward: () -> Boolean = { false },
-    horizontalGateMs: Long = 80L,
+    horizontalGateMs: Long = HELD_KEY_HORIZONTAL_MS,
     verticalVelocityDpPerSec: Float = DEFAULT_VERTICAL_VELOCITY_DP_PER_SEC,
     endTimeoutMs: Long = DEFAULT_END_TIMEOUT_MS,
     maxFrameDtSec: Float = DEFAULT_MAX_FRAME_DT_SEC,

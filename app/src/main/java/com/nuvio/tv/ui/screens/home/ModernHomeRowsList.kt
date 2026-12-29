@@ -82,7 +82,7 @@ internal const val HOME_LAZY_ROWS_AHEAD = 4
  * by, each with a screenful of cards to compose, so the list ran past the rows made ready ahead of it
  * and had to compose them in the frames they appeared in. This leaves time to make them ready.
  */
-private const val HOME_ROWS_DRAG_DP_PER_SEC = 1500f
+private const val HOME_ROWS_DRAG_DP_PER_SEC = 1200f
 
 private fun LandingCard.isIn(rows: StableList<HeroCarouselRow>): Boolean =
     rows.list.firstOrNull { it.key == rowKey }?.items?.list?.any { it.key == itemKey } == true

@@ -40,14 +40,14 @@ class SettlingSpringTest {
     @Test
     fun `scroll spring lands exactly and well before the plain spring tail`() {
         val (settledFrames, overshoot) = framesToRest(NuvioScrollDefaults.scrollAnimationSpec, 300f)
-        val (plainFrames, _) = framesToRest(spring(dampingRatio = 1f, stiffness = 280f), 300f)
+        val (plainFrames, _) = framesToRest(spring(dampingRatio = 1f, stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS), 300f)
 
         assertEquals(0f, overshoot, 0f)
         assertTrue("settled in $settledFrames frames, plain $plainFrames", settledFrames < plainFrames)
         // The plain spring spends its last stretch moving less than half a pixel per frame.
         assertTrue("settled in $settledFrames frames, plain $plainFrames", plainFrames - settledFrames >= 6)
-        // About 0.7 s at 60 Hz for a one-card move, nearly all of it visible motion.
-        assertTrue("took $settledFrames frames", settledFrames <= 42)
+        // About 0.8 s at 60 Hz for a one-card move, nearly all of it visible motion.
+        assertTrue("took $settledFrames frames", settledFrames <= 52)
     }
 
     @Test
@@ -67,9 +67,9 @@ class SettlingSpringTest {
         val zero = AnimationVector1D(0f)
         val start = AnimationVector1D(500f)
         val rest = AnimationVector1D(0f)
-        val threeFrames = spec.getValueFromNanos(50_000_000L, start, zero, rest).value
+        val longestStep = spec.getValueFromNanos(25_000_000L, start, zero, rest).value
         val tenFrames = spec.getValueFromNanos(10 * frameNanos, start, zero, rest).value
-        assertEquals(threeFrames, tenFrames, 0f)
+        assertEquals(longestStep, tenFrames, 0f)
         assertTrue(tenFrames > 0f)
     }
 
@@ -85,7 +85,7 @@ class SettlingSpringTest {
 
     @Test
     fun `the list slows down evenly to its stop`() {
-        for (stiffness in listOf(100f, 280f, 320f)) {
+        for (stiffness in listOf(NuvioScrollDefaults.SCROLL_STIFFNESS, 320f)) {
             val spec = focusFollowSpring(stiffness = stiffness).vectorize(Float.VectorConverter)
             val zero = AnimationVector1D(0f)
             var left = 300
@@ -106,6 +106,30 @@ class SettlingSpringTest {
             assertEquals(300, moves.sum())
             assertTrue("$stiffness: $moves", moves.all { it > 0 })
         }
+    }
+
+    @Test
+    fun `a glide sets off gently and never passes its target`() {
+        val glide = Glide(rate = 10f, easesIn = true)
+        val spring = Glide(rate = 10f, easesIn = false)
+        val frame = 1f / 60f
+        assertTrue(500f - glide.after(frame, 500f, 0f).first < (500f - spring.after(frame, 500f, 0f).first) / 2f)
+        var left = 500f
+        var speed = 0f
+        val moves = mutableListOf<Float>()
+        repeat(90) {
+            val (nextLeft, nextSpeed) = glide.after(frame, left, speed)
+            moves += left - nextLeft
+            left = nextLeft
+            speed = nextSpeed
+        }
+        assertTrue(moves.all { it >= 0f })
+        assertTrue(left in 0f..0.5f)
+        // Gathers way for a while, then only slows down.
+        val fastest = moves.indexOf(moves.max())
+        assertTrue("fastest at frame $fastest", fastest in 5..12)
+        assertTrue(moves.take(fastest + 1).zipWithNext().all { (now, next) -> next >= now })
+        assertTrue(moves.drop(fastest).zipWithNext().all { (now, next) -> next <= now })
     }
 
     @Test

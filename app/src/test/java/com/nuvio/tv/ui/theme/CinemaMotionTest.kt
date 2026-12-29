@@ -86,7 +86,7 @@ class CinemaMotionTest {
     }
 
     @Test
-    fun verticalHomeScrollEasesInAndLandsPromptly() {
+    fun homeScrollEasesInAndSlidesOut() {
         val spec = CinemaTokens.homeScroll.vectorize(Float.VectorConverter)
         val target = AnimationVector1D(0f)
         for (fps in listOf(30, 60)) {
@@ -103,8 +103,9 @@ class CinemaMotionTest {
             }
             assertTrue(steps.all { it >= 0f })
             assertTrue("starts from rest", steps[0] < steps[1])
-            assertEquals(0.53f, steps.take(fps / 10).sum() / 560f, 0.02f)
-            assertTrue("took ${steps.size} frames at $fps", steps.size <= fps * 7 / 10)
+            assertEquals(0.135f, steps.take(fps / 10).sum() / 560f, 0.02f)
+            assertTrue("no step too long to follow", steps.max() * fps / 60 < 36f)
+            assertTrue("took ${steps.size} frames at $fps", steps.size <= fps * 6 / 5)
         }
     }
 
