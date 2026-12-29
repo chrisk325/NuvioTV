@@ -74,6 +74,7 @@ private const val PremiumizeUrl = "https://www.premiumize.me"
 private const val TorboxUrl = "https://torbox.app"
 private const val MdbListUrl = "https://mdblist.com"
 private const val IntroDbUrl = "https://introdb.app/"
+private const val XrayDbUrl = "https://github.com/xraydb/xraydb"
 private const val ImdbDatasetsUrl = "https://developer.imdb.com/non-commercial-datasets/"
 private const val ApacheLicenseUrl = "https://www.apache.org/licenses/LICENSE-2.0"
 private const val SherpaOnnxUrl = "https://github.com/k2-fsa/sherpa-onnx"
@@ -401,6 +402,12 @@ private fun dataAttributionItems() = listOf(
         body = stringResource(R.string.licenses_attributions_introdb_body),
         url = IntroDbUrl,
         logo = LicenseLogo.Drawable(R.drawable.introdb_favicon)
+    ),
+    LicenseAttributionItem(
+        title = stringResource(R.string.licenses_attributions_xraydb_title),
+        body = stringResource(R.string.licenses_attributions_xraydb_body),
+        url = XrayDbUrl,
+        logo = LicenseLogo.Drawable(R.drawable.rating_tmdb)
     ),
     LicenseAttributionItem(
         title = stringResource(R.string.licenses_attributions_imdb_title),

@@ -49,8 +49,11 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nuvio.tv.R
 import com.nuvio.tv.core.cache.rememberBackgroundImageLoader
+import com.nuvio.tv.core.xray.SceneCastState
+import com.nuvio.tv.ui.components.rememberLiquidGlassBackdrop
 import kotlinx.coroutines.delay
 
 /** How long one scene holds before the next fades in. */
@@ -68,15 +71,17 @@ private const val RESUME_HINT_MS = 4_000L
  * same film were playing in slow motion. A "Paused" label sits top start and the title's [details]
  * bottom start.
  *
- * Keys are handled by the player screen, as for [PauseOverlay]: play resumes, any other key
- * brings the controls back.
+ * Keys are handled by the player screen, as for [PauseOverlay]: play resumes, left and right move
+ * along the cards of who is in the scene, any other key brings the controls back.
  */
 @Composable
-fun PauseScenesOverlay(
+internal fun PauseScenesOverlay(
     visible: Boolean,
     scenes: List<String>,
     fallbackBackdrop: String?,
     modifier: Modifier = Modifier,
+    sceneCast: SceneCastState = SceneCastState(),
+    sceneCastSelection: SceneCastSelection = remember { SceneCastSelection() },
     details: @Composable () -> Unit
 ) {
     AnimatedVisibility(
@@ -88,6 +93,9 @@ fun PauseScenesOverlay(
         val stills = remember(scenes, fallbackBackdrop) {
             scenes.ifEmpty { listOfNotNull(fallbackBackdrop?.takeIf { it.isNotBlank() }) }
         }
+        val showSceneCast = !sceneCast.isEmpty
+        // The cards' glass shows the scenes moving behind them.
+        val glass = rememberLiquidGlassBackdrop().takeIf { stills.isNotEmpty() }
         Box(modifier = Modifier.fillMaxSize()) {
             if (stills.isEmpty()) {
                 // Nothing to show: dim the paused frame so the details still read.
@@ -100,21 +108,36 @@ fun PauseScenesOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(if (glass != null && showSceneCast) Modifier.layerBackdrop(glass) else Modifier)
                         .background(Color.Black)
                 ) {
                     SceneReel(stills = stills)
                 }
             }
             PauseScenesScrims()
-            // The end side is left to the resume hint.
+            // The end side is left to the resume hint, or to who is in the scene.
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(0.66f)
+                    .then(
+                        if (showSceneCast) {
+                            Modifier.fillMaxWidth().padding(end = 56.dp + PauseSceneCastWidth + 28.dp)
+                        } else {
+                            Modifier.fillMaxWidth(0.66f)
+                        }
+                    )
                     .padding(start = 56.dp, top = 80.dp, bottom = 48.dp)
             ) {
                 details()
             }
+            PauseSceneCast(
+                state = sceneCast,
+                selection = sceneCastSelection,
+                backdrop = glass,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 56.dp, bottom = 48.dp)
+            )
             PausedLabel(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -122,8 +145,8 @@ fun PauseScenesOverlay(
             )
             ResumeHint(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 56.dp, bottom = 48.dp)
+                    .align(if (showSceneCast) Alignment.TopEnd else Alignment.BottomEnd)
+                    .padding(end = 56.dp, top = 40.dp, bottom = 48.dp)
             )
         }
     }
