@@ -46,8 +46,8 @@ class SettlingSpringTest {
         assertTrue("settled in $settledFrames frames, plain $plainFrames", settledFrames < plainFrames)
         // The plain spring spends its last stretch moving less than half a pixel per frame.
         assertTrue("settled in $settledFrames frames, plain $plainFrames", plainFrames - settledFrames >= 6)
-        // About 0.7 s at 60 Hz for a one-card move, nearly all of it visible motion.
-        assertTrue("took $settledFrames frames", settledFrames <= 48)
+        // About 0.8 s at 60 Hz for a one-card move, nearly all of it visible motion.
+        assertTrue("took $settledFrames frames", settledFrames <= 52)
     }
 
     @Test

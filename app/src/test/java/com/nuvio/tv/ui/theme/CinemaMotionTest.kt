@@ -103,9 +103,9 @@ class CinemaMotionTest {
             }
             assertTrue(steps.all { it >= 0f })
             assertTrue("starts from rest", steps[0] < steps[1])
-            assertEquals(0.17f, steps.take(fps / 10).sum() / 560f, 0.02f)
+            assertEquals(0.135f, steps.take(fps / 10).sum() / 560f, 0.02f)
             assertTrue("no step too long to follow", steps.max() * fps / 60 < 36f)
-            assertTrue("took ${steps.size} frames at $fps", steps.size <= fps)
+            assertTrue("took ${steps.size} frames at $fps", steps.size <= fps * 6 / 5)
         }
     }
 

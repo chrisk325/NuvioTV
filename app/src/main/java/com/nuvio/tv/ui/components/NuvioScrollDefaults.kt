@@ -25,11 +25,11 @@ object NuvioScrollDefaults {
      *
      * It is set by how far a picture moves from one frame to the next. At 320 a landscape card was
      * 60 px further along each frame: the eye no longer joins such steps up, and sees each poster
-     * twice, side by side. At 100 it stays below 35, and takes three quarters of a second from
-     * setting off to rest. Any softer, and a held key leaves the focused card behind (see
-     * dpadRepeatThrottle).
+     * twice, side by side. At 80 it stays at 30, and takes a little over eight tenths of a second
+     * from setting off to rest. Any softer, and a held key leaves the focused card off screen unless
+     * it steps more slowly too (see dpadRepeatThrottle).
      */
-    const val SCROLL_STIFFNESS = 100f
+    const val SCROLL_STIFFNESS = 80f
 
     /**
      * The spring used for every focus-driven scroll in the app.
