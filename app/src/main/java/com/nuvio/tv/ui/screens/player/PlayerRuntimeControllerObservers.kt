@@ -373,6 +373,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     },
                     pauseOverlayEnabled = settings.pauseOverlayEnabled,
                     pauseScenesEnabled = settings.pauseScenesEnabled,
+                    pauseSceneCastEnabled = settings.pauseSceneCastEnabled,
                     osdClockEnabled = settings.osdClockEnabled,
                     seekPreviewEnabled = settings.seekPreviewEnabled,
                     chaptersEnabled = settings.exoChaptersEnabled,

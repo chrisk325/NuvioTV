@@ -283,6 +283,10 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val sceneCastSelection = remember { SceneCastSelection() }
+    LaunchedEffect(uiState.showPauseOverlay) {
+        if (uiState.showPauseOverlay) sceneCastSelection.reset()
+    }
     val containerFocusRequester = remember { FocusRequester() }
     val liveTvPlayer = com.nuvio.tv.ui.reshaped.livetv.rememberLiveTvPlayer(viewModel.controller, containerFocusRequester)
     val playPauseFocusRequester = remember { FocusRequester() }
@@ -943,6 +947,8 @@ fun PlayerScreen(
                     when (keyEvent.nativeKeyEvent.keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT,
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            // The release of a move along the pause screen's cards.
+                            if (uiState.showPauseOverlay) return@onKeyEvent true
                             if (!uiState.showControls) {
                                 viewModel.onEvent(PlayerEvent.OnCommitPreviewSeek)
                                 return@onKeyEvent true
@@ -954,6 +960,9 @@ fun PlayerScreen(
 
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     if (uiState.showPauseOverlay) {
+                        if (sceneCastSelection.onKey(keyEvent.nativeKeyEvent.keyCode, uiState.sceneCast, isRtl)) {
+                            return@onKeyEvent true
+                        }
                         when (keyEvent.nativeKeyEvent.keyCode) {
                             KeyEvent.KEYCODE_DPAD_CENTER,
                             KeyEvent.KEYCODE_ENTER,
@@ -1499,6 +1508,8 @@ fun PlayerScreen(
             visible = pauseScreenVisible && pauseScenesStyle,
             scenes = uiState.pauseScenes,
             fallbackBackdrop = uiState.backdrop,
+            sceneCast = uiState.sceneCast,
+            sceneCastSelection = sceneCastSelection,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.5f)
@@ -1527,6 +1538,8 @@ fun PlayerScreen(
             description = uiState.description,
             cast = uiState.castMembers,
             showClock = !uiState.isLive,
+            sceneCast = uiState.sceneCast,
+            sceneCastSelection = sceneCastSelection,
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(2.5f)

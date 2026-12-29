@@ -5,6 +5,7 @@ import androidx.media3.common.TrackGroup
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.nuvio.tv.core.streams.CompiledStreamBadgeFilter
 import com.nuvio.tv.core.streams.StreamBadgePlacement
+import com.nuvio.tv.core.xray.SceneCastState
 import com.nuvio.tv.data.local.FrameRateMatchingMode
 import com.nuvio.tv.data.local.InternalPlayerEngine
 import com.nuvio.tv.data.local.LibassRenderType
@@ -96,6 +97,9 @@ data class PlayerUiState(
     val pauseScenesEnabled: Boolean = true,
     /** Stills of the title's scenes the Cinema pause screen drifts through; loaded on the first pause. */
     val pauseScenes: List<String> = emptyList(),
+    val pauseSceneCastEnabled: Boolean = true,
+    /** Who is in the paused scene, for the cards on the pause screen. */
+    val sceneCast: SceneCastState = SceneCastState(),
     val osdClockEnabled: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val transparentLetterbox: Boolean = false,

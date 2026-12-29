@@ -181,6 +181,13 @@ internal fun PlaybackPlayerInterfaceSection(
         enabled = internalPlayer && settings.pauseOverlayEnabled
     )
     SettingsToggleRow(
+        title = stringResource(R.string.playback_scene_cast),
+        subtitle = stringResource(R.string.playback_scene_cast_sub),
+        checked = settings.pauseSceneCastEnabled,
+        onToggle = { onUpdate { setPauseSceneCastEnabled(!settings.pauseSceneCastEnabled) } },
+        enabled = internalPlayer && settings.pauseOverlayEnabled
+    )
+    SettingsToggleRow(
         title = stringResource(R.string.playback_osd_clock),
         subtitle = stringResource(R.string.playback_show_clock_sub),
         checked = settings.osdClockEnabled,

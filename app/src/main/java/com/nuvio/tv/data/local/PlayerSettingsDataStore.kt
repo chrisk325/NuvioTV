@@ -357,6 +357,8 @@ data class PlayerSettings(
     val pauseOverlayEnabled: Boolean = true,
     /** The Cinema pause screen shows slow-moving scenes from the title instead of its details. */
     val pauseScenesEnabled: Boolean = true,
+    /** Shows who is in the paused scene on the pause screen, which sends that picture to the XrayDB server. */
+    val pauseSceneCastEnabled: Boolean = true,
     val osdClockEnabled: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val skipIntroEnabled: Boolean = true,
@@ -751,6 +753,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val playbackIssueReportsEnabledKey = booleanPreferencesKey("playback_issue_reports_enabled")
     private val pauseOverlayEnabledKey = booleanPreferencesKey("pause_overlay_enabled")
     private val pauseScenesEnabledKey = booleanPreferencesKey("pause_scenes_enabled")
+    private val pauseSceneCastEnabledKey = booleanPreferencesKey("pause_scene_cast_enabled")
     private val osdClockEnabledKey = booleanPreferencesKey("osd_clock_enabled")
     private val seekPreviewEnabledKey = booleanPreferencesKey("seek_preview_enabled")
     private val skipIntroEnabledKey = booleanPreferencesKey("skip_intro_enabled")
@@ -1164,6 +1167,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 playbackIssueReportsEnabled = prefs[playbackIssueReportsEnabledKey] ?: false,
                 pauseOverlayEnabled = prefs[pauseOverlayEnabledKey] ?: true,
                 pauseScenesEnabled = prefs[pauseScenesEnabledKey] ?: true,
+                pauseSceneCastEnabled = prefs[pauseSceneCastEnabledKey] ?: true,
                 osdClockEnabled = prefs[osdClockEnabledKey] ?: true,
                 seekPreviewEnabled = prefs[seekPreviewEnabledKey] ?: true,
                 skipIntroEnabled = prefs[skipIntroEnabledKey] ?: true,
@@ -1522,6 +1526,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setPauseScenesEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[pauseScenesEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setPauseSceneCastEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[pauseSceneCastEnabledKey] = enabled
         }
     }
 

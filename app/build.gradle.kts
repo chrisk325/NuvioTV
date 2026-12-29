@@ -166,6 +166,17 @@ val sentryOrg = providers.environmentVariable("SENTRY_ORG").orNull?.trim()?.take
     ?: resolveProperty(devProperties, localProperties, "SENTRY_ORG").takeIf { it.isNotBlank() }
 val sentryProject = providers.environmentVariable("SENTRY_PROJECT").orNull?.trim()?.takeIf { it.isNotBlank() }
     ?: resolveProperty(devProperties, localProperties, "SENTRY_PROJECT").takeIf { it.isNotBlank() }
+
+// The XrayDB servers behind "In this scene" on the pause screen, the first one that answers is used,
+// and the key they ask for. The environment or local.properties can replace either.
+val xrayDbUrl = providers.environmentVariable("XRAYDB_URL").orNull?.trim()?.takeIf { it.isNotBlank() }
+    ?: resolveProperty(
+        devProperties, localProperties, "XRAYDB_URL",
+        "https://xray.slokker.cc/api,https://xray-backup.slokker.cc/api"
+    )
+val xrayDbKey = providers.environmentVariable("XRAYDB_KEY").orNull?.trim()?.takeIf { it.isNotBlank() }
+    ?: resolveProperty(devProperties, localProperties, "XRAYDB_KEY", "tKOcoUI2qNRRZ522gcvHwxypVgJKOtL4")
+
 val sentryMappingUploadEnabled = sentryAuthToken != null && sentryOrg != null && sentryProject != null
 
 fun env(name: String): String? = providers.environmentVariable(name).orNull
@@ -221,6 +232,8 @@ android {
         buildConfigField("String", "TMDB_API_KEY", "\"${localProperties.getProperty("TMDB_API_KEY", "")}\"")
         buildConfigField("String", "TV_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login")}\"")
         buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
+        buildConfigField("String", "XRAYDB_URL", buildConfigString(xrayDbUrl))
+        buildConfigField("String", "XRAYDB_KEY", buildConfigString(xrayDbKey))
         buildConfigField("boolean", "DOVI_NATIVE_ENABLED", enableDoviNative.toString())
         buildConfigField("boolean", "DOVI_EXTRACTOR_HOOK_READY", doviExtractorHookReady.toString())
         externalNativeBuild {

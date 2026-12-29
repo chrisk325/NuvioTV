@@ -198,6 +198,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setPauseScenesEnabled(enabled)
     }
 
+    suspend fun setPauseSceneCastEnabled(enabled: Boolean) {
+        playerSettingsDataStore.setPauseSceneCastEnabled(enabled)
+    }
+
     suspend fun setOsdClockEnabled(enabled: Boolean) {
         playerSettingsDataStore.setOsdClockEnabled(enabled)
     }

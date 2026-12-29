@@ -47,6 +47,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.ui.platform.LocalContext
+import com.nuvio.tv.core.xray.SceneCastState
 import com.nuvio.tv.domain.model.MetaCastMember
 import android.text.format.DateFormat
 import java.util.Date
@@ -59,7 +60,7 @@ import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 @Composable
-fun PauseOverlay(
+internal fun PauseOverlay(
     visible: Boolean,
     onClose: () -> Unit,
     title: String,
@@ -72,7 +73,9 @@ fun PauseOverlay(
     description: String?,
     cast: List<MetaCastMember>,
     modifier: Modifier = Modifier,
-    showClock: Boolean = true
+    showClock: Boolean = true,
+    sceneCast: SceneCastState = SceneCastState(),
+    sceneCastSelection: SceneCastSelection = remember { SceneCastSelection() }
 ) {
     var selectedCastMember by remember { mutableStateOf<MetaCastMember?>(null) }
 
@@ -94,8 +97,18 @@ fun PauseOverlay(
             }
         }
     ) {
+        val showSceneCast = !sceneCast.isEmpty
+        PauseSceneCast(
+            state = sceneCast,
+            selection = sceneCastSelection,
+            // The video behind is on its own surface, which glass cannot bend.
+            backdrop = null,
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(end = if (showSceneCast) PauseSceneCastWidth + 28.dp else 0.dp),
             verticalArrangement = Arrangement.Bottom
         ) {
             if (selectedCastMember != null) {
@@ -113,7 +126,8 @@ fun PauseOverlay(
                     year = year,
                     type = type,
                     description = description,
-                    cast = cast,
+                    // The cards show the cast already.
+                    cast = if (showSceneCast) emptyList() else cast,
                     onCastSelected = { selectedCastMember = it }
                 )
             }

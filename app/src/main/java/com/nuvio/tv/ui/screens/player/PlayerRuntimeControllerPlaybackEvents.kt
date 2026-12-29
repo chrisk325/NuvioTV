@@ -1451,6 +1451,7 @@ internal fun PlayerRuntimeController.schedulePauseOverlay() {
 
     _uiState.update { it.copy(showPauseOverlay = false) }
     loadPauseScenes()
+    findSceneCast()
     pauseOverlayJob = scope.launch {
         delay(pauseOverlayDelayMs)
         val s = _uiState.value
@@ -1496,6 +1497,8 @@ internal fun PlayerRuntimeController.loadPauseScenes() {
 }
 
 internal fun PlayerRuntimeController.cancelPauseOverlay() {
+    // Dismissing the pause screen is not the end of the pause.
+    if (!userPausedManually) cancelSceneCast()
     pauseOverlayJob?.cancel()
     pauseOverlayJob = null
     _uiState.update { it.copy(showPauseOverlay = false) }

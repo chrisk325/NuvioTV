@@ -719,6 +719,11 @@ class PlayerRuntimeController(
     internal val pauseOverlayDelayMs = 10_000L
     internal var pauseScenesJob: Job? = null
     internal var pauseScenesRequested: Boolean = false
+    internal var sceneCastJob: Job? = null
+    internal var sceneCastFinder: com.nuvio.tv.core.xray.SceneCastFinder? = null
+    internal var sceneCastFinderTitle: com.nuvio.tv.core.xray.SceneTitle? = null
+    /** The title and second whose people the pause screen has, so that they are not looked up twice. */
+    internal var sceneCastFoundFor: Pair<com.nuvio.tv.core.xray.SceneTitle?, Long>? = null
     internal val seekProgressSyncDebounceMs = 700L
     internal val audioDelayUs = AtomicLong(0L)
     internal val subtitleDelayUs = AtomicLong(0L)
