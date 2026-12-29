@@ -389,6 +389,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     tunnelingEnabled = settings.effectiveTunnelingEnabled &&
                             !tunnelingBlockedByUsbAudio &&
                             dolbyVisionP5Renderer == null &&
+                            !(dv5HdrProfile5ForCurrentStream && dolbyVisionP5Session?.active == true) &&
                             keystoneZoomEffect == null &&
                             !layerCropZoomTunnelingOff &&
                             resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,

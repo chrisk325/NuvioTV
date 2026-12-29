@@ -94,6 +94,7 @@ internal fun PlayerRuntimeController.startDolbyVisionP5Session(
         dv5HdrNoteShownForCurrentStream = false
         dv5HdrProfile5ForCurrentStream = false
     }
+    dv5HdrUntunnelInFlight = false
     dv5HdrStatusJob?.cancel()
     dv5HdrStatusJob = null
     releaseDolbyVisionP5Session()
@@ -161,9 +162,39 @@ internal fun PlayerRuntimeController.maybeEnableDolbyVisionP5Hdr() {
         return
     }
     if (session.active) {
+        if (rebuildWithoutTunnelingForDolbyVisionP5()) return
         attachDolbyVisionP5Renderer(session)
         scheduleDolbyVisionP5Status(session)
     }
+}
+
+/**
+ * A tunneled decoder never hands its frames out, and on some TV chips it still doesn't after
+ * tunneling is turned off while it runs: no frame ever reaches the renderer. So a tunneled player is
+ * built again without tunneling, once per stream. True while that is happening.
+ */
+private fun PlayerRuntimeController.rebuildWithoutTunnelingForDolbyVisionP5(): Boolean {
+    if (dv5HdrUntunnelInFlight) return true
+    val player = _exoPlayer ?: return false
+    if (trackSelector?.parameters?.tunnelingEnabled != true) return false
+    // These rebuild the player themselves, and it will know about Profile 5 by then.
+    if (libassPipelineSwitchInFlight || keystoneZoomSwitchInFlight) return true
+    if (dv5HdrUntunneledStreamUrl == currentStreamUrl) return false
+    dv5HdrUntunneledStreamUrl = currentStreamUrl
+    dv5HdrUntunnelInFlight = true
+    Log.i(PlayerRuntimeController.TAG, "DV5_HDR: rebuilding the player without tunneling")
+    val resumePosition = player.currentPosition.takeIf { it > 0L }
+    _uiState.update { state ->
+        state.copy(
+            pendingSeekPosition = resumePosition ?: state.pendingSeekPosition,
+            showLoadingOverlay = state.loadingOverlayEnabled
+        )
+    }
+    scope.launch(Dispatchers.Main) {
+        releasePlayer(flushPlaybackState = true, keepTorrentStream = true)
+        reinitializeCurrentStream(startPaused = userPausedManually)
+    }
+    return true
 }
 
 /**

@@ -415,7 +415,7 @@ private fun PlayerRuntimeController.rememberEffectiveExoSubtitleSelectionForEngi
 }
 
 internal fun PlayerRuntimeController.maybeAdjustLibassPipelineForTracks(tracks: Tracks) {
-    if (libassPipelineSwitchInFlight) return
+    if (libassPipelineSwitchInFlight || dv5HdrUntunnelInFlight) return
 
     val hasAssSsaTrack = tracks.hasAssSsaTextTrack()
     if (hasAssSsaTrack) {
