@@ -15,8 +15,8 @@ import java.util.concurrent.TimeUnit
  * A page of posters comes from one or two hosts, so this many are downloaded from each at once.
  * Above what the poster prefetches take together, so posters on screen never wait for those.
  */
-private const val IMAGE_CONNECTIONS_PER_HOST = 24
-private const val IMAGE_MAX_REQUESTS = 64
+private const val IMAGE_CONNECTIONS_PER_HOST = 16
+private const val IMAGE_MAX_REQUESTS = 32
 
 /** An address that could not be reached is looked up again next time. */
 private val forgetUnreachable = object : EventListener() {

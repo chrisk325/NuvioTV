@@ -152,10 +152,10 @@ private const val MODERN_HORIZONTAL_FOCUS_DEBOUNCE_MS = 140L
 private const val POSTER_PREFETCH_DISTANCE = 1
 
 /** Start fetching the next page while at least this many posters are still ahead of the viewport. */
-private const val HOME_ROW_LOAD_MORE_MIN_AHEAD = 60
+private const val HOME_ROW_LOAD_MORE_MIN_AHEAD = 30
 
 /** ...or while fewer than this many screenfuls of posters are left ahead, whichever is larger. */
-private const val HOME_ROW_LOAD_MORE_SCREENS_AHEAD = 8
+private const val HOME_ROW_LOAD_MORE_SCREENS_AHEAD = 4
 
 /** How far a home card pops out when focused: 5%, a slight lift that stays clear of neighbours. */
 private const val MODERN_CARD_FOCUSED_SCALE = 1.05f

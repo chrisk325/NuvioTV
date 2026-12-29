@@ -240,7 +240,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             .precision(coil3.size.Precision.INEXACT)
             .allowHardware(false)
             .allowRgb565(imagePerformancePreferences.rgb565Enabled)
-            .bitmapFactoryMaxParallelism(4)
+            // Most TVs have four cores, and drawing a scroll needs two of them.
+            .bitmapFactoryMaxParallelism(2)
             .build()
     }
 }

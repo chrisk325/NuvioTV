@@ -9,17 +9,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import com.nuvio.tv.domain.model.isPlaceholder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 /** How many posters past the last one on screen a row being scrolled downloads ahead of time. */
-private const val ROW_DOWNLOAD_AHEAD_COUNT = 36
+private const val ROW_DOWNLOAD_AHEAD_COUNT = 16
 
 /** The same for a row that has not been scrolled yet, which may well be left as it is. */
-private const val ROW_IDLE_DOWNLOAD_AHEAD_COUNT = 6
+private const val ROW_IDLE_DOWNLOAD_AHEAD_COUNT = 4
 
 /** How many catalog rows below the last visible one get their posters early. */
-private const val ROWS_AHEAD = 8
+private const val ROWS_AHEAD = 4
+
+/** How long the rows have to stay put before the ones below them get their posters. */
+private const val ROWS_SETTLE_MS = 250L
 
 /** How many of a row's posters that is: enough to fill a TV's row. */
 internal const val UPCOMING_ROW_POSTERS = 8
@@ -65,8 +70,8 @@ internal fun <T> RowPosterDownloadEffect(
 }
 
 /**
- * Downloads the first posters of the catalog rows below the screen, without decoding them, so it
- * also runs mid-scroll.
+ * Downloads the first posters of the catalog rows below the screen, without decoding them, once the
+ * rows have come to rest: rows that only pass by ask for nothing, and scrolling keeps the CPU.
  *
  * [rows] are Home's rows in order, [lastVisibleRow] the index in it of the last one on screen (read
  * as snapshot state), and [targetsOf] the images of a row's first cards, at most as many as asked.
@@ -84,8 +89,9 @@ internal fun <T> UpcomingRowsPosterDownloadEffect(
     LaunchedEffect(context, rows, cardsUsePosterCache) {
         snapshotFlow { currentLastVisibleRow() }
             .distinctUntilChanged()
-            .collect { last ->
-                if (!canDownloadAhead(cardsUsePosterCache)) return@collect
+            .collectLatest { last ->
+                if (!canDownloadAhead(cardsUsePosterCache)) return@collectLatest
+                delay(ROWS_SETTLE_MS)
                 withContext(Dispatchers.Default) {
                     val upcoming = (last.coerceAtLeast(-1) + 1..rows.lastIndex).asSequence()
                         .map { index ->
