@@ -67,13 +67,13 @@ object ImageCache {
     val CacheTypeKey: Extras.Key<CacheType?> = Extras.Key(default = null)
 
     private const val CACHED_AT_HEADER = "X-Nuvio-Cached-At"
-    private const val PREFETCH_PARALLELISM = 6
+    private const val PREFETCH_PARALLELISM = 4
 
     /**
      * Downloads at once for [prefetchAhead]. Together with [PREFETCH_PARALLELISM] this stays below
      * the image client's connections per host, so posters on screen never wait for prefetches.
      */
-    private const val PREFETCH_AHEAD_PARALLELISM = 8
+    private const val PREFETCH_AHEAD_PARALLELISM = 4
     private const val TRIM_TRIGGER_KEY = "nuvio-cache-trim-trigger"
 
     private val lock = Any()

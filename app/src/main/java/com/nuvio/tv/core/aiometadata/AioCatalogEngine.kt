@@ -38,7 +38,7 @@ internal object AioCatalogEngine {
     /** What the manifest says a page holds, for screens that ask by page number (Discover). */
     const val CATALOG_PAGE_SIZE = TMDB_PAGE_SIZE * PROVIDER_PAGES
     const val CUSTOM_LIST_PREFIX = "list."
-    private const val PREVIEW_CONCURRENCY = 12
+    private const val PREVIEW_CONCURRENCY = 8
 
     suspend fun catalog(settings: AioMetadataSettings, type: String, catalogId: String, extras: Map<String, String>): List<JsonObject> {
         val skip = extras["skip"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0

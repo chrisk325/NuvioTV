@@ -68,13 +68,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** How long after Home is back in front the focus may still be on its way to the card. */
 private const val LANDING_HOLD_MS = 500L
 
 /** How many rows below the screen load their catalog early, so that their posters can be too. */
-internal const val HOME_LAZY_ROWS_AHEAD = 8
+internal const val HOME_LAZY_ROWS_AHEAD = 4
 
 /**
  * How fast a held Up or Down drags the rows. At the shared default some fourteen rows a second went
@@ -261,6 +262,8 @@ internal fun ModernHomeRowsList(
             // Debounce: restarts on every new emission during rapid scroll.
             // Only fires when visible indices stabilize for 240ms.
             delay(240)
+            // The last of a glide moves no new row in, but new rows would still land in the middle of it.
+            snapshotFlow { verticalRowListState.isScrollInProgress }.first { !it }
             val rows = latestCarouselRowsForLazy.value
             for (idx in firstVisible.coerceAtLeast(0)..(lastVisible + prefetchAheadForLazy)) {
                 val row = rows.list.getOrNull(idx) ?: continue

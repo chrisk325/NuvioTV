@@ -107,7 +107,7 @@ object NetworkModule {
         return OkHttpClient.Builder()
             // Home rows, and the titles in them, mostly come from one host: OkHttp's 5 at once per
             // host would make them wait for each other. The clients made from this one share it.
-            .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 16 })
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 10 })
             .fastDns()
             .socketFactory(NoDelaySocketFactory)
             // Keep separate from the old trust-all cache. Cached responses bypass a new TLS handshake.
