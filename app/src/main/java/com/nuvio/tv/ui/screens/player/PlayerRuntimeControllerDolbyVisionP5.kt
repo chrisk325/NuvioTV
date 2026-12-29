@@ -46,6 +46,8 @@ private const val DV5_WATCH_LIMIT_MS = 60_000L
 @Volatile
 private var dv5StallsInARow = 0
 private var dv5EffectStalledFramesDrawn = 0L
+/** What the last stall looked like, for the note in Settings. */
+private var dv5StallDetails: String? = null
 /** How long a mapped stream plays before the player says how the mapping is going. */
 private const val DV5_STATUS_DELAY_MS = 6_000L
 
@@ -148,13 +150,14 @@ internal fun PlayerRuntimeController.maybeEnableDolbyVisionP5Hdr() {
     session.blockedReason?.let { reason ->
         if (!dv5HdrNoteShownForCurrentStream) {
             dv5HdrNoteShownForCurrentStream = true
-            showDolbyVisionP5Note(
-                if (reason == BlockedReason.EFFECT_STALLED) {
-                    context.getString(R.string.dv5_hdr_note_off_stalled, dv5EffectStalledFramesDrawn)
-                } else {
-                    context.getString(reason.noteRes())
-                }
-            )
+            if (reason == BlockedReason.EFFECT_STALLED) {
+                showDolbyVisionP5Note(
+                    context.getString(R.string.dv5_hdr_note_off_stalled, dv5EffectStalledFramesDrawn),
+                    details = dv5StallDetails
+                )
+            } else {
+                showDolbyVisionP5Note(context.getString(reason.noteRes()))
+            }
         }
         return
     }
@@ -254,7 +257,15 @@ private fun PlayerRuntimeController.attachDolbyVisionP5Renderer(session: DolbyVi
     // The renderer draws into the SurfaceView itself; the layer crop's layers would cover it.
     playerView.releaseVideoLayerCrop(givePlayerBackItsView = false)
     // Detaches the SurfaceView from the decoder (blocking until done), so the renderer can draw into it.
+    // A decoder that already runs is created again for the renderer's surface (see
+    // DecodeOrderPtsVideoRenderer): switched over from the SurfaceView, some TV chips stop putting
+    // out frames.
+    val decoderHadInput = (player.videoDecoderCounters?.queuedInputBufferCount ?: 0) > 0
     player.setVideoSurface(renderer.inputSurface)
+    if (decoderHadInput && player.isCurrentMediaItemSeekable) {
+        // The new decoder has to start at a keyframe. A seek to the very same position is ignored.
+        player.seekTo(player.currentPosition + 1L)
+    }
     renderer.followOutput(surfaceView.holder)
     dolbyVisionP5Renderer = renderer
     Log.i(PlayerRuntimeController.TAG, "DV5_HDR: renderer attached")
@@ -332,6 +343,12 @@ private fun PlayerRuntimeController.watchDolbyVisionP5Start(session: DolbyVision
                 )
                 dv5HdrStalledForCurrentStream = true
                 dv5StallsInARow++
+                val counters = player.videoDecoderCounters
+                // Short: Settings shows three lines.
+                dv5StallDetails = "${Build.MODEL} api${Build.VERSION.SDK_INT} $currentVideoDecoderName " +
+                    "inits=${counters?.decoderInitCount} in=${counters?.queuedInputBufferCount} " +
+                    "out=${session.framesReleasedCount()} state=${player.playbackState} " +
+                    "buffered=${player.totalBufferedDuration / 1000}s"
                 dv5EffectStalledFramesDrawn = session.framesReleasedCount()
                 dv5HdrNoteShownForCurrentStream = false
                 val resumePosition = player.currentPosition.takeIf { it > 0L }
@@ -350,9 +367,10 @@ private fun PlayerRuntimeController.watchDolbyVisionP5Start(session: DolbyVision
     }
 }
 
-private fun PlayerRuntimeController.showDolbyVisionP5Note(text: String) {
+/** Shows [text] in the player and keeps it for Settings, there with the technical [details]. */
+private fun PlayerRuntimeController.showDolbyVisionP5Note(text: String, details: String? = null) {
     Log.i(PlayerRuntimeController.TAG, "DV5_HDR note: $text")
-    com.nuvio.tv.core.player.DolbyVisionP5Status.onNote(text)
+    com.nuvio.tv.core.player.DolbyVisionP5Status.onNote(listOfNotNull(text, details).joinToString("\n"))
     _uiState.update { it.copy(dv5HdrNote = text) }
     dv5HdrNoteJob?.cancel()
     dv5HdrNoteJob = scope.launch(Dispatchers.Main) {

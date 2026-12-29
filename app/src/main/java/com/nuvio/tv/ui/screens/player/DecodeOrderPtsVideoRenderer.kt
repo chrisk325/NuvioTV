@@ -33,6 +33,11 @@ internal class DecodeOrderPtsVideoRenderer(
     /** Also ask Amlogic decoders to rebuild the times themselves (vendor keys, ignored elsewhere). */
     private val vendorUnstablePts: Boolean = false,
     private val dav1dLoaded: () -> Boolean = { false },
+    /**
+     * Whether a decoder created now has to be created again, not switched over, when it gets another
+     * surface. Asked once per decoder.
+     */
+    private val recreateDecoderForSurface: () -> Boolean = { false },
 ) : MediaCodecVideoRenderer(builder) {
 
     private var inputFormat: Format? = null
@@ -55,6 +60,9 @@ internal class DecodeOrderPtsVideoRenderer(
             requiresSecureDecoder
         )
     )
+
+    override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean =
+        recreateDecoderForSurface() || super.codecNeedsSetOutputSurfaceWorkaround(name)
 
     override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
         val evaluation = super.onInputFormatChanged(formatHolder)
