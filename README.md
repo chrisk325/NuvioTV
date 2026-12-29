@@ -55,6 +55,7 @@ This fork of [NuvioMedia/NuvioTV](https://github.com/NuvioMedia/NuvioTV) adds th
 ###    • anilist as a tracker
 
 ### Other fixes
+- The app opens with an animated Nuvio logo instead of a white screen with the app name on it.
 - HDR10+ metadata stripping now applies only to HEVC tracks, so H.264 streams (most Live TV channels) are no longer corrupted.
 - Zoom and stretch now work during tunneled playback.
 - vc-1 codec sw decoding

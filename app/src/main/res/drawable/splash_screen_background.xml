@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/splash_background" />
-</shape>
+<!-- The first frame of raw/splash_animation.mp4, as large as SplashAnimationView shows it on a TV. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background" />
+    <item
+        android:width="540dp"
+        android:height="540dp"
+        android:drawable="@drawable/splash_logo"
+        android:gravity="center" />
+</layer-list>
