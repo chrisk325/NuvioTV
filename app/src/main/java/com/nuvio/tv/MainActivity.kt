@@ -223,6 +223,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -359,6 +360,8 @@ open class MainActivity : ComponentActivity() {
 
     private lateinit var jankStats: JankStats
 
+    private var splashAnimation: SplashAnimationView? = null
+
     /** Activity-level launcher for external video players. Survives all navigation changes. */
     private val externalPlayerLauncher = registerForActivityResult(
         com.nuvio.tv.core.player.ExternalPlayerResultContract()
@@ -425,7 +428,12 @@ open class MainActivity : ComponentActivity() {
         val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
         captureDeepLinkIntent(intent)
 
-        setContent {
+        // Only when the app is opened by itself: a title or a link picked elsewhere opens at once.
+        if (savedInstanceState == null && launchContentId == null && intent?.dataString.isNullOrBlank()) {
+            splashAnimation = SplashAnimationView.show(this)
+        }
+
+        setContentAfterSplash {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
             var startupSession by remember { mutableIntStateOf(0) }
             // Triggered immediately on profile click (before system confirms selection).
@@ -1443,6 +1451,21 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Builds the app once the splash video is over, so that work cannot make it stutter. */
+    private fun setContentAfterSplash(content: @Composable () -> Unit) {
+        val animation = splashAnimation
+        if (animation == null) {
+            setContent(content = content)
+            return
+        }
+        // Not the scope's immediate dispatcher: the wait can end while the window is being changed.
+        lifecycleScope.launch(Dispatchers.Main) {
+            animation.awaitEnd()
+            setContent(content = content)
+            animation.onContentReady()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         // Re-evaluate after attachment and on foreground returns, including HDMI mode changes.
@@ -1507,6 +1530,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (splashAnimation?.blocksKey(event) == true) return true
         if (ambientIdleController.consumeKeyEvent(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (longPressBackHeld.value) {
@@ -1547,6 +1571,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        splashAnimation?.release()
         super.onDestroy()
         PluginRuntimeHooks.onActivityDestroy()
     }
