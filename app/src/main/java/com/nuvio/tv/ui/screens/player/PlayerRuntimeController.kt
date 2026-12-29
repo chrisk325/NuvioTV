@@ -832,17 +832,6 @@ class PlayerRuntimeController(
     // Baked-in letterbox of the current stream (see PlayerLetterboxCrop).
     internal var letterboxKey: LetterboxKey? = null
     internal var letterboxPictureAspect: Float? = null
-    // The zoom switcher (see PlayerBlackBarZoom).
-    internal var blackBarKey: LetterboxKey? = null
-    internal var blackBarPictureAspect: Float? = null
-    /** Scale over Fit the video is shown at while a zoom mode is on; null when it is off. */
-    internal var blackBarScale: AspectScale? = null
-    /** Set while the video is zoomed: it needs a [BlackBarTexture] or [VideoLayerCrop] to stay on screen. */
-    internal var blackBarZoomed: Boolean = false
-    /** A zoom mode took tunneling off for the playing stream; a tunneled decoder needs a SurfaceView. */
-    internal var blackBarTunnelingOff: Boolean = false
-    /** Removing black bars was just picked and the user has not been told the outcome. */
-    internal var blackBarAnswerPending: Boolean = false
     /** Reads the Dolby Vision L5 letterbox of the stream the current player extracts. */
     @Volatile internal var dolbyVisionActiveAreaProbe: com.nuvio.tv.core.player.DolbyVisionActiveAreaProbe? = null
 
@@ -913,7 +902,6 @@ class PlayerRuntimeController(
         observeTorrentSettings()
         observeStreamBadgeSettings()
         observeDeviceLocalAspectMode()
-        observeDeviceLocalZoomMode()
         observeDeviceLocalTransparentLetterbox()
         observeDeviceLocalTunneledSurfaceFill()
         observeDeviceLocalKeepZoomInsideScreen()

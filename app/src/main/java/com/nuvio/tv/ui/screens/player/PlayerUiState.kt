@@ -239,8 +239,6 @@ data class PlayerUiState(
     // Aspect ratio / resize mode
     val resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT,
     val aspectMode: AspectMode = AspectMode.ORIGINAL,
-    /** The zoom switcher's mode; any but Off replaces [aspectMode] (see PlayerBlackBarZoom). */
-    val zoomMode: PlayerZoomMode = PlayerZoomMode.OFF,
     val tunneledSurfaceFill: Boolean = false,
     val keepZoomInsideScreen: Boolean = false,
     val layerCropZoom: Boolean = false,
@@ -270,10 +268,6 @@ data class PlayerUiState(
     /** Subtitle style to render with, after applying the HDR override for the current video. */
     val effectiveSubtitleStyle: SubtitleStyleSettings
         get() = subtitleStyle.forVideo(isHdrVideo)
-
-    /** A zoom mode is on. */
-    val blackBarZoom: Boolean
-        get() = zoomMode != PlayerZoomMode.OFF
 
     /** In-player style edits to the text color go to the HDR override while this is true. */
     val isEditingHdrSubtitleStyle: Boolean
@@ -436,8 +430,6 @@ sealed class PlayerEvent {
     data class OnSetSubtitleShadowSize(val size: Int) : PlayerEvent()
     data object OnResetSubtitleDefaults : PlayerEvent()
     data object OnToggleAspectRatio : PlayerEvent()
-    /** The next zoom mode, or the one before with a [direction] of -1. */
-    data class OnCycleZoomMode(val direction: Int = 1) : PlayerEvent()
     data object OnSwitchInternalPlayerEngine : PlayerEvent()
     data object OnSwitchToMpvPlayer : PlayerEvent()
     data object OnShowStreamInfo : PlayerEvent()

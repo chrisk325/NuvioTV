@@ -2213,14 +2213,6 @@
     <string name="player_aspect_tunneling_unavailable">Unavailable during tunneled playback</string>
     <string name="player_aspect_mode_slight_zoom">Slight Zoom</string>
     <string name="player_aspect_mode_cinema_zoom">Cinema Zoom</string>
-    <string name="player_black_bars_searching">Looking for black bars…</string>
-    <string name="player_black_bars_removed">Black bars removed</string>
-    <string name="player_black_bars_none">No black bars found</string>
-    <string name="player_zoom_off">Zoom off</string>
-    <string name="player_zoom_mode_off">Off</string>
-    <string name="player_zoom_mode_remove_black_bars">Remove Black Bars</string>
-    <string name="player_zoom_mode_fill">Fill</string>
-    <string name="player_zoom_mode_zoom">Zoom</string>
 
     <string name="audio_dialog_title">Audio</string>
     <string name="audio_dialog_tab_tracks">Audio</string>
@@ -2847,7 +2839,6 @@
     <string name="player_chapter_remaining">%1$s left</string>
     <string name="cd_playback_speed">Playback speed</string>
     <string name="cd_aspect_ratio">Aspect ratio</string>
-    <string name="cd_zoom_mode">Zoom mode: %1$s</string>
     <string name="cd_open_external_player">Open in external player</string>
     <string name="cd_stream_info">Stream info</string>
     <string name="cd_more_actions">More actions</string>
@@ -4038,7 +4029,6 @@
     <string name="cinema_player_from_beginning">Start from the Beginning</string>
     <string name="cinema_player_speed">Playback Speed</string>
     <string name="cinema_player_picture_size">Picture Size</string>
-    <string name="cinema_player_zoom_mode">Zoom Mode</string>
     <string name="cinema_player_stream_details">Stream Details</string>
     <string name="cinema_player_language">Language</string>
     <string name="cinema_player_subtitle">Subtitle</string>

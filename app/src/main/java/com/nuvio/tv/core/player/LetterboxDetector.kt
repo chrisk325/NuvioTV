@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
-import android.view.Surface
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
@@ -25,8 +24,6 @@ object LetterboxDetector {
     private const val MIN_BAR_FRACTION = 0.03f
     private const val MAX_BAR_FRACTION = 0.2f
     private const val EDGE_PADDING = 0.01f
-    private const val MISREAD_GREEN_EXCESS = 40
-    private const val MISREAD_FRACTION = 0.95f
 
     fun detectBar(pixels: IntArray, width: Int, height: Int): Float? {
         if (width <= 0 || height <= 0 || pixels.size < width * height) return null
@@ -38,20 +35,6 @@ object LetterboxDetector {
             bar < MIN_BAR_FRACTION -> 0f
             else -> bar + EDGE_PADDING
         }
-    }
-
-    /**
-     * True for a frame that is green nearly all over: what the GPU makes of a 10-bit buffer in a
-     * layout it does not know. It says nothing about the picture.
-     */
-    fun isMisread(pixels: IntArray): Boolean {
-        val green = pixels.count { color ->
-            val r = (color shr 16) and 0xFF
-            val g = (color shr 8) and 0xFF
-            val b = color and 0xFF
-            g - maxOf(r, b) > MISREAD_GREEN_EXCESS
-        }
-        return pixels.isNotEmpty() && green >= pixels.size * MISREAD_FRACTION
     }
 
     fun isSampleWindowOver(positionMs: Long, durationMs: Long): Boolean =
@@ -164,8 +147,7 @@ class LetterboxVote(
 /**
  * Samples the frame shown on the player's video surface. A [SurfaceView] is read with
  * [PixelCopy], which copies the decoded frame regardless of how the view is laid out.
- * Tunneled and protected surfaces cannot be copied, and some 10-bit frames come out as garbage; those
- * samples come back as [Failed].
+ * Tunneled and protected surfaces cannot be copied; those samples come back as [Failed].
  */
 class VideoSurfaceLetterboxSampler {
 
@@ -184,31 +166,29 @@ class VideoSurfaceLetterboxSampler {
     suspend fun sample(surfaceView: View): Sample = when (surfaceView) {
         is TextureView -> if (surfaceView.isAvailable) {
             surfaceView.getBitmap(bitmap)
-            detect()
+            Copied(detect())
         } else {
             Failed
         }
-        is SurfaceView -> surfaceView.holder.surface?.let { sample(it) } ?: Failed
+        is SurfaceView -> copy(surfaceView)
         else -> Failed
     }
 
-    /** The last frame drawn into [surface], such as a layer of the app's own. */
-    suspend fun sample(surface: Surface): Sample {
-        if (!surface.isValid) return Failed
+    private suspend fun copy(surfaceView: SurfaceView): Sample {
+        if (surfaceView.holder.surface?.isValid != true) return Failed
         return suspendCancellableCoroutine { continuation ->
             val requested = runCatching {
-                PixelCopy.request(surface, bitmap, { result ->
+                PixelCopy.request(surfaceView, bitmap, { result ->
                     if (!continuation.isActive) return@request
-                    continuation.resume(if (result == PixelCopy.SUCCESS) detect() else Failed)
+                    continuation.resume(if (result == PixelCopy.SUCCESS) Copied(detect()) else Failed)
                 }, mainHandler)
             }.isSuccess
             if (!requested && continuation.isActive) continuation.resume(Failed)
         }
     }
 
-    private fun detect(): Sample {
+    private fun detect(): Float? {
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        if (LetterboxDetector.isMisread(pixels)) return Failed
-        return Copied(LetterboxDetector.detectBar(pixels, bitmap.width, bitmap.height))
+        return LetterboxDetector.detectBar(pixels, bitmap.width, bitmap.height)
     }
 }
