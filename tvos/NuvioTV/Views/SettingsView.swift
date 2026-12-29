@@ -237,7 +237,6 @@ private struct PlayerSettingsPane: View {
                 NumberRow(title: "Seek step", unit: "s", step: 5, range: 5...60,
                           value: s.bind({ Int($0.seekStepSeconds) }, { $0.seekStepSeconds = Int32($1) }))
                 Toggle("Preview picture while seeking", isOn: s.bind({ $0.seekPreviews }, { $0.seekPreviews = $1 }))
-                Toggle("Pause scenes", isOn: s.bind({ $0.pauseScenes }, { $0.pauseScenes = $1 }))
                 NumberRow(title: "Buffer ahead", unit: "s", step: 30, range: 10...600,
                           value: s.bind({ Int($0.cacheSeconds) }, { $0.cacheSeconds = Int32($1) }))
                 Toggle("Skip intro / recap / credits button", isOn: s.bind({ $0.skipIntroEnabled }, { $0.skipIntroEnabled = $1 }))
@@ -245,6 +244,18 @@ private struct PlayerSettingsPane: View {
                     .disabled(!s.settings.skipIntroEnabled)
                 Toggle("Auto-skip credits", isOn: s.bind({ $0.autoSkipCredits }, { $0.autoSkipCredits = $1 }))
                     .disabled(!s.settings.skipIntroEnabled)
+            }
+
+            Section {
+                Toggle("Pause overlay", isOn: s.bind({ $0.pauseOverlay }, { $0.pauseOverlay = $1 }))
+                Toggle("Pause scenes", isOn: s.bind({ $0.pauseScenes }, { $0.pauseScenes = $1 }))
+                    .disabled(!s.settings.pauseOverlay)
+                Toggle("Actors in the scene", isOn: s.bind({ $0.pauseSceneCast }, { $0.pauseSceneCast = $1 }))
+                    .disabled(!s.settings.pauseOverlay)
+            } header: {
+                Text("Pause screen")
+            } footer: {
+                Text("Comes up after 10 seconds of pause. Pause scenes shows slow-moving scenes from the title instead of the paused picture. Actors in the scene shows who is in it: after a few seconds of pause, pictures of the scene go to the app's XrayDB server, which compares the faces with the cast and does not keep them.")
             }
 
             Section {
@@ -577,6 +588,7 @@ private struct AboutSettingsPane: View {
                 LabeledContent("Player", value: "mpv via MPVKit · AetherEngine 7.84 (LGPL-3.0)").glassRow()
                 LabeledContent("Subtitles", value: "libass").glassRow()
                 LabeledContent("Decoding", value: "FFmpeg, VideoToolbox").glassRow()
+                LabeledContent("Actors in the scene", value: "XrayDB · cast from TMDB and TVmaze").glassRow()
                 LabeledContent("Shared core", value: "Kotlin Multiplatform").glassRow()
             }
         }

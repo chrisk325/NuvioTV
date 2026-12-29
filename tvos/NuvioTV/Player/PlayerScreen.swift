@@ -56,7 +56,9 @@ struct PlayerScreen: View {
     @State private var menuPath: [String] = []
     @State private var tray: PlayerTray?
     @State private var person: TmdbPersonDetail?
+    /// The pause screen is up.
     @State private var scenesShown = false
+    @State private var castSelection = SceneCastSelection()
     /// The skip button has been up for a while without being used.
     @State private var skipExpired = false
     @State private var scrub: Double?
@@ -122,6 +124,7 @@ struct PlayerScreen: View {
                     if !controlsVisible && !model.isStarting && !hasError { showControls() }
                 } else {
                     scenesShown = false
+                    model.stopSceneCast()
                 }
                 rest()
             }
@@ -169,7 +172,8 @@ struct PlayerScreen: View {
                 })
 
             if scenesShown {
-                PauseScenesView(request: current, scenes: model.scenes ?? [])
+                PauseScreen(request: current, scenes: model.scenes ?? [], showsScenes: app.settings.pauseScenes,
+                            sceneCast: model.sceneCast, selection: castSelection)
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
@@ -502,16 +506,19 @@ struct PlayerScreen: View {
     }
 
     /// The remote was used: the controls stay for five more seconds; paused, they give way to the
-    /// title's scenes after ten.
+    /// pause screen after ten.
     private func rest() {
         hideTask?.cancel()
         restTask?.cancel()
         guard !hasError else { return }
         if model.isPaused {
-            guard app.settings.pauseScenes, !isLive, !current.isTrailer, !scenesShown else { return }
+            guard app.settings.pauseOverlay, !isLive, !current.isTrailer, !scenesShown else { return }
+            model.findSceneCast()
             restTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 guard !Task.isCancelled, model.isPaused, menu == nil, tray == nil, scrub == nil, model.fallbackMessage == nil else { return }
+                // Each pause screen opens on the first person in the scene.
+                castSelection = SceneCastSelection()
                 scenesShown = true
                 hideControls()
             }
@@ -559,6 +566,7 @@ struct PlayerScreen: View {
 
     private func pressWhileHidden() {
         guard !model.isStarting else { return }
+        if scenesShown, castSelection.press(model.sceneCast) { return }
         showControls()
     }
 
@@ -573,7 +581,11 @@ struct PlayerScreen: View {
 
     private func moveWhileHidden(_ direction: MoveCommandDirection) {
         guard !model.isStarting, !hasError else { return }
-        if scenesShown { return showControls() }
+        if scenesShown {
+            // Left and right go along the people in the scene; anything else brings the controls back.
+            if direction == .left || direction == .right, castSelection.move(forward: direction == .right, model.sceneCast) { return }
+            return showControls()
+        }
         if isLive {
             // Up / down change the channel; left / right only bring up the controls, or skip within
             // AetherEngine's timeshift window.

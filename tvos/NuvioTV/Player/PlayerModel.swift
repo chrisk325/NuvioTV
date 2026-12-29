@@ -304,6 +304,7 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
 
     func stop() {
         isActive = false
+        stopSceneCast()
         if let request, request.usenetSource != nil {
             core?.usenet.engine.release(url: request.url)
         }
@@ -663,6 +664,20 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
             }
         }
     }
+
+    /// Who is in the paused scene, for the pause screen.
+    @Published private(set) var sceneCast: SceneCastState?
+    private let sceneLookup = SceneCastLookup()
+
+    func findSceneCast() {
+        guard let core, let request, isActive else { return }
+        sceneLookup.onState = { [weak self] in self?.sceneCast = $0 }
+        sceneLookup.look(request, backend: controller, core: core) { [weak self] in
+            SceneCastLookup.Spot(position: self?.position ?? 0, duration: self?.duration ?? 0, isBuffering: self?.isBuffering ?? false)
+        }
+    }
+
+    func stopSceneCast() { sceneLookup.stop() }
 
     /// The pause screen's stills, looked up once per title; its backdrop when there are none.
     func loadScenes() {

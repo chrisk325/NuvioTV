@@ -15,9 +15,13 @@ import com.nuvio.shared.data.obj
 import com.nuvio.shared.data.objects
 import com.nuvio.shared.data.str
 import com.nuvio.shared.model.ContentType
+import com.nuvio.shared.model.MetaCastMember
 import com.nuvio.shared.model.MetaPreview
 import com.nuvio.shared.model.PosterShape
 import com.nuvio.shared.util.encodeUrlComponent
+import com.nuvio.shared.xray.SceneKnownFor
+import com.nuvio.shared.xray.ScenePersonIntro
+import com.nuvio.shared.xray.personNameKey
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -129,6 +133,9 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
         val list = body.objects(if (isShow) "tv_results" else "movie_results")
         return list.firstOrNull()?.int("id")
     }
+
+    suspend fun findByTvdb(tvdbId: Int, isShow: Boolean): Int? =
+        get("find/$tvdbId?external_source=tvdb_id")?.objects(if (isShow) "tv_results" else "movie_results")?.firstOrNull()?.int("id")
 
     /** IMDb id for a TMDB id (used to open "tmdb:123" recommendations with Cinemeta). */
     @Throws(Exception::class)
@@ -410,6 +417,58 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
             .distinct()
             .take(12)
 
+    // --- Pause screen: who is in the scene (port of Android AioPeople) ---------------------------
+
+    /** The cast of a film, or of one episode with its guests; the whole show's when the episode has none. */
+    internal suspend fun sceneCast(tmdbId: Int, isShow: Boolean, season: Int?, episode: Int?, language: String): List<MetaCastMember> {
+        val lang = "language=${encodeUrlComponent(language.ifBlank { "en-US" })}"
+        if (!isShow) return people(get("movie/$tmdbId/credits?$lang")?.objects("cast"))
+        if (season != null && episode != null) {
+            val credits = get("tv/$tmdbId/season/$season/episode/$episode/credits?$lang")
+            people(credits?.objects("cast").orEmpty() + credits?.objects("guest_stars").orEmpty()).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        return people(get("tv/$tmdbId/aggregate_credits?$lang")?.objects("cast"))
+    }
+
+    /** Finds an actor by name, for somebody the cast list of the title does not have. */
+    internal suspend fun findPerson(name: String, language: String): MetaCastMember? {
+        val key = personNameKey(name)
+        return get("search/person?query=${encodeUrlComponent(name)}&language=${encodeUrlComponent(language.ifBlank { "en-US" })}")
+            ?.objects("results").orEmpty()
+            .firstOrNull { key.isNotEmpty() && personNameKey(it.str("name").orEmpty()) == key }?.toPerson()
+    }
+
+    /** Dates and best known titles of a person, without [exceptTitleId] (the one playing). */
+    internal suspend fun personIntro(id: Int, exceptTitleId: Int?, language: String): ScenePersonIntro? {
+        val body = get("person/$id?language=${encodeUrlComponent(language.ifBlank { "en-US" })}&append_to_response=combined_credits") ?: return null
+        val knownFor = body.obj("combined_credits")?.objects("cast").orEmpty()
+            .filter { it.nonBlank("poster_path") != null && it.int("id") != exceptTitleId }
+            // News and Talk: guest appearances, not what somebody is known for.
+            .filter { credit -> credit["genre_ids"]?.let { com.nuvio.shared.data.coerceStringList(it) }.orEmpty().none { it == "10763" || it == "10767" } }
+            .filterNot { it.str("character").orEmpty().startsWith("Self", ignoreCase = true) }
+            // Votes stand for how many people have seen it; popularity is only about this week.
+            .sortedByDescending { it.int("vote_count") ?: 0 }
+            .distinctBy { it.int("id") to it.str("media_type") }
+            .mapNotNull { credit ->
+                SceneKnownFor(
+                    title = credit.nonBlank("title") ?: credit.nonBlank("name") ?: return@mapNotNull null,
+                    poster = image(credit.str("poster_path"), "w185") ?: return@mapNotNull null
+                )
+            }
+            .take(4)
+        return ScenePersonIntro(image(body.str("profile_path"), PERSON_PHOTO), body.nonBlank("birthday"), body.nonBlank("deathday"), knownFor)
+    }
+
+    private fun people(list: List<JsonObject>?): List<MetaCastMember> =
+        list.orEmpty().mapNotNull { it.toPerson() }.distinctBy { it.tmdbId ?: it.name }.take(40)
+
+    private fun JsonObject.toPerson(): MetaCastMember? = MetaCastMember(
+        name = nonBlank("name") ?: return null,
+        character = nonBlank("character") ?: objects("roles").firstNotNullOfOrNull { it.nonBlank("character") },
+        photo = image(str("profile_path"), PERSON_PHOTO),
+        tmdbId = int("id")
+    )
+
     /** A raw TMDB answer (built-in Usenet search metadata); null when unconfigured or failed. */
     internal suspend fun raw(path: String): JsonObject? = get(path)
 
@@ -424,5 +483,8 @@ class TmdbService(private val http: HttpClient, private val apiKey: String) {
         return runCatching { AddonJson.parseToJsonElement(response.bodyAsText()).asObject() }.getOrNull()
     }
 
-    private companion object { const val API = "https://api.themoviedb.org/3" }
+    private companion object {
+        const val API = "https://api.themoviedb.org/3"
+        const val PERSON_PHOTO = "w276_and_h350_face"
+    }
 }

@@ -193,6 +193,8 @@ final class MPVController {
         set(option: "idle", "yes")
         set(option: "target-colorspace-hint", options.hdrPassthrough ? "yes" : "no")
         set(option: "hdr-compute-peak", "auto")
+        // Pictures for the pause screen's "In this scene" come out as SDR, not as raw HDR values.
+        set(option: "screenshot-tag-colorspace", "no")
 
         // Networking / cache (debrid & CDN streams).
         set(option: "cache", "yes")
@@ -369,6 +371,44 @@ final class MPVController {
         case .ratio4x3: set(property: "video-aspect-override", "4:3")
         default: set(property: "video-aspect-override", "no")
         }
+    }
+
+    /// The video frame on screen, without subtitles.
+    func screenshot() async -> CGImage? {
+        guard let handle else { return nil }
+        return await withCheckedContinuation { continuation in
+            // destroy() waits for this queue before the handle goes.
+            commandQueue.async { continuation.resume(returning: Self.screenshot(handle)) }
+        }
+    }
+
+    private static func screenshot(_ handle: OpaquePointer) -> CGImage? {
+        var result = mpv_node()
+        guard run(handle, "screenshot-raw", ["video"], result: &result) >= 0 else { return nil }
+        defer { mpv_free_node_contents(&result) }
+        guard result.format == MPV_FORMAT_NODE_MAP, let map = result.u.list?.pointee, let keys = map.keys, let values = map.values else { return nil }
+        var width = 0, height = 0, stride = 0
+        var format = ""
+        var pixels: Data?
+        for index in 0..<Int(map.num) {
+            guard let key = keys[index] else { continue }
+            let value = values[index]
+            switch String(cString: key) {
+            case "w" where value.format == MPV_FORMAT_INT64: width = Int(value.u.int64)
+            case "h" where value.format == MPV_FORMAT_INT64: height = Int(value.u.int64)
+            case "stride" where value.format == MPV_FORMAT_INT64: stride = Int(value.u.int64)
+            case "format" where value.format == MPV_FORMAT_STRING: format = value.u.string.map { String(cString: $0) } ?? ""
+            case "data" where value.format == MPV_FORMAT_BYTE_ARRAY:
+                if let bytes = value.u.ba?.pointee, let start = bytes.data { pixels = Data(bytes: start, count: bytes.size) }
+            default: break
+            }
+        }
+        guard format.hasPrefix("bgr"), width > 0, height > 0, stride >= width * 4, let pixels, pixels.count >= stride * height,
+              let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+        let info = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue))
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
+                       space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: info,
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     func setVideoEnabled(_ enabled: Bool) { set(property: "vid", enabled ? "auto" : "no") }
@@ -576,13 +616,15 @@ final class MPVController {
         commandQueue.async { Self.run(handle, name, args) }
     }
 
-    private static func run(_ handle: OpaquePointer, _ name: String, _ args: [String]) {
+    @discardableResult
+    private static func run(_ handle: OpaquePointer, _ name: String, _ args: [String],
+                            result: UnsafeMutablePointer<mpv_node>? = nil) -> Int32 {
         var cStrings: [UnsafeMutablePointer<CChar>?] = ([name] + args).map { strdup($0) }
         cStrings.append(nil)
         defer { cStrings.forEach { free($0) } }
-        cStrings.withUnsafeMutableBufferPointer { buffer in
+        return cStrings.withUnsafeMutableBufferPointer { buffer in
             buffer.baseAddress!.withMemoryRebound(to: UnsafePointer<CChar>?.self, capacity: buffer.count) { argv in
-                _ = mpv_command(handle, argv)
+                result == nil ? mpv_command(handle, argv) : mpv_command_ret(handle, argv, result)
             }
         }
     }

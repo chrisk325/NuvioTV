@@ -1,3 +1,4 @@
+import CoreGraphics
 import NuvioAether
 import NuvioShared
 import SwiftUI
@@ -39,16 +40,27 @@ protocol PlayerBackend: AnyObject {
     func setSubtitleLook(_ look: SubtitleLook)
     func setDialogueBoost(_ level: Int)
     func setAspect(_ mode: PlayerAspectMode)
+    /// The paused picture without controls or subtitles, and whether it is exactly that one.
+    /// [reader] opens the stream again, for engines that can't hand their picture over.
+    func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)?
+    /// A picture from near [seconds] out of what the engine already has.
+    func cachedStill(at seconds: Double) async -> CGImage?
     func destroy()
 }
 
 extension PlayerBackend {
     var features: PlayerFeatures { PlayerFeatures() }
+    func cachedStill(at seconds: Double) async -> CGImage? { nil }
 }
 
 extension MPVController: PlayerBackend {
     var handlesDisplayCriteria: Bool { false }
     var canSeekLive: Bool { false }
+
+    func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)? {
+        if let image = await screenshot() { return (image, true) }
+        return await reader.still(at: position).map { ($0, true) }
+    }
 }
 
 /// AetherEngine (NuvioAether framework) behind the player screen.
@@ -136,6 +148,9 @@ final class AetherBackend: PlayerBackend, AetherPlayerDelegate {
         case .ratio4x3: player.setAspect(.ratio4x3)
         }
     }
+
+    func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)? { await player.pausedStill(reader: reader) }
+    func cachedStill(at seconds: Double) async -> CGImage? { await player.cachedStill(at: seconds) }
 
     func destroy() { player.destroy() }
 

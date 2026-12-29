@@ -625,6 +625,30 @@ class NuvioCore(
         return tmdbId?.let { tmdb.scenes(it, meta.isSeriesLike) }.orEmpty()
     }
 
+    private val xray = com.nuvio.shared.xray.XrayClient(httpClient, com.nuvio.shared.xray.XrayClient.servers(config.xrayDbUrl, config.xrayDbKey))
+    private val personIntros = LinkedHashMap<String, com.nuvio.shared.xray.ScenePersonIntro>()
+
+    /** Finds who is in a paused scene of this film or episode; null for what is neither. Keep it while the title plays. */
+    fun sceneCastFinder(meta: Meta, video: Video?): com.nuvio.shared.xray.SceneCastFinder? {
+        val isMovie = !meta.isSeriesLike
+        if (isMovie && meta.apiType != "movie" || !isMovie && (video?.season == null || video.episode == null)) return null
+        return com.nuvio.shared.xray.SceneCastFinder(
+            isMovie, video?.season, video?.episode, meta.castMembers, xray,
+            com.nuvio.shared.xray.TmdbScenePeople(http, tmdb, meta, video) { settings.tmdbLanguage }, scope
+        )
+    }
+
+    /** Birthday and best known titles of somebody on the pause screen. */
+    @Throws(Exception::class)
+    suspend fun scenePersonIntro(personId: Int, titleTmdbId: Int?): com.nuvio.shared.xray.ScenePersonIntro? {
+        val key = "$personId|$titleTmdbId|${settings.tmdbLanguage}"
+        personIntros[key]?.let { return it }
+        val found = tmdb.personIntro(personId, titleTmdbId, settings.tmdbLanguage) ?: return null
+        personIntros[key] = found
+        if (personIntros.size > 100) personIntros.remove(personIntros.keys.first())
+        return found
+    }
+
     /** Status, release, runtime, certification, origin, language, budget / revenue or seasons. */
     private fun detailFacts(meta: Meta, t: com.nuvio.shared.tmdb.TmdbEnrichment?): List<DetailFact> {
         val facts = mutableListOf<DetailFact>()
