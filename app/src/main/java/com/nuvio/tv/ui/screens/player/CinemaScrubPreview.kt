@@ -100,25 +100,11 @@ internal fun CinemaScrubPreview(
             if (kotlin.math.abs(actual - target.value) > 2000L) continue
             val surface = (controller.mpvView ?: controller.exoPlayerView?.videoSurfaceView) as? SurfaceView
                 ?: return@LaunchedEffect
-            // The video is in a texture while black bars are zoomed away.
-            val texture = controller.exoPlayerView?.blackBarTexture()?.takeIf { it.isReady }?.view
-            // Or in a layer of its own, which leaves the SurfaceView empty.
-            val layer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                controller.exoPlayerView?.videoLayerCrop()?.surface
-            } else {
-                null
-            }
-            val source = layer ?: surface.holder.surface
-            if (texture == null && !source.isValid) continue
+            if (!surface.holder.surface.isValid) continue
             val output = spare ?: Bitmap.createBitmap(400, 225, Bitmap.Config.ARGB_8888)
             val copied = CompletableDeferred<Boolean>()
             try {
-                if (texture != null) {
-                    texture.getBitmap(output)
-                    copied.complete(true)
-                } else {
-                    PixelCopy.request(source, output, { copied.complete(it == PixelCopy.SUCCESS) }, handler)
-                }
+                PixelCopy.request(surface, output, { copied.complete(it == PixelCopy.SUCCESS) }, handler)
             } catch (_: IllegalArgumentException) {
                 continue
             }

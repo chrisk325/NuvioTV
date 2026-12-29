@@ -391,7 +391,6 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                             dolbyVisionP5Renderer == null &&
                             keystoneZoomEffect == null &&
                             !layerCropZoomTunnelingOff &&
-                            !blackBarTunnelingOff &&
                             resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,
                     persistAudioAmplification = settings.persistAudioAmplification,
                     audioAmplificationDb = resolvedAudioAmplificationDb,
@@ -1175,16 +1174,6 @@ internal fun PlayerRuntimeController.observeDeviceLocalAspectMode() {
                     )
                     _uiState.update { it.copy(aspectMode = mode) }
                 }
-            }
-    }
-}
-
-internal fun PlayerRuntimeController.observeDeviceLocalZoomMode() {
-    scope.launch {
-        deviceLocalPlayerPreferences.zoomMode
-            .distinctUntilChanged()
-            .collect { mode ->
-                _uiState.update { it.copy(zoomMode = mode) }
             }
     }
 }

@@ -13,7 +13,6 @@ import `is`.xyz.mpv.Utils
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
-import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
@@ -470,24 +469,6 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         applyAspectModeInternal(mode, allowRetry = true)
     }
 
-    /** How far the video is enlarged inside mpv; subtitles are laid out on the screen, not the video. */
-    internal var videoZoom = AspectScale(scaleX = 1f, scaleY = 1f)
-        private set
-
-    internal fun setVideoZoom(scale: AspectScale) {
-        if (!initialized || scale.scaleX <= 0f || scale.scaleY <= 0f || scale == videoZoom) return
-        runCatching {
-            mpv.setPropertyDouble("video-zoom", log2(scale.scaleX.toDouble()))
-            val stretch = scale.scaleY / scale.scaleX
-            if (stretch != videoZoom.scaleY / videoZoom.scaleX) {
-                mpv.setPropertyDouble("video-scale-y", stretch.toDouble())
-            }
-            videoZoom = scale
-        }.onFailure {
-            Log.w(TAG, "Failed to zoom the video: ${it.message}")
-        }
-    }
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w == oldw && h == oldh) return
@@ -902,7 +883,6 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         pathAtMediaRequest = null
         appliedHi10pGnextSoftwareFallback = null
         cachedTrackList = null
-        videoZoom = AspectScale(scaleX = 1f, scaleY = 1f)
     }
 
     override fun initOptions() {
@@ -1030,7 +1010,7 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         scaleY = MPV_COVER_FALLBACK_SCALE
     }
 
-    internal fun readVideoAspectRatio(): Float? {
+    private fun readVideoAspectRatio(): Float? {
         if (!initialized) return null
 
         val directAspect = runCatching {
