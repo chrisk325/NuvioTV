@@ -826,13 +826,6 @@ class PlayerRuntimeController(
     internal var keystoneZoomBlockedForCurrentStream: Boolean = false
     internal var keystoneZoomSwitchInFlight: Boolean = false
     internal var keystoneZoomStreamUrl: String? = null
-    // The picture boost switcher (see PlayerRuntimeControllerPictureBoost).
-    /** Null until the saved level is read. The effect reads it on the GL thread. */
-    @Volatile internal var pictureBoostLevel: Int? = null
-    /** The current player was built with the boost in its video effects. */
-    internal var pictureBoostActive: Boolean = false
-    internal var pictureBoostBlockedForCurrentStream: Boolean = false
-    internal var pictureBoostStreamUrl: String? = null
     /** The layer-crop zoom took tunneling off for the playing stream. */
     internal var layerCropZoomTunnelingOff: Boolean = false
 
@@ -921,7 +914,6 @@ class PlayerRuntimeController(
         observeStreamBadgeSettings()
         observeDeviceLocalAspectMode()
         observeDeviceLocalZoomMode()
-        loadPictureBoostLevel()
         observeDeviceLocalTransparentLetterbox()
         observeDeviceLocalTunneledSurfaceFill()
         observeDeviceLocalKeepZoomInsideScreen()

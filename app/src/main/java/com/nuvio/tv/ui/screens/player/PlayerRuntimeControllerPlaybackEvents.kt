@@ -2187,7 +2187,6 @@ fun PlayerRuntimeController.onEvent(
             scope.launch { playerSettingsDataStore.resetSubtitleAppearance(resetHdrText = editingHdr) }
         }
         is PlayerEvent.OnCycleZoomMode -> cycleZoomMode(event.direction)
-        is PlayerEvent.OnCyclePictureBoost -> cyclePictureBoost(event.direction)
         PlayerEvent.OnToggleAspectRatio -> {
             // An aspect mode chosen by hand takes over from the zoom switcher.
             setZoomMode(PlayerZoomMode.OFF)
