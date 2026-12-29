@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.tv.ui.components.NuvioScrollDefaults
 import com.nuvio.tv.ui.components.focusFollowSpring
 import com.nuvio.tv.ui.components.glideSpring
+import com.nuvio.tv.ui.components.rowFollowSpring
 
 /** True when the Cinema home layout is selected; shared components switch their look on it. */
 val LocalCinemaStyle = staticCompositionLocalOf { false }
@@ -105,8 +106,8 @@ object CinemaTokens {
     val productScroll = travel(30f, 150f, 0.5f)
     // The same curves for lists that follow focus, where the spring is stepped frame by frame.
     val homeFollow: AnimationSpec<Float> = focusFollowSpring(stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS)
-    /** Rows keep the pace of the page. */
-    val rowFollow: AnimationSpec<Float> = homeFollow
+    /** Rows keep the pace of the page, and an even one while a key is held. */
+    val rowFollow: AnimationSpec<Float> = rowFollowSpring(stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS)
     /** Lists in menus move as one with the highlight in them. */
     val menuFollow: AnimationSpec<Float> =
         focusFollowSpring(stiffness = com.nuvio.tv.ui.components.GLIDE_STIFFNESS, easesIn = false)

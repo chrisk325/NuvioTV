@@ -1147,6 +1147,11 @@ fun ModernHomeContent(
                                     pictures
                                 )
                             }
+                        },
+                        rest = {
+                            snapshotFlow {
+                                activeRowKey.value?.let { rowListStates[it] }?.isScrollInProgress == true
+                            }.first { !it }
                         }
                     )
                 }

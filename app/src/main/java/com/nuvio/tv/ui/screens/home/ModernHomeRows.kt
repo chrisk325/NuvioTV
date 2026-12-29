@@ -915,7 +915,7 @@ internal fun ModernRowSection(
         val isRtl = layoutDirection == LayoutDirection.Rtl
         // Focus stays on the middle card; the row clamps, so the end cards reach the edges.
         val cinemaRows = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
-        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, rowStartPadding, isRtl, cinemaRows) {
+        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, rowStartPadding, isRtl, cinemaRows, rowListState) {
             com.nuvio.tv.ui.components.NuvioScrollDefaults.centeredRowSpec(
                 // Cinema mode glides along a row on its own spring.
                 base = if (cinemaRows) {
@@ -925,9 +925,13 @@ internal fun ModernRowSection(
                     }
                 } else defaultBringIntoViewSpec,
                 edgePaddingPx = with(density) { rowStartPadding.toPx() },
-                isRtl = isRtl
+                isRtl = isRtl,
+                state = rowListState
             )
         }
+        // The gaps beside the cards of this row open and close together, see CinemaFocusGaps.
+        val focusGapScope = rememberCoroutineScope()
+        val focusGaps = remember(focusGapScope) { CinemaFocusGaps(focusGapScope) }
 
         // When a poster in this row expands, ensure it scrolls fully into view.
         var isExpansionScrollActive by remember { mutableStateOf(false) }
@@ -1040,7 +1044,7 @@ internal fun ModernRowSection(
                             .raiseOnFocusWithin()
                             .focusProperties { if (landingCard.value != null && !landsHere.value) canFocus = false }
                             .then(
-                                if (cinemaRows) Modifier.cinemaFocusGap(CINEMA_FOCUSED_CARD_GAP, landsHere)
+                                if (cinemaRows) Modifier.cinemaFocusGap(focusGaps, index, CINEMA_FOCUSED_CARD_GAP, landsHere)
                                 else Modifier
                             )
                     ) {

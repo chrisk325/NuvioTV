@@ -10,6 +10,7 @@ import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Immutable
 import com.nuvio.tv.ui.theme.NuvioFocus
 import kotlin.math.abs
@@ -44,11 +45,19 @@ object NuvioScrollDefaults {
         stiffness = SCROLL_STIFFNESS,
     )
 
+    /** [scrollAnimationSpec] along a row of cards, where a held key moves the focus card by card. */
+    private val rowAnimationSpec: AnimationSpec<Float> = rowFollowSpring(SCROLL_STIFFNESS)
+
+    /** How a row of cards inside [surroundings] follows the focus: the same way, see [rowFollowSpring]. */
+    @Suppress("DEPRECATION")
+    fun rowAnimation(surroundings: BringIntoViewSpec): AnimationSpec<Float> =
+        surroundings.scrollAnimationSpec.let { if (it == scrollAnimationSpec) rowAnimationSpec else it }
+
     /** The same resting position as [smoothScrollSpec], with the quicker Cinema settle. */
     val cinemaScrollSpec = object : BringIntoViewSpec {
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override val scrollAnimationSpec: AnimationSpec<Float> =
-            com.nuvio.tv.ui.theme.CinemaTokens.rowFollow
+            com.nuvio.tv.ui.theme.CinemaTokens.homeFollow
 
         override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
             smoothScrollSpec.calculateScrollDistance(offset, size, containerSize)
@@ -81,14 +90,16 @@ object NuvioScrollDefaults {
      * stay at the start and the last card ends up at the far edge, inside the row's padding. A
      * card too wide to centre within [edgePaddingPx] on both sides is aligned to the start edge.
      * The scroll animation is taken from [base], so the row keeps the feel of its surroundings.
+     * Given its [state], the row comes to rest at its ends rather than running into them.
      */
     fun centeredRowSpec(
         base: BringIntoViewSpec,
         edgePaddingPx: Float,
-        isRtl: Boolean
+        isRtl: Boolean,
+        state: LazyListState? = null
     ): BringIntoViewSpec = object : BringIntoViewSpec {
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-        override val scrollAnimationSpec: AnimationSpec<Float> = base.scrollAnimationSpec
+        override val scrollAnimationSpec: AnimationSpec<Float> = rowAnimation(base)
 
         override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
             if (containerSize <= 0f) return 0f
@@ -99,7 +110,13 @@ object NuvioScrollDefaults {
                 if (isRtl) (offset + size) - (containerSize + childSize) / 2f
                 else offset - (containerSize - childSize) / 2f
             }
-            return if (abs(distance) < 1f) 0f else distance
+            val reachable = when {
+                state == null -> distance
+                isRtl -> -state.withinReach(-distance)
+                else -> state.withinReach(distance)
+            }
+            // The cards may still part by a last pixel after the row has landed: not worth a move back.
+            return if (abs(reachable) <= 1f) 0f else reachable
         }
     }
 
@@ -229,16 +246,17 @@ fun focusFollowSpring(
 ): FiniteAnimationSpec<Float> = SettlingSpringSpec(
     spring = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness),
     settleDistance = FOLLOW_SETTLE_DISTANCE,
-    settleVelocity = 40f,
+    settleVelocity = FOLLOW_SETTLE_VELOCITY,
     stepped = true,
     glide = Glide(sqrt(stiffness), easesIn),
 )
 
-private const val FOLLOW_SETTLE_DISTANCE = 1f
-private const val FOLLOW_LANDING_DISTANCE = 8f
+internal const val FOLLOW_SETTLE_DISTANCE = 1f
+internal const val FOLLOW_LANDING_DISTANCE = 8f
 
 /** Pixels per second. */
-private const val FOLLOW_LANDING_SPEED = 60f
+internal const val FOLLOW_SETTLE_VELOCITY = 40f
+internal const val FOLLOW_LANDING_SPEED = 60f
 
 /** One and a half frames at 60 Hz. */
 private const val SHORTEST_FOLLOW_LIMIT_NANOS = 25_000_000L
@@ -252,8 +270,11 @@ internal fun setFollowRefreshRate(refreshRate: Float) {
     followStepNanos = maxOf(SHORTEST_FOLLOW_LIMIT_NANOS, (1_500_000_000L / refreshRate).toLong())
 }
 
+/** The seconds a list that follows the focus moves on by when the last frame was [nanos] ago. */
+internal fun followStepSeconds(nanos: Long): Float = nanos.coerceIn(0L, followStepNanos) / 1_000_000_000f
+
 /** A gap this long is no late frame: animations are off, or the app was away. */
-private const val FOLLOW_ARRIVED_NANOS = 1_000_000_000L
+internal const val FOLLOW_ARRIVED_NANOS = 1_000_000_000L
 
 private const val EASE_IN_EXTRA_NANOS = 250_000_000L
 

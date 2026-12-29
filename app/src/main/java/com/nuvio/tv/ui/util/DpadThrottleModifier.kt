@@ -9,6 +9,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalFocusManager
+import com.nuvio.tv.ui.components.HeldRowSteps
 
 val LocalFastHorizontalNavigationEnabled = compositionLocalOf { false }
 
@@ -69,6 +70,8 @@ fun Modifier.dpadRepeatThrottle(
                 KeyEvent.KEYCODE_DPAD_RIGHT -> FocusDirection.Right
                 else -> null
             }
+            // The row lets itself out evenly from one held step to the next, see rowFollowSpring.
+            if (!isVertical) HeldRowSteps.step(System.nanoTime(), gateMs)
             if (direction != null) focusManager.moveFocus(direction)
             return@onPreviewKeyEvent true
         }
