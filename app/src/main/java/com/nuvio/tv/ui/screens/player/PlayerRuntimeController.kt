@@ -837,8 +837,8 @@ class PlayerRuntimeController(
     internal var blackBarPictureAspect: Float? = null
     /** Scale over Fit the video is shown at while a zoom mode is on; null when it is off. */
     internal var blackBarScale: AspectScale? = null
-    /** Set while the video is zoomed: the video is shown in a [BlackBarTexture]. */
-    internal var blackBarOnTexture: Boolean = false
+    /** Set while the video is zoomed: it needs a [BlackBarTexture] or [VideoLayerCrop] to stay on screen. */
+    internal var blackBarZoomed: Boolean = false
     /** A zoom mode took tunneling off for the playing stream; a tunneled decoder needs a SurfaceView. */
     internal var blackBarTunnelingOff: Boolean = false
     /** Removing black bars was just picked and the user has not been told the outcome. */
