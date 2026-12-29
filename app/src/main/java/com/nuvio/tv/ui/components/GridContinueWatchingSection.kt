@@ -108,7 +108,7 @@ fun GridContinueWatchingSection(
             }
         }
 
-        CenteredRowFocus(edgePadding = 36.dp) {
+        CenteredRowFocus(edgePadding = 36.dp, state = listState) {
             LazyRow(
                 state = listState,
                 modifier = Modifier

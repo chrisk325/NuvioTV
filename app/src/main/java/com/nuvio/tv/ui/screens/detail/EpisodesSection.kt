@@ -665,7 +665,7 @@ fun EpisodesRow(
 
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides if (cinema) com.nuvio.tv.ui.screens.home.cinema.rememberCinemaRowSpec()
-            else com.nuvio.tv.ui.components.rememberCenteredRowSpec(cardMetrics.rowHorizontalPadding)
+            else com.nuvio.tv.ui.components.rememberCenteredRowSpec(cardMetrics.rowHorizontalPadding, lazyListState)
     ) {
         LazyRow(
             modifier = Modifier

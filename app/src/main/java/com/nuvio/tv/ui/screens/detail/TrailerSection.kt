@@ -309,7 +309,7 @@ fun TrailerSection(
         }
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides if (cinema) com.nuvio.tv.ui.screens.home.cinema.rememberCinemaRowSpec()
-                else com.nuvio.tv.ui.components.rememberCenteredRowSpec(NuvioTheme.spacing.xxxl)
+                else com.nuvio.tv.ui.components.rememberCenteredRowSpec(NuvioTheme.spacing.xxxl, listState)
         ) {
         LazyRow(
             state = listState,

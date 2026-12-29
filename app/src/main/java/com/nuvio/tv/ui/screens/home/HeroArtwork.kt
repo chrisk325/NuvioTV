@@ -208,11 +208,15 @@ private suspend fun firstPicture(
 /**
  * Makes the artwork of [titles] ready, the nearest first: small copies of all of them, which come
  * quickly, and then the artwork itself one by one, so that it does not hold up the focused title's.
+ *
+ * [rest] is waited for in between: decoding, blurring and handing full pictures to the GPU takes the
+ * time that a row on the move needs for its frames.
  */
 internal suspend fun prepareHeroArtwork(
     ambient: AmbientBackdropState,
     loader: ImageLoader,
-    titles: List<HeroArtworkTarget>
+    titles: List<HeroArtworkTarget>,
+    rest: suspend () -> Unit
 ) {
     coroutineScope {
         titles.forEach { title ->
@@ -222,6 +226,7 @@ internal suspend fun prepareHeroArtwork(
             }
         }
     }
+    rest()
     titles.forEach { title ->
         if (title.artwork !in FailedArtwork) {
             withTimeoutOrNull(HERO_AHEAD_MS) {

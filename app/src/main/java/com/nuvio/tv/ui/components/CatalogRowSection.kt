@@ -384,19 +384,19 @@ internal fun CatalogRowSection(
         val cinemaScroll = LocalCinemaStyle.current
         // Focus stays on the middle card; the row clamps, so the end cards reach the edges.
         // The Cinema look instead keeps the row still while the focused card is on screen.
-        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl, cinemaScroll) {
+        val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl, cinemaScroll, listState) {
             if (cinemaScroll) {
                 val startPx = with(density) { sideInset.roundToPx() }
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
                 object : BringIntoViewSpec {
                     override val scrollAnimationSpec: AnimationSpec<Float> =
-                        defaultBringIntoViewSpec.scrollAnimationSpec
+                        NuvioScrollDefaults.rowAnimation(defaultBringIntoViewSpec)
                     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
                         CinemaTokens.rowScrollDistance(offset, size, containerSize, startPx.toFloat())
                 }
             } else {
                 val startPx = with(density) { NuvioTheme.spacing.xxxl.toPx() }
-                NuvioScrollDefaults.centeredRowSpec(defaultBringIntoViewSpec, startPx, isRtl)
+                NuvioScrollDefaults.centeredRowSpec(defaultBringIntoViewSpec, startPx, isRtl, listState)
             }
         }
 

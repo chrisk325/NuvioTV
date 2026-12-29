@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.components
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -13,16 +14,16 @@ import androidx.compose.ui.unit.LayoutDirection
 
 /**
  * [NuvioScrollDefaults.centeredRowSpec] for a horizontal row whose content padding at each end is
- * [edgePadding], built on the bring-into-view spec in effect here.
+ * [edgePadding], built on the bring-into-view spec in effect here. [state] is the row's own.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun rememberCenteredRowSpec(edgePadding: Dp): BringIntoViewSpec {
+fun rememberCenteredRowSpec(edgePadding: Dp, state: LazyListState): BringIntoViewSpec {
     val base = LocalBringIntoViewSpec.current
     val edgePaddingPx = with(LocalDensity.current) { edgePadding.toPx() }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    return remember(base, edgePaddingPx, isRtl) {
-        NuvioScrollDefaults.centeredRowSpec(base, edgePaddingPx, isRtl)
+    return remember(base, edgePaddingPx, isRtl, state) {
+        NuvioScrollDefaults.centeredRowSpec(base, edgePaddingPx, isRtl, state)
     }
 }
 
@@ -32,9 +33,9 @@ fun rememberCenteredRowSpec(edgePadding: Dp): BringIntoViewSpec {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CenteredRowFocus(edgePadding: Dp, content: @Composable () -> Unit) {
+fun CenteredRowFocus(edgePadding: Dp, state: LazyListState, content: @Composable () -> Unit) {
     CompositionLocalProvider(
-        LocalBringIntoViewSpec provides rememberCenteredRowSpec(edgePadding),
+        LocalBringIntoViewSpec provides rememberCenteredRowSpec(edgePadding, state),
         content = content
     )
 }

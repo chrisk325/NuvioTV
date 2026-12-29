@@ -599,7 +599,7 @@ private fun FilmographyRow(
         restoreFocusRequester.requestFocusAfterFrames()
     }
 
-    CenteredRowFocus(edgePadding = NuvioTheme.spacing.xxxl) {
+    CenteredRowFocus(edgePadding = NuvioTheme.spacing.xxxl, state = lazyListState) {
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
