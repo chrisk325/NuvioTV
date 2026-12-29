@@ -222,6 +222,8 @@ jobs:
         if: env.BUILD_TARGET != 'device-only'
         working-directory: tvos
         run: |
+          # ARCHS here also covers the Swift packages (project.yml only covers the app): AetherEngine's
+          # LibDovi and LibTrueHD have no x86_64 simulator slice.
           set -o pipefail
           mkdir -p build
           xcodebuild build \
@@ -232,7 +234,7 @@ jobs:
             -destination 'generic/platform=tvOS Simulator' \
             -derivedDataPath build/sim \
             -clonedSourcePackagesDirPath build/spm \
-            CODE_SIGNING_ALLOWED=NO > build/xcodebuild-sim.log 2>&1 && status=0 || status=$?
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > build/xcodebuild-sim.log 2>&1 && status=0 || status=$?
           grep -E "error:|warning: .*NuvioTV/|BUILD (SUCCEEDED|FAILED)" build/xcodebuild-sim.log || true
           # A failed compile still leaves a NuvioTV.app folder behind: require success and the binary.
           if [ "$status" -ne 0 ]; then echo "::error::xcodebuild (simulator) failed with exit code $status"; exit "$status"; fi
