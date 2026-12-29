@@ -438,16 +438,26 @@ object FrameRateUtils {
         return DisplayModeSwitchResult(fallbackMode)
     }
 
-    /** The fastest mode at the active resolution, or null when the screen already runs at it. */
-    internal fun fastestUiMode(active: DisplayModeSpec, modes: List<DisplayModeSpec>): DisplayModeSpec? =
+    /** The most a modest device can fill: a steady 60 looks smoother than a 120 that misses frames. */
+    const val STEADY_UI_RATE = 60f
+
+    /**
+     * The fastest mode at the active resolution that is no faster than [limit], or null when the
+     * screen already runs at it or faster.
+     */
+    internal fun fastestUiMode(
+        active: DisplayModeSpec,
+        modes: List<DisplayModeSpec>,
+        limit: Float = Float.MAX_VALUE
+    ): DisplayModeSpec? =
         modes
-            .filter { it.width == active.width && it.height == active.height }
+            .filter { it.width == active.width && it.height == active.height && it.refreshRate <= limit + 1f }
             .maxByOrNull { it.refreshRate }
             // 59.94 and 60 are the same to the eye; a switch would only blank the screen.
             ?.takeIf { it.refreshRate > active.refreshRate + 1f }
 
     /**
-     * Runs the interface at the screen's fastest rate. Video still picks its own rate in
+     * Runs the interface at the screen's fastest rate, up to [STEADY_UI_RATE] on a modest device. Video still picks its own rate in
      * [matchFrameRateAndWait], which comes back to this one when playback ends.
      */
     fun applyUiRefreshRate(activity: Activity) {
@@ -455,7 +465,8 @@ object FrameRateUtils {
         try {
             val window = activity.window ?: return
             val display = window.decorView.display ?: return
-            val fastest = fastestUiMode(display.mode.toSpec(), display.supportedModes.map { it.toSpec() })
+            val limit = if (com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(activity)) STEADY_UI_RATE else Float.MAX_VALUE
+            val fastest = fastestUiMode(display.mode.toSpec(), display.supportedModes.map { it.toSpec() }, limit)
             if (fastest == null) {
                 Log.d(TAG, "Interface already at the screen's fastest rate: ${display.mode.refreshRate}Hz")
                 return

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.nuvio.tv.ui.components.overVideoPanel
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -176,7 +176,7 @@ internal fun CinemaPlayerMenu(
                     rows.indexOfFirst { it.takesFocus() }
                 ).firstOrNull { it >= 0 } ?: 0
             }
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
+            val listState = rememberPlainListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
             var focusedKey by remember { mutableStateOf(rows.getOrNull(start)?.key) }
             val requester = remember { FocusRequester() }
             val requesters = remember { HashMap<String, FocusRequester>() }

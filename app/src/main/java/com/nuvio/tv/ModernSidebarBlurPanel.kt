@@ -84,7 +84,7 @@ internal fun ModernSidebarBlurPanel(
     keepSidebarFocusDuringCollapse: Boolean,
     sidebarLabelAlpha: Float,
     sidebarIconScale: Float,
-    sidebarExpandProgress: Float,
+    sidebarExpandProgress: () -> Float,
     isSidebarExpanded: Boolean,
     sidebarCollapsePending: Boolean,
     blurEnabled: Boolean,
@@ -100,13 +100,11 @@ internal fun ModernSidebarBlurPanel(
     onSwitchProfile: () -> Unit
 ) {
     val isV2 = com.nuvio.tv.ui.v2.appearance.LocalV2Appearance.current != null
+    // Read here only where the blur follows it; the rest of the panel takes it while drawing.
+    val blurFollows = blurEnabled && !isV2 && isSidebarExpanded && !sidebarCollapsePending
     val delayedBlurProgress =
-        ((sidebarExpandProgress - 0.34f) / 0.66f).coerceIn(0f, 1f)
-    val showPanelBlur = blurEnabled &&
-        isSidebarExpanded &&
-        !sidebarCollapsePending &&
-        delayedBlurProgress > 0f
-    val expandedPanelBlurModifier = if (showPanelBlur && !isV2) {
+        if (blurFollows) ((sidebarExpandProgress() - 0.34f) / 0.66f).coerceIn(0f, 1f) else 0f
+    val expandedPanelBlurModifier = if (delayedBlurProgress > 0f) {
         Modifier.hazeEffect(state = sidebarHazeState) {
             blurRadius = NuvioTheme.effects.blurPanel * delayedBlurProgress
             noiseFactor = 0.04f * delayedBlurProgress
@@ -140,7 +138,7 @@ internal fun ModernSidebarBlurPanel(
         modifier = Modifier
             .fillMaxHeight()
             .graphicsLayer {
-                val p = sidebarExpandProgress
+                val p = sidebarExpandProgress()
                 alpha = p
                 val s = if (isV2) 1f else 0.97f + (0.03f * p)
                 scaleX = s

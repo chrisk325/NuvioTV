@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.tv.menuRowLit
 import android.view.KeyEvent
 import android.view.ViewConfiguration
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -1174,7 +1174,7 @@ private fun LiveTvFolderColumn(state: LiveTvPlayerState, liveState: LiveTvUiStat
     val zappedFolder = state.zappedFolderKey?.takeIf { key -> folders.any { it.first == key } } ?: FILTER_ALL
     val startKey = state.panelFolderKey ?: zappedFolder
     val startIndex = folders.indexOfFirst { it.first == startKey }.coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (startIndex - 3).coerceAtLeast(0))
+    val listState = rememberPlainListState(initialFirstVisibleItemIndex = (startIndex - 3).coerceAtLeast(0))
     val startFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         repeat(10) {
@@ -1258,7 +1258,7 @@ private fun LiveTvChannelColumn(
         val back = state.panelReturnUrl?.let { url -> channels.indexOfFirst { it.streamUrl == url } } ?: -1
         (if (back >= 0) back else channels.indexOfFirst { it.streamUrl == state.currentListUrl }).coerceAtLeast(0)
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (startIndex - 3).coerceAtLeast(0))
+    val listState = rememberPlainListState(initialFirstVisibleItemIndex = (startIndex - 3).coerceAtLeast(0))
     // A new category starts at its top (or at the channel playing, when it has it).
     LaunchedEffect(channels) {
         if (listState.layoutInfo.visibleItemsInfo.none { it.index == startIndex }) {

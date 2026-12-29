@@ -1,5 +1,9 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.State
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.CubicBezierEasing
@@ -148,7 +152,7 @@ internal fun rememberMemberBadgeGradientBrush(
     size: IntSize
 ): Brush {
     val gradientTransition = rememberInfiniteTransition(label = "memberBadgeGradient")
-    val gradientProgress by gradientTransition.animateFloat(
+    val gradientProgress = gradientTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -160,13 +164,17 @@ internal fun rememberMemberBadgeGradientBrush(
         ),
         label = "memberBadgeGradientProgress"
     )
-    return remember(style, size, gradientProgress) {
-        memberBadgeGradientBrush(
-            style = style,
-            size = size,
-            progress = gradientProgress
-        )
-    }
+    return remember(style, size, gradientProgress) { MemberBadgeBrush(style, size, gradientProgress) }
+}
+
+/** The sweep never stops, so it is read where the letters are drawn: a frame of it composes nothing. */
+private class MemberBadgeBrush(
+    private val style: MemberBadgeStyle,
+    private val badge: IntSize,
+    private val progress: State<Float>
+) : ShaderBrush() {
+    override fun createShader(size: Size): Shader =
+        (memberBadgeGradientBrush(style, badge, progress.value) as ShaderBrush).createShader(size)
 }
 
 private fun memberBadgeGradientBrush(

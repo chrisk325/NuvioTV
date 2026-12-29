@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.animatedFillWidth
 import com.nuvio.tv.ui.theme.NuvioMotion
 
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -280,7 +281,7 @@ fun LoadingOverlay(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(animatedProgress)
+                                        .animatedFillWidth { animatedProgress }
                                         .height(NuvioTheme.spacing.xs)
                                         .background(
                                             color = Color.White.copy(alpha = 0.85f),

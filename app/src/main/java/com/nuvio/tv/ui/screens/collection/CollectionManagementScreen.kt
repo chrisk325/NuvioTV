@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.collection
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import android.os.Build
 import com.nuvio.tv.ui.components.cinemaFocusWithin
 import androidx.compose.ui.semantics.Role
@@ -267,6 +268,7 @@ fun CollectionManagementScreen(
             }
         } else {
             LazyColumn(
+                state = rememberPlainListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = NuvioTheme.spacing.xxxl),
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
@@ -374,6 +376,7 @@ private fun ImportContent(
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
         LazyColumn(
+            state = rememberPlainListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = NuvioTheme.spacing.xxxl),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.none)

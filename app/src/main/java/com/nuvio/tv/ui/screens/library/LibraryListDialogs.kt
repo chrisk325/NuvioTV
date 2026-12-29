@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.library
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -113,6 +114,7 @@ internal fun ManageListsDialog(
                     )
                 } else {
                     LazyColumn(
+                        state = rememberPlainListState(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(220.dp),

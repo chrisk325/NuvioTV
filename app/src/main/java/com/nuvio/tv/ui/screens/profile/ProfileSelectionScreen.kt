@@ -1,5 +1,10 @@
 package com.nuvio.tv.ui.screens.profile
 
+import androidx.compose.ui.graphics.ColorProducer
+import com.nuvio.tv.ui.components.animatedBorder
+import com.nuvio.tv.ui.components.animatedSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.draw.drawBehind
 import androidx.tv.material3.MaterialTheme
 import com.nuvio.tv.ui.components.cinemaFocusShape
 import com.nuvio.tv.ui.theme.NuvioPrimitives
@@ -895,10 +900,6 @@ private fun ProfileSelectionBackground(
     // Otherwise, profile selector and splash screen needs to know about user template
     val baseBg = Color(0xFF121212)
     val baseBgElevated = NuvioPrimitives.neutral875
-    val gradientTop = lerp(baseBgElevated, animatedAvatarColor, 0.3f)
-    val gradientMid = lerp(baseBg, animatedAvatarColor, 0.14f)
-    val halfFadeStrong = animatedAvatarColor.copy(alpha = 0.26f)
-    val halfFadeSoft = animatedAvatarColor.copy(alpha = 0.08f)
 
     AnimatedContent(
         targetState = profileBackground,
@@ -931,25 +932,25 @@ private fun ProfileSelectionBackground(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to gradientTop,
-                                    0.42f to gradientMid,
+                        // The colour follows the focused profile, and is read while drawing only.
+                        .drawBehind {
+                            val avatarColor = animatedAvatarColor
+                            drawRect(
+                                Brush.verticalGradient(
+                                    0f to lerp(baseBgElevated, avatarColor, 0.3f),
+                                    0.42f to lerp(baseBg, avatarColor, 0.14f),
                                     1f to baseBg
                                 )
                             )
-                        )
-                        .background(
-                            brush = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0f to halfFadeStrong,
-                                    0.45f to halfFadeSoft,
+                            drawRect(
+                                Brush.horizontalGradient(
+                                    0f to avatarColor.copy(alpha = 0.26f),
+                                    0.45f to avatarColor.copy(alpha = 0.08f),
                                     0.72f to Color.Transparent,
                                     1f to Color.Transparent
                                 )
                             )
-                        )
+                        }
                 )
             }
         }
@@ -1174,23 +1175,20 @@ private fun ProfileCard(
             createFocusRingStyle(ThemeColors.getColorPalette(it))
         }
     }
-    val itemScale = 1f + (0.04f * focusProgress)
-    val avatarSize = androidx.compose.ui.unit.lerp(
-        if (compact) ProfileSelectionSpacing.CompactAvatarSize else 96.dp,
-        if (compact) ProfileSelectionSpacing.CompactFocusedAvatarSize else 102.dp,
-        focusProgress
-    )
-    val outerAvatarSize = androidx.compose.ui.unit.lerp(
-        if (compact) ProfileSelectionSpacing.CompactOuterAvatarSize else 114.dp,
-        if (compact) ProfileSelectionSpacing.CompactFocusedOuterAvatarSize else 122.dp,
-        focusProgress
-    )
-    val ringWidth = androidx.compose.ui.unit.lerp(NuvioTheme.spacing.hairline, 3.dp, focusProgress)
-    val nameColor = lerp(
-        NuvioTheme.colors.TextSecondary,
-        NuvioTheme.colors.TextPrimary,
-        focusProgress
-    )
+    // What follows the focus is worked out where it is laid out or drawn, so the card grows without
+    // being composed again on each frame.
+    val restingAvatarSize = if (compact) ProfileSelectionSpacing.CompactAvatarSize else 96.dp
+    val focusedAvatarSize = if (compact) ProfileSelectionSpacing.CompactFocusedAvatarSize else 102.dp
+    val outerAvatarSize = {
+        androidx.compose.ui.unit.lerp(
+            if (compact) ProfileSelectionSpacing.CompactOuterAvatarSize else 114.dp,
+            if (compact) ProfileSelectionSpacing.CompactFocusedOuterAvatarSize else 122.dp,
+            focusProgress
+        )
+    }
+    val hairline = NuvioTheme.spacing.hairline
+    val restingNameColor = NuvioTheme.colors.TextSecondary
+    val focusedNameColor = NuvioTheme.colors.TextPrimary
     val nameWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium
 
     Column(
@@ -1200,6 +1198,7 @@ private fun ProfileCard(
                 else ProfileSelectionSpacing.CardWidth
             )
             .graphicsLayer {
+                val itemScale = 1f + (0.04f * focusProgress)
                 scaleX = itemScale
                 scaleY = itemScale
             }
@@ -1260,23 +1259,26 @@ private fun ProfileCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(outerAvatarSize)
+                    .animatedSize(outerAvatarSize)
                     .clip(CircleShape)
                     .border(
                         width = NuvioTheme.spacing.hairline,
                         color = NuvioTheme.colors.Border.copy(alpha = 0.75f),
                         shape = CircleShape
                     )
-                    .border(
-                        border = (profileFocusRing ?: NuvioTheme.focusRing).border(ringWidth, focusProgress),
-                        shape = CircleShape
+                    .animatedBorder(
+                        brush = (profileFocusRing ?: NuvioTheme.focusRing).brush(),
+                        width = { androidx.compose.ui.unit.lerp(hairline, 3.dp, focusProgress) },
+                        alpha = { focusProgress },
+                        radius = { size.minDimension / 2f }
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 ProfileAvatarCircle(
                     name = profile.name,
                     colorHex = profile.avatarColorHex,
-                    size = avatarSize,
+                    size = restingAvatarSize,
+                    liveSize = { androidx.compose.ui.unit.lerp(restingAvatarSize, focusedAvatarSize, focusProgress) },
                     avatarImageUrl = avatarImageUrl
                 )
             }
@@ -1314,15 +1316,15 @@ private fun ProfileCard(
             )
         )
 
-        Text(
+        BasicText(
             text = profile.name,
             style = MaterialTheme.typography.labelLarge.copy(
-                textDirection = profile.name.contentTextDirection()
+                textDirection = profile.name.contentTextDirection(),
+                fontSize = if (compact) 15.sp else 17.sp,
+                fontWeight = nameWeight,
+                textAlign = TextAlign.Center
             ),
-            color = nameColor,
-            fontSize = if (compact) 15.sp else 17.sp,
-            fontWeight = nameWeight,
-            textAlign = TextAlign.Center,
+            color = ColorProducer { lerp(restingNameColor, focusedNameColor, focusProgress) },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1366,28 +1368,17 @@ private fun AddProfileCard(
         animationSpec = tween(durationMillis = 210, easing = ProfileCardFocusEasing),
         label = "addFocusProgress"
     )
-    val itemScale = 1f + (0.04f * focusProgress)
-    val outerAvatarSize = androidx.compose.ui.unit.lerp(
-        if (compact) ProfileSelectionSpacing.CompactOuterAvatarSize else 114.dp,
-        if (compact) ProfileSelectionSpacing.CompactFocusedOuterAvatarSize else 122.dp,
-        focusProgress
-    )
-    val ringWidth = androidx.compose.ui.unit.lerp(NuvioTheme.spacing.hairline, 3.dp, focusProgress)
-    val nameColor = lerp(
-        NuvioTheme.colors.TextTertiary,
-        NuvioTheme.colors.TextPrimary,
-        focusProgress
-    )
-    val plusColor = lerp(
-        NuvioTheme.colors.TextTertiary,
-        Color.White,
-        focusProgress
-    )
-    val addBackgroundColor = lerp(
-        Color.White.copy(alpha = 0.06f),
-        Color.White.copy(alpha = 0.12f),
-        focusProgress
-    )
+    val outerAvatarSize = {
+        androidx.compose.ui.unit.lerp(
+            if (compact) ProfileSelectionSpacing.CompactOuterAvatarSize else 114.dp,
+            if (compact) ProfileSelectionSpacing.CompactFocusedOuterAvatarSize else 122.dp,
+            focusProgress
+        )
+    }
+    val hairline = NuvioTheme.spacing.hairline
+    val restingColor = NuvioTheme.colors.TextTertiary
+    val focusedNameColor = NuvioTheme.colors.TextPrimary
+    val plusFill = Modifier.drawBehind { drawRect(lerp(restingColor, Color.White, focusProgress)) }
 
     Column(
         modifier = Modifier
@@ -1396,6 +1387,7 @@ private fun AddProfileCard(
                 else ProfileSelectionSpacing.CardWidth
             )
             .graphicsLayer {
+                val itemScale = 1f + (0.04f * focusProgress)
                 scaleX = itemScale
                 scaleY = itemScale
             }
@@ -1428,18 +1420,22 @@ private fun AddProfileCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(outerAvatarSize)
+                    .animatedSize(outerAvatarSize)
                     .clip(CircleShape)
                     .border(
                         width = NuvioTheme.spacing.hairline,
                         color = NuvioTheme.colors.Border.copy(alpha = 0.5f),
                         shape = CircleShape
                     )
-                    .border(
-                        border = NuvioTheme.focusRing.border(ringWidth, focusProgress),
-                        shape = CircleShape
+                    .animatedBorder(
+                        brush = NuvioTheme.focusRing.brush(),
+                        width = { androidx.compose.ui.unit.lerp(hairline, 3.dp, focusProgress) },
+                        alpha = { focusProgress },
+                        radius = { size.minDimension / 2f }
                     )
-                    .background(addBackgroundColor, CircleShape),
+                    .drawBehind {
+                        drawCircle(lerp(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.12f), focusProgress))
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Box(
@@ -1451,14 +1447,14 @@ private fun AddProfileCard(
                             .width(if (compact) 22.dp else 26.dp)
                             .height(3.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(plusColor)
+                            .then(plusFill)
                     )
                     Box(
                         modifier = Modifier
                             .width(3.dp)
                             .height(if (compact) 22.dp else 26.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(plusColor)
+                            .then(plusFill)
                     )
                 }
             }
@@ -1471,12 +1467,14 @@ private fun AddProfileCard(
             )
         )
 
-        Text(
+        BasicText(
             text = stringResource(R.string.profile_add_new),
-            color = nameColor,
-            fontSize = if (compact) 15.sp else 17.sp,
-            fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
+            style = androidx.tv.material3.LocalTextStyle.current.copy(
+                fontSize = if (compact) 15.sp else 17.sp,
+                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                textAlign = TextAlign.Center
+            ),
+            color = ColorProducer { lerp(restingColor, focusedNameColor, focusProgress) },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.tv.menuRowLit
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -199,7 +199,7 @@ private fun CueSelectionPanel(
     val nearestCueIndex = remember(cues, anchorMs) {
         cues.indices.minByOrNull { index -> abs(cues[index].startTimeMs - anchorMs) } ?: 0
     }
-    val cueListState = rememberLazyListState()
+    val cueListState = rememberPlainListState()
     val nearestCueFocusRequester = remember(capturedVideoMs, nearestCueIndex, cues.size) { FocusRequester() }
 
     LaunchedEffect(capturedVideoMs, nearestCueIndex, cues.size) {

@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.tv.menuRowLit
 import android.text.format.DateFormat
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
@@ -394,7 +394,7 @@ fun LiveTvScreen(
         }
     }
 
-    val categoryList = rememberLazyListState()
+    val categoryList = rememberPlainListState()
     // Focus put on a category by the guide (Back, ◀) does not pick it: only the viewer's moves do.
     val holdCategory = remember { mutableStateOf(false) }
     /** Opens the categories and focuses [target] there once they are composed. */

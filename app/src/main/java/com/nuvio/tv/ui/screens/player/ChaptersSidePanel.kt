@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.v2.components.v2Surface
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -61,7 +61,7 @@ internal fun ChaptersSidePanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val listState = rememberLazyListState()
+    val listState = rememberPlainListState()
     // Fixed while the panel is open: it marks where focus starts, not a live highlight.
     val openedAtIndex = remember(chapters) {
         PlayerChapters.indexAt(chapters, positionMs).coerceAtLeast(0)

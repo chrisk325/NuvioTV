@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.tv.menuRowLit
 import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -71,7 +71,7 @@ internal fun LiveTvCategoryDialog(onDismiss: () -> Unit) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
     var moving by remember { mutableStateOf<String?>(null) }
-    val listState = rememberLazyListState()
+    val listState = rememberPlainListState()
     val scope = rememberCoroutineScope()
 
     var openGroup by remember { mutableStateOf<String?>(null) }

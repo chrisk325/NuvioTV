@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.tv.menuRowLit
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
@@ -1315,6 +1316,7 @@ internal fun LiveTvPlaylistChooserDialog(
         contentSpacing = NuvioTheme.spacing.sm,
     ) {
         LazyColumn(
+            state = rememberPlainListState(),
             modifier = Modifier.weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm),
         ) {

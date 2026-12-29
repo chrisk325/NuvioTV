@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.tv.menuRowLit
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -99,7 +99,7 @@ internal fun LiveTvProgrammeColumn(
     val zone = remember { ZoneId.systemDefault() }
     val layout = remember(programmes) { ProgrammeDays.of(programmes, zone) }
     // A couple of what came before stay in view above what is on now.
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (layout.rowOf(startIndex) - 2).coerceAtLeast(0))
+    val listState = rememberPlainListState(initialFirstVisibleItemIndex = (layout.rowOf(startIndex) - 2).coerceAtLeast(0))
     LaunchedEffect(channel.guideKey) { LiveTvRepository.requestHistory(channel) }
     // The programme that has (or is to get) the focus, by its key: it stays the same programme
     // when older days are read in above it.

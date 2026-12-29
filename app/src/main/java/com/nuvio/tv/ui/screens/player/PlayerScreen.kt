@@ -5,6 +5,12 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.tv.ui.components.animatedBorder
+import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedBottomPadding
+import com.nuvio.tv.ui.components.animatedFillWidth
+import com.nuvio.tv.ui.components.animatedEndTopPadding
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.cinemaFocusShape
 
@@ -1125,9 +1131,10 @@ fun PlayerScreen(
             animationSpec = tween(durationMillis = POST_PLAY_RECOMMENDATION_TRANSITION_MS),
             label = "postPlayRecommendationPlayerBorderAlpha"
         )
-        val playerSurfaceShape = RoundedCornerShape(postPlayRecommendationPlayerCornerRadius)
-        val playerSurfaceIsFullscreen = !postPlayRecommendationState.isVisible &&
-            postPlayRecommendationPlayerWidth >= 0.999f
+        // The size, corners and border are read while laying out and drawing, so that the picture can
+        // shrink into its window without composing the whole player on each frame.
+        val playerSurfaceFillsWidth by remember { derivedStateOf { postPlayRecommendationPlayerWidth >= 0.999f } }
+        val playerSurfaceIsFullscreen = !postPlayRecommendationState.isVisible && playerSurfaceFillsWidth
         var subtitleControlsClearancePx by remember { mutableFloatStateOf(0f) }
         var progressBarSubtitleClearancePx by remember { mutableFloatStateOf(0f) }
         var controlsTitleRightPx by remember { mutableFloatStateOf(0f) }
@@ -1185,20 +1192,25 @@ fun PlayerScreen(
         val fallbackSubtitleLiftPx = with(LocalDensity.current) { SUBTITLE_CONTROLS_LIFT.toPx() }
         val playerSurfaceModifier = Modifier
             .align(Alignment.TopEnd)
-            .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
-            .fillMaxWidth(postPlayRecommendationPlayerWidth)
+            .animatedEndTopPadding { postPlayRecommendationPlayerPadding }
+            .animatedFillWidth { postPlayRecommendationPlayerWidth }
             .aspectRatio(16f / 9f)
-            .clip(playerSurfaceShape)
-            .border(
-                BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
-                playerSurfaceShape
+            .graphicsLayer {
+                shape = RoundedCornerShape(postPlayRecommendationPlayerCornerRadius)
+                clip = true
+            }
+            .animatedBorder(
+                brush = SolidColor(Color.White),
+                width = { 1.dp },
+                alpha = { postPlayRecommendationPlayerBorderAlpha },
+                radius = { postPlayRecommendationPlayerCornerRadius.toPx() }
             )
             .then(
                 if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
                 else Modifier.background(Color.Black)
             )
             .zIndex(
-                if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
+                if (postPlayRecommendationState.isVisible || !playerSurfaceFillsWidth) {
                     2.2f
                 } else {
                     0f
@@ -1661,7 +1673,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(if (skipOnRight) Alignment.BottomEnd else Alignment.BottomStart)
                     .padding(horizontal = if (cinemaStyle) CinemaTokens.SideMargin else NuvioTheme.spacing.xxl)
-                    .padding(bottom = skipButtonBottomPadding)
+                    .animatedBottomPadding { skipButtonBottomPadding }
                     .zIndex(2.1f)
                     .then(playerControlsDim)
                     .reportSubtitleClearance(subtitleClearanceGapPx) { skipClearancePx = it }
@@ -4094,12 +4106,9 @@ private fun ProgressBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(
-                    when {
-                        cinema -> cinemaBarHeight
-                        isFocused -> NuvioTheme.spacing.md
-                        else -> NuvioTheme.spacing.sm
-                    }
+                .then(
+                    if (cinema) Modifier.animatedHeight { cinemaBarHeight }
+                    else Modifier.height(if (isFocused) NuvioTheme.spacing.md else NuvioTheme.spacing.sm)
                 )
                 .clip(RoundedCornerShape(if (cinema) 5.dp else 3.dp))
                 .background(

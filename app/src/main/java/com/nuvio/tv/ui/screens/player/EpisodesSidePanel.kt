@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.v2.components.v2Surface
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -188,7 +189,7 @@ private fun EpisodeStreamsView(
     onStreamSelected: (Stream) -> Unit
 ) {
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val streamListState = rememberLazyListState()
+    val streamListState = rememberPlainListState()
     var userMovedFromFirstResult by remember { mutableStateOf(false) }
     var firstResultFocusAssigned by remember { mutableStateOf(false) }
     var firstStreamFocusRequestId by remember { mutableStateOf(0) }
@@ -527,7 +528,7 @@ private fun EpisodesListView(
     onEpisodeManualPlay: (Video) -> Unit
 ) {
     val seasonTabFocusRequester = remember { FocusRequester() }
-    val episodesListState = rememberLazyListState()
+    val episodesListState = rememberPlainListState()
     var seasonTabsFocused by remember { mutableStateOf(false) }
     var detailsEpisode by remember { mutableStateOf<Video?>(null) }
     val isEpisodeWatched: (Video) -> Boolean = { episode ->

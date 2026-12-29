@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.party
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
@@ -484,7 +484,7 @@ private fun PartyContent(
     party: ActiveParty,
     onWatch: (PartyMedia) -> Unit,
 ) {
-    val listState = rememberLazyListState()
+    val listState = rememberPlainListState()
     val watchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { watchFocusRequester.requestFocusAfterFrames() }
 

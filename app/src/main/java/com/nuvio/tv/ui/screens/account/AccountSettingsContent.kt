@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.account
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.rememberRowsListState
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.components.cinemaFocusShape
@@ -76,6 +77,7 @@ fun AccountSettingsContent(
     }
 
     LazyColumn(
+        state = rememberPlainListState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = NuvioTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp)

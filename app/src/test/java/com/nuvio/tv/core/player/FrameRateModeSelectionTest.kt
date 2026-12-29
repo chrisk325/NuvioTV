@@ -23,6 +23,16 @@ class FrameRateModeSelectionTest {
         assertNull(FrameRateUtils.fastestUiMode(fractional, listOf(current, fractional)))
     }
 
+    @Test fun uiStaysAtASteadyRateOnModestDevices() {
+        val pal = mode(1, 3840, 2160, 50f)
+        val steady = mode(2, 3840, 2160, 60.000004f)
+        val fast = mode(3, 3840, 2160, 120f)
+        val modes = listOf(pal, steady, fast)
+        assertEquals(steady, FrameRateUtils.fastestUiMode(pal, modes, FrameRateUtils.STEADY_UI_RATE))
+        assertNull(FrameRateUtils.fastestUiMode(steady, modes, FrameRateUtils.STEADY_UI_RATE))
+        assertNull(FrameRateUtils.fastestUiMode(fast, modes, FrameRateUtils.STEADY_UI_RATE))
+    }
+
     private val film = 24000f / 1001f
     private val ntsc30 = 30000f / 1001f
     private val ntsc60 = 60000f / 1001f
