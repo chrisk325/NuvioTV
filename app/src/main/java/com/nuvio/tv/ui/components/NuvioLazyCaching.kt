@@ -33,6 +33,15 @@ object NuvioLazyCaching {
     internal val RowsListWindow: LazyLayoutCacheWindow =
         LazyLayoutCacheWindow(aheadFraction = 0.6f, behindFraction = 0.4f)
 
+    /**
+     * The rows of the Modern and Cinema home. They share the screen with the hero, so a viewport is
+     * little more than one row tall, and the row peeking in at the bottom fills [RowsListWindow] by
+     * itself: the row after it was only composed while it was already being scrolled to. This one
+     * reaches past the peeking row, so the next press always finds its row ready.
+     */
+    internal val HomeRowsWindow: LazyLayoutCacheWindow =
+        LazyLayoutCacheWindow(aheadFraction = 1.5f, behindFraction = 1f)
+
     /** Horizontal poster / card rows: about half a screen of cards prepared ahead. */
     internal val CardRowWindow: LazyLayoutCacheWindow =
         LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.25f)
@@ -60,6 +69,18 @@ fun rememberRowsListState(
     initialFirstVisibleItemScrollOffset: Int = 0,
 ): LazyListState = rememberLazyListState(
     cacheWindow = NuvioLazyCaching.RowsListWindow,
+    initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+    initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
+)
+
+/** [rememberLazyListState] for the rows below Home's hero, with [NuvioLazyCaching.HomeRowsWindow]. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberHomeRowsListState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+): LazyListState = rememberLazyListState(
+    cacheWindow = NuvioLazyCaching.HomeRowsWindow,
     initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
     initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
 )

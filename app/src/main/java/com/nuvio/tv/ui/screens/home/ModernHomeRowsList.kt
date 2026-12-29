@@ -76,6 +76,13 @@ private const val LANDING_HOLD_MS = 500L
 /** How many rows below the screen load their catalog early, so that their posters can be too. */
 internal const val HOME_LAZY_ROWS_AHEAD = 8
 
+/**
+ * How fast a held Up or Down drags the rows. At the shared default some fourteen rows a second went
+ * by, each with a screenful of cards to compose, so the list ran past the rows made ready ahead of it
+ * and had to compose them in the frames they appeared in. This leaves time to make them ready.
+ */
+private const val HOME_ROWS_DRAG_DP_PER_SEC = 1500f
+
 private fun LandingCard.isIn(rows: StableList<HeroCarouselRow>): Boolean =
     rows.list.firstOrNull { it.key == rowKey }?.items?.list?.any { it.key == itemKey } == true
 
@@ -346,6 +353,7 @@ internal fun ModernHomeRowsList(
         targetOffset = sharedPlaceholderShimmerOffsetState
     )
     val lastRapidNavRowKeyRef = remember { arrayOfNulls<String>(1) }
+    val lastNavChangedRowRef = remember { booleanArrayOf(false) }
     // Keys follow the row, not its position, so a row loading in or dropping out above does not
     // re-key (and so dispose and recompose) every row below it.
     val lazyRowKeys = remember(carouselRows) {
@@ -399,6 +407,7 @@ internal fun ModernHomeRowsList(
                 }
                 .dpadVerticalFastScroll(
                     scrollableState = verticalRowListState,
+                    verticalVelocityDpPerSec = HOME_ROWS_DRAG_DP_PER_SEC,
                     onFastScrollingChanged = onFastScrollingChanged,
                     shouldHaltForward = {
                         val info = verticalRowListState.layoutInfo
@@ -469,12 +478,16 @@ internal fun ModernHomeRowsList(
                             val now = System.currentTimeMillis()
                             val prevNavAtMs = lastHeroNavigationAtMs.value
                             val timeSinceLastHeroNav = now - prevNavAtMs
-                            val isSameRowRapid = prevNavAtMs != 0L &&
+                            // Quick steps along one row, or down through several: the hero waits
+                            // for the last of them instead of changing for each title passed.
+                            val isRapidNav = prevNavAtMs != 0L &&
                                 timeSinceLastHeroNav in 1..MODERN_HERO_RAPID_NAV_MS &&
-                                lastRapidNavRowKeyRef[0] == rowKey
+                                (lastRapidNavRowKeyRef[0] == rowKey ||
+                                    (rowBecameActive && lastNavChangedRowRef[0]))
                             lastRapidNavRowKeyRef[0] = rowKey
+                            lastNavChangedRowRef[0] = rowBecameActive
                             onLastHeroNavigationAtMsChange(now)
-                            onRapidHorizontalNavChange(isSameRowRapid)
+                            onRapidHorizontalNavChange(isRapidNav)
                             onActiveRowKeyChange(rowKey)
                             onActiveItemIndexChange(index)
                         }
