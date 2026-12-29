@@ -16,9 +16,12 @@ val LocalFastHorizontalNavigationEnabled = compositionLocalOf { false }
  * How often a held key moves the focus along a row and down a page. The lists follow on a spring
  * (NuvioScrollDefaults) and trail the focus by its speed: at this pace the focused card stays on
  * screen, and the list slides past evenly instead of chasing it.
+ *
+ * A step can only come with one of the key's own repeats, usually 50 ms apart, so this makes it one
+ * every 250 ms.
  */
-internal const val HELD_KEY_HORIZONTAL_MS = 170L
-internal const val HELD_KEY_VERTICAL_MS = 190L
+internal const val HELD_KEY_HORIZONTAL_MS = 210L
+internal const val HELD_KEY_VERTICAL_MS = 230L
 
 /**
  * Throttles D-pad key repeats to prevent HWUI overload and focus jank
