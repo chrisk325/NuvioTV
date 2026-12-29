@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_background">#0C0C0C</color>
+    <!-- Black, like the background of raw/splash_animation.mp4: devices may show any other shade of
+         a video slightly lighter or darker, and its edges would show. -->
+    <color name="splash_background">#000000</color>
 </resources>

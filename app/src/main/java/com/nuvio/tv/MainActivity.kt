@@ -1451,16 +1451,16 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Builds the app once the splash logo has stopped moving, so that work cannot make it stutter. */
+    /** Builds the app once the splash video is over, so that work cannot make it stutter. */
     private fun setContentAfterSplash(content: @Composable () -> Unit) {
         val animation = splashAnimation
         if (animation == null) {
             setContent(content = content)
             return
         }
-        // Not the scope's immediate dispatcher: the wait can end in the middle of a draw.
+        // Not the scope's immediate dispatcher: the wait can end while the window is being changed.
         lifecycleScope.launch(Dispatchers.Main) {
-            animation.awaitMotionEnd()
+            animation.awaitEnd()
             setContent(content = content)
             animation.onContentReady()
         }
