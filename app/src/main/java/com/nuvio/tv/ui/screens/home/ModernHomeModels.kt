@@ -36,7 +36,7 @@ internal const val MODERN_TRAILER_OVERSCAN_ZOOM = 1.35f
  * hero follows once focus rests for as long. Single presses change it at once. Longer than a held key
  * takes from one item to the next (HELD_KEY_HORIZONTAL_MS, rounded up to the key's own repeat).
  */
-internal const val MODERN_HERO_RAPID_NAV_MS = 260L
+internal const val MODERN_HERO_RAPID_NAV_MS = 320L
 internal val MODERN_ROW_HEADER_FOCUS_INSET = 40.dp
 internal const val MODERN_CONTINUE_WATCHING_ROW_KEY = "continue_watching"
 internal const val MODERN_UPCOMING_ROW_KEY = "upcoming_section"
