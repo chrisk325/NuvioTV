@@ -23,27 +23,12 @@ void mul3(const double m[9], const double v[3], double out[3]) {
     out[2] = m[6] * x + m[7] * y + m[8] * z;
 }
 
-bool invert3(const double m[9], double out[9]) {
-    const double a = m[0], b = m[1], c = m[2];
-    const double d = m[3], e = m[4], f = m[5];
-    const double g = m[6], h = m[7], i = m[8];
-    const double A = e * i - f * h;
-    const double B = -(d * i - f * g);
-    const double C = d * h - e * g;
-    const double det = a * A + b * B + c * C;
-    if (std::fabs(det) < 1e-12) return false;
-    const double inv = 1.0 / det;
-    out[0] = A * inv;
-    out[1] = -(b * i - c * h) * inv;
-    out[2] = (b * f - c * e) * inv;
-    out[3] = B * inv;
-    out[4] = (a * i - c * g) * inv;
-    out[5] = -(a * f - c * d) * inv;
-    out[6] = C * inv;
-    out[7] = -(a * h - b * g) * inv;
-    out[8] = (a * e - b * d) * inv;
-    return true;
-}
+// Linear LMS (Hunt-Pointer-Estevez, as Dolby Vision uses it) -> linear BT.2020 RGB.
+constexpr double kLmsToBt2020[9] = {
+    3.06441879, -2.16597676, 0.10155818,
+    -0.65612108, 1.78554118, -0.12943749,
+    0.01736321, -0.04725154, 1.03004253,
+};
 
 int pieceIndex(const Curve& curve, double x) {
     const int n = std::max(1, std::min(curve.numPieces, kMaxPieces));
@@ -133,7 +118,7 @@ uint64_t hashParams(const Params& params) {
     }
     for (double v : params.nonlinear) hasher.d(v);
     for (double v : params.nonlinearOffset) hasher.d(v);
-    for (double v : params.rgbToLms) hasher.d(v);
+    for (double v : params.lmsCrosstalk) hasher.d(v);
     return hasher.h == 0 ? 1 : hasher.h;
 }
 
@@ -155,8 +140,17 @@ struct Prepared {
     double lmsToRgb[9];
 };
 
-bool prepare(const Params& params, Prepared& out) {
-    return invert3(params.rgbToLms, out.lmsToRgb);
+/** Both linear steps in one matrix: the RPU's crosstalk matrix, then LMS -> BT.2020 RGB. */
+Prepared prepare(const Params& params) {
+    Prepared out{};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            for (int k = 0; k < 3; ++k) {
+                out.lmsToRgb[r * 3 + c] += kLmsToBt2020[r * 3 + k] * params.lmsCrosstalk[k * 3 + c];
+            }
+        }
+    }
+    return out;
 }
 
 void mapPixelPrepared(const Params& params, const Prepared& prepared, const double yuvIn[3],
@@ -168,7 +162,7 @@ void mapPixelPrepared(const Params& params, const Prepared& prepared, const doub
     double ipt[3];
     reshape(params, yuv, ipt);
 
-    // 3. IPT -> nonlinear LMS -> linear LMS -> linear BT.2020 RGB.
+    // 3. IPT -> nonlinear LMS -> linear LMS -> (crosstalk out) -> linear BT.2020 RGB.
     const double centered[3] = {
         ipt[0] - params.nonlinearOffset[0],
         ipt[1] - params.nonlinearOffset[1],
@@ -187,18 +181,12 @@ void mapPixelPrepared(const Params& params, const Prepared& prepared, const doub
 }  // namespace
 
 void mapPixel(const Params& params, const double yuv[3], double outRgbPq[3]) {
-    Prepared prepared{};
-    if (!prepare(params, prepared)) {
-        for (int c = 0; c < 3; ++c) outRgbPq[c] = clamp01(yuv[c]);
-        return;
-    }
-    mapPixelPrepared(params, prepared, yuv, outRgbPq);
+    mapPixelPrepared(params, prepare(params), yuv, outRgbPq);
 }
 
 void buildLut(const Params& params, int size, uint16_t* out) {
     if (size < 2 || out == nullptr) return;
-    Prepared prepared{};
-    const bool ok = prepare(params, prepared);
+    const Prepared prepared = prepare(params);
     const double step = 1.0 / static_cast<double>(size - 1);
     const uint16_t one = floatToHalf(1.0f);
     size_t index = 0;
@@ -206,8 +194,8 @@ void buildLut(const Params& params, int size, uint16_t* out) {
         for (int g = 0; g < size; ++g) {
             for (int r = 0; r < size; ++r) {
                 const double in[3] = {r * step, g * step, b * step};
-                double mapped[3] = {in[0], in[1], in[2]};
-                if (ok) mapPixelPrepared(params, prepared, in, mapped);
+                double mapped[3];
+                mapPixelPrepared(params, prepared, in, mapped);
                 out[index++] = floatToHalf(static_cast<float>(mapped[0]));
                 out[index++] = floatToHalf(static_cast<float>(mapped[1]));
                 out[index++] = floatToHalf(static_cast<float>(mapped[2]));

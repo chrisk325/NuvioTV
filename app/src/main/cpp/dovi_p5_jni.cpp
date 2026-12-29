@@ -142,7 +142,7 @@ void readMatrices(const DoviVdrDmData& dm, dovi_p5::Params& out) {
                             dm.rgb_to_lms_coef6, dm.rgb_to_lms_coef7, dm.rgb_to_lms_coef8};
     for (int i = 0; i < 9; ++i) {
         out.nonlinear[i] = ycc[i] / 8192.0;
-        out.rgbToLms[i] = lms[i] / 16384.0;
+        out.lmsCrosstalk[i] = lms[i] / 16384.0;
     }
     const uint32_t offsets[3] = {dm.ycc_to_rgb_offset0, dm.ycc_to_rgb_offset1, dm.ycc_to_rgb_offset2};
     for (int i = 0; i < 3; ++i) out.nonlinearOffset[i] = offsets[i] / static_cast<double>(1u << 28);
@@ -151,7 +151,7 @@ void readMatrices(const DoviVdrDmData& dm, dovi_p5::Params& out) {
 void copyMatrices(const dovi_p5::Params& from, dovi_p5::Params& to) {
     std::memcpy(to.nonlinear, from.nonlinear, sizeof(to.nonlinear));
     std::memcpy(to.nonlinearOffset, from.nonlinearOffset, sizeof(to.nonlinearOffset));
-    std::memcpy(to.rgbToLms, from.rgbToLms, sizeof(to.rgbToLms));
+    std::memcpy(to.lmsCrosstalk, from.lmsCrosstalk, sizeof(to.lmsCrosstalk));
 }
 
 void remember(uint64_t hash, const dovi_p5::Params& params) {

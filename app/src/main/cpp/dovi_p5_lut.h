@@ -49,11 +49,12 @@ struct Params {
                            8192 / 8192.0, -933 / 8192.0, 1091 / 8192.0,
                            8192 / 8192.0, 267 / 8192.0, -5545 / 8192.0};
     double nonlinearOffset[3] = {0.0, 0.5, 0.5};
-    // Linear BT.2020 RGB -> linear LMS, row-major (RPU fixed point: /16384). Inverted when the
-    // LUT is built.
-    double rgbToLms[9] = {7222 / 16384.0, 8771 / 16384.0, 390 / 16384.0,
-                          2654 / 16384.0, 12430 / 16384.0, 1300 / 16384.0,
-                          0 / 16384.0, 422 / 16384.0, 15962 / 16384.0};
+    // The RPU's rgb_to_lms matrix (RPU fixed point: /16384), row-major. In Profile 5 it is no
+    // RGB -> LMS conversion: it takes the crosstalk out of the linear LMS. LMS -> BT.2020 RGB still
+    // has to follow, and that matrix is fixed (see dovi_p5_lut.cpp).
+    double lmsCrosstalk[9] = {17081 / 16384.0, -349 / 16384.0, -349 / 16384.0,
+                              -349 / 16384.0, 17081 / 16384.0, -349 / 16384.0,
+                              -349 / 16384.0, -349 / 16384.0, 17081 / 16384.0};
 };
 
 /** Stable 64-bit hash of [params], so identical mappings share one LUT. Never returns 0. */
