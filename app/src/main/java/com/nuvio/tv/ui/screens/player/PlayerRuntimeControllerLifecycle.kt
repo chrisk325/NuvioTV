@@ -120,7 +120,6 @@ internal fun PlayerRuntimeController.releasePlayer(
     _exoPlayer = null
     activeAssVideoEffect = null
     keystoneZoomEffect = null
-    pictureBoostActive = false
     releaseDolbyVisionP5Session()
     _loadControl = null
     currentBitrateAwareLoadControl = null

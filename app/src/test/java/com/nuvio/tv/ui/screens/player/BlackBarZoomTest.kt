@@ -1,5 +1,9 @@
 package com.nuvio.tv.ui.screens.player
 
+import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import com.nuvio.tv.core.player.LetterboxDetector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +81,33 @@ class BlackBarZoomTest {
             val pictureHeight = shown.scaleY * (4f / 3f) / picture
             assertEquals(picture, mpvPictureAspect(4f / 3f, tv, shown, 1f / pictureHeight), 0.001f)
         }
+    }
+
+    @Test
+    fun tenBitVideo_isNotDrawnByTheGpu() {
+        fun misread(mime: String, codecs: String?, transfer: Int? = null) = Format.Builder()
+            .setSampleMimeType(mime)
+            .setCodecs(codecs)
+            .setColorInfo(transfer?.let { ColorInfo.Builder().setColorTransfer(it).build() })
+            .build()
+            .gpuMayMisreadFrames()
+
+        assertTrue(misread(MimeTypes.VIDEO_DOLBY_VISION, "dvhe.08.06"))
+        assertTrue(misread(MimeTypes.VIDEO_H265, "hvc1.2.4.L153.B0"))
+        assertTrue(misread(MimeTypes.VIDEO_H265, null, C.COLOR_TRANSFER_ST2084))
+        assertTrue(misread(MimeTypes.VIDEO_AV1, "av01.0.12M.10"))
+        assertTrue(misread(MimeTypes.VIDEO_VP9, "vp09.02.51.10"))
+        assertFalse(misread(MimeTypes.VIDEO_H264, "avc1.640028"))
+        assertFalse(misread(MimeTypes.VIDEO_H265, "hvc1.1.6.L120.90"))
+        assertFalse(misread(MimeTypes.VIDEO_AV1, "av01.0.08M.08"))
+    }
+
+    @Test
+    fun greenGarbage_isNotReadAsAPicture() {
+        val stripes = IntArray(6400) { if (it % 5 == 0) 0xFF98F098.toInt() else 0xFF60B870.toInt() }
+        assertTrue(LetterboxDetector.isMisread(stripes))
+        assertFalse(LetterboxDetector.isMisread(IntArray(6400) { 0xFF000000.toInt() }))
+        assertFalse(LetterboxDetector.isMisread(IntArray(6400) { if (it < 1000) 0xFF000000.toInt() else 0xFF60B870.toInt() }))
     }
 
     @Test

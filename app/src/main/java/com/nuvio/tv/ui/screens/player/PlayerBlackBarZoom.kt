@@ -8,6 +8,7 @@ import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.tween
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.nuvio.tv.R
 import com.nuvio.tv.core.player.LetterboxDetector
@@ -32,7 +33,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * It is separate from the aspect modes. While it is on the video is laid out as Fit and scaled from
  * there, whatever aspect mode is chosen. Like a trailer, zoomed video is drawn into the app's window
- * (see BlackBarTexture), so it never reaches outside the screen.
+ * (see BlackBarTexture), so it never reaches outside the screen. HDR and other 10-bit video cannot be
+ * drawn there and is cut out in the compositor instead (see VideoLayerCrop).
  */
 
 private const val BLACK_BAR_TAG = "BlackBarZoom"
@@ -217,7 +219,7 @@ internal suspend fun runBlackBarZoom(
         if (controller._uiState.value.aspectMode == AspectMode.ORIGINAL) {
             scale.animateTo(Unscaled, ZoomAnimation) { show(value) }
         }
-        controller.blackBarOnTexture = false
+        controller.blackBarZoomed = false
         show(null)
         return
     }
@@ -240,16 +242,24 @@ internal suspend fun runBlackBarZoom(
         launch {
             target.collectLatest { goal ->
                 if (goal != Unscaled) {
-                    controller.blackBarOnTexture = true
+                    controller.blackBarZoomed = true
                     applyScale()
                     withTimeoutOrNull(TEXTURE_TIMEOUT_MS) {
                         while (playerView.blackBarTexture()?.isReady == false) delay(16)
                     }
                 }
-                scale.animateTo(goal, ZoomAnimation) { show(value) }
-                if (goal == Unscaled && controller.blackBarOnTexture) {
+                val decoderCrops = !videoLayerCropSupported() &&
+                    (player as? ExoPlayer)?.playingVideoFormat()?.gpuMayMisreadFrames() == true
+                if (decoderCrops) {
+                    // The decoder can only crop all the way, so there are no steps to animate.
+                    scale.snapTo(goal)
+                    show(goal)
+                } else {
+                    scale.animateTo(goal, ZoomAnimation) { show(value) }
+                }
+                if (goal == Unscaled && controller.blackBarZoomed) {
                     // Nothing to cut off, so the video goes back to its own layer, and HDR with it.
-                    controller.blackBarOnTexture = false
+                    controller.blackBarZoomed = false
                     applyScale()
                 }
             }

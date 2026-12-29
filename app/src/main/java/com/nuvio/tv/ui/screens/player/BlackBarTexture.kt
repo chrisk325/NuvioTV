@@ -8,6 +8,9 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -24,8 +27,9 @@ private const val HAND_BACK_TIMEOUT_MS = 1_500L
  *
  * A SurfaceView is a display layer of its own. Enlarged, that layer reaches past the screen, and
  * projectors with keystone correction then put it in the wrong place. A TextureView is drawn into
- * the app's window, so whatever the zoom pushes past the edge is simply not drawn. The price is
- * that the window is SDR: HDR video is shown as SDR for as long as this is attached.
+ * the app's window, so whatever the zoom pushes past the edge is simply not drawn.
+ *
+ * Only for frames the GPU can read; see [gpuMayMisreadFrames] for the rest.
  */
 internal class BlackBarTexture(
     private val playerView: PlayerView,
@@ -133,6 +137,25 @@ internal class BlackBarTexture(
         if (view.parent === container) container.removeView(view)
     }
 }
+
+private val TEN_BIT_CODEC = Regex("^(hvc1|hev1)\\.[A-C]?[24]\\.|^vp09\\.0?[23]\\.")
+
+/**
+ * HDR, Dolby Vision and other video of more than 8 bits. TV chips decode it into buffers of their own
+ * layout that only the display hardware understands; drawn by the GPU, as a TextureView is, they come
+ * out as green stripes. It is zoomed in the compositor instead, with [VideoLayerCrop].
+ */
+internal fun Format.gpuMayMisreadFrames(): Boolean {
+    if ((colorInfo?.lumaBitdepth ?: Format.NO_VALUE) > 8) return true
+    if (TEN_BIT_CODEC.containsMatchIn(codecs.orEmpty().trim())) return true
+    if (sampleMimeType == MimeTypes.VIDEO_AV1 && (av1BitDepth(this) ?: 8) > 8) return true
+    return isHdrVideoFormat()
+}
+
+/** The format being decoded, or the one about to be; null until the tracks are known. */
+internal fun ExoPlayer.playingVideoFormat(): Format? = videoFormat ?: currentTracks.groups
+    .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+    ?.let { group -> (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let { group.getTrackFormat(it) } }
 
 internal fun PlayerView.blackBarTexture(): BlackBarTexture? =
     getTag(R.id.player_view_black_bar_texture_tag) as? BlackBarTexture

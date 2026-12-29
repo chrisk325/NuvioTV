@@ -1812,7 +1812,6 @@ fun PlayerScreen(
                     viewModel.onEvent(PlayerEvent.OnToggleAspectRatio)
                 },
                 onCycleZoomMode = { viewModel.onEvent(PlayerEvent.OnCycleZoomMode(it)) },
-                onCyclePictureBoost = { viewModel.onEvent(PlayerEvent.OnCyclePictureBoost(it)) },
                 onSwitchPlayerEngine = { viewModel.onEvent(PlayerEvent.OnSwitchInternalPlayerEngine) },
                 onReportPlaybackIssue = { viewModel.onEvent(PlayerEvent.OnReportPlaybackIssue) },
                 onToggleMoreActions = {
@@ -2531,11 +2530,10 @@ private fun ExoPlayerSurface(
             onNeedsKeystoneZoom = controller.keystoneZoomRequest(latestKeepZoomInsideScreen),
             layerCropZoom = latestLayerCropZoom,
             dolbyVisionRendererActive = controller.dolbyVisionP5Renderer != null,
-            videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null ||
-                controller.pictureBoostActive,
+            videoEffectsActive = controller.activeAssVideoEffect != null || controller.keystoneZoomEffect != null,
             letterboxPictureAspect = controller.letterboxPictureAspectFor(player),
             blackBarScale = controller.blackBarScale,
-            blackBarOnTexture = controller.blackBarOnTexture
+            blackBarZoomed = controller.blackBarZoomed
         )
         videoOnTexture = playerView.blackBarTexture() != null
     }
@@ -2604,6 +2602,8 @@ private fun ExoPlayerSurface(
                 // even when subtitles are enabled after initial player setup.
                 playerView.post {
                     playerView.applySubtitleStyleIfNeeded(latestSubtitleStyle, latestSubtitleLiftPx, force = true)
+                    // Known before the first frame: how a zoomed video is shown depends on its format.
+                    syncSurfaceLayout()
                 }
             }
         }
@@ -2706,8 +2706,8 @@ private fun PlayerView.syncExoSurfaceLayout(
     aspectMode: AspectMode,
     /** Set while a zoom mode is on: the video is laid out as Fit and scaled by this. */
     blackBarScale: AspectScale?,
-    /** The video is being zoomed, so the video belongs in a texture that cannot leave the screen. */
-    blackBarOnTexture: Boolean,
+    /** The video is being zoomed, so it has to be shown in a way that cannot leave the screen. */
+    blackBarZoomed: Boolean,
     keystoneZoomEffect: KeystoneZoomEffect?,
     onNeedsKeystoneZoom: (() -> Unit)?,
     layerCropZoom: Boolean,
@@ -2735,10 +2735,13 @@ private fun PlayerView.syncExoSurfaceLayout(
         }
     }
     val exoPlayer = player as? ExoPlayer
+    val zoomedFormat = if (blackBarScale != null && blackBarZoomed) exoPlayer?.playingVideoFormat() else null
+    // The GPU cannot draw these frames, so the compositor has to zoom them.
+    val zoomInCompositor = zoomedFormat?.gpuMayMisreadFrames() == true
     // The Dolby Vision Profile 5 renderer draws into the SurfaceView itself, and a GPU zoom built for
     // this stream already keeps the picture inside the screen.
     val blackBarTexture = if (
-        blackBarScale != null && blackBarOnTexture && exoPlayer != null &&
+        zoomedFormat != null && !zoomInCompositor && exoPlayer != null &&
         !dolbyVisionRendererActive && keystoneZoomEffect == null
     ) {
         releaseVideoLayerCrop()
@@ -2749,11 +2752,15 @@ private fun PlayerView.syncExoSurfaceLayout(
     }
     // The compositor crops: the video surface never leaves the screen and frames stay as decoded.
     // A tunneled decoder's picture and the Dolby Vision Profile 5 renderer's skip both crops.
-    val compositorCrop = layerCropZoom && blackBarTexture == null &&
+    val compositorCrop = (layerCropZoom || zoomInCompositor) && blackBarTexture == null &&
         !tunnelingEnabled && !dolbyVisionRendererActive && exoPlayer != null
     // Crop to fill by the decoder's own crop, which keeps even the layer's geometry unscaled. Video
     // effects take the decoder's output first and would draw the uncropped frame, stretched.
-    val decoderCropsToFill = compositorCrop && !videoEffectsActive && aspectMode == AspectMode.FULL_SCREEN &&
+    // Before Android 12 it is also the only way to zoom frames the GPU cannot draw.
+    val cropsToFill = aspectMode == AspectMode.FULL_SCREEN ||
+        zoomInCompositor && !videoLayerCropSupported() &&
+        videoFraction.isCloseTo(aspectModeVideoFraction(AspectMode.FULL_SCREEN, videoAspect, viewAspect))
+    val decoderCropsToFill = compositorCrop && !videoEffectsActive && cropsToFill &&
         pictureAspect == null && videoAspect != null &&
         abs(exoPlayer.videoSize.pixelWidthHeightRatio - 1f) < SQUARE_PIXEL_TOLERANCE
     val layerCrop = if (compositorCrop) obtainVideoLayerCrop(exoPlayer) else null
@@ -2829,6 +2836,9 @@ private fun PlayerView.syncExoSurfaceLayout(
     syncLibassOverlayGeometry()
     reportSubtitleTextMetrics()
 }
+
+private fun AspectScale.isCloseTo(other: AspectScale): Boolean =
+    abs(scaleX - other.scaleX) < 0.005f && abs(scaleY - other.scaleY) < 0.005f
 
 private data class LibassOverlayGeometryContext(
     val requestedAspectMode: AspectMode,
@@ -3211,7 +3221,6 @@ private fun PlayerControlsOverlay(
     onShowDiscTitles: () -> Unit,
     onToggleAspectRatio: () -> Unit,
     onCycleZoomMode: (Int) -> Unit,
-    onCyclePictureBoost: (Int) -> Unit,
     onSwitchPlayerEngine: () -> Unit,
     onReportPlaybackIssue: () -> Unit,
     onToggleMoreActions: () -> Unit,
@@ -3341,7 +3350,6 @@ private fun PlayerControlsOverlay(
                 setSpeed = { viewModel.onEvent(PlayerEvent.OnSetPlaybackSpeed(it)) },
                 aspect = onToggleAspectRatio,
                 zoomMode = onCycleZoomMode,
-                pictureBoost = onCyclePictureBoost,
                 switchEngine = { showEngineSwitchConfirm = true },
                 external = onOpenInExternalPlayer,
                 streamInfo = onShowStreamInfo,
@@ -3673,24 +3681,6 @@ private fun PlayerControlsOverlay(
                                     Color.White
                                 }
                             )
-                            if (uiState.internalPlayerEngine != InternalPlayerEngine.MVP_PLAYER) {
-                                ControlButton(
-                                    icon = CinemaGlyphs.PictureBoost,
-                                    contentDescription = stringResource(
-                                        R.string.cd_picture_boost,
-                                        pictureBoostLabel(uiState.pictureBoostLevel)
-                                    ),
-                                    onClick = { onCyclePictureBoost(1) },
-                                    upFocusRequester = progressUpTarget,
-                                    onDownKey = onHideControls,
-                                    onFocused = onResetHideTimer,
-                                    contentColor = if (uiState.pictureBoostLevel > 0) {
-                                        NuvioTheme.colors.Secondary
-                                    } else {
-                                        Color.White
-                                    }
-                                )
-                            }
                             ControlButton(
                                 icon = CinemaGlyphs.Swap,
                                 contentDescription = stringResource(R.string.cd_switch_player_engine),

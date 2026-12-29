@@ -102,7 +102,14 @@ internal fun CinemaScrubPreview(
                 ?: return@LaunchedEffect
             // The video is in a texture while black bars are zoomed away.
             val texture = controller.exoPlayerView?.blackBarTexture()?.takeIf { it.isReady }?.view
-            if (texture == null && !surface.holder.surface.isValid) continue
+            // Or in a layer of its own, which leaves the SurfaceView empty.
+            val layer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                controller.exoPlayerView?.videoLayerCrop()?.surface
+            } else {
+                null
+            }
+            val source = layer ?: surface.holder.surface
+            if (texture == null && !source.isValid) continue
             val output = spare ?: Bitmap.createBitmap(400, 225, Bitmap.Config.ARGB_8888)
             val copied = CompletableDeferred<Boolean>()
             try {
@@ -110,7 +117,7 @@ internal fun CinemaScrubPreview(
                     texture.getBitmap(output)
                     copied.complete(true)
                 } else {
-                    PixelCopy.request(surface, output, { copied.complete(it == PixelCopy.SUCCESS) }, handler)
+                    PixelCopy.request(source, output, { copied.complete(it == PixelCopy.SUCCESS) }, handler)
                 }
             } catch (_: IllegalArgumentException) {
                 continue

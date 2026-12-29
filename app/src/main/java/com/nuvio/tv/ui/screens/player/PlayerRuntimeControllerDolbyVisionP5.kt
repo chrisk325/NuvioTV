@@ -179,11 +179,6 @@ private fun PlayerRuntimeController.attachDolbyVisionP5Renderer(session: DolbyVi
         }
         return
     }
-    if (pictureBoostActive) {
-        // The rebuild leaves both effects out: neither is built once Profile 5 is known.
-        dropPictureBoostForCurrentStream("Dolby Vision Profile 5")
-        return
-    }
     if (keystoneZoomEffect != null) {
         dropKeystoneZoomForCurrentStream()
         return

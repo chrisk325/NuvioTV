@@ -6,11 +6,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.nuvio.tv.ui.screens.player.AspectMode
-import com.nuvio.tv.ui.screens.player.PICTURE_BOOST_LEVELS
 import com.nuvio.tv.ui.screens.player.PlayerZoomMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -25,7 +23,6 @@ import javax.inject.Singleton
  * Currently stores:
  *  - aspectMode  (player aspect ratio mode)
  *  - zoomMode  (the player's zoom switcher: remove black bars, stretch, fill, zoom)
- *  - pictureBoostLevel  (the player's picture boost switcher: 0 to 20 in steps of 5)
  *  - transparentLetterbox  (true-black bars; device compositor behavior)
  *  - tunneledSurfaceFill  (ExoPlayer surface fill while tunneling; does not affect aspectMode)
  *  - playerStatsHudButtonEnabled  (whether stats overlay button is available in stream info)
@@ -50,7 +47,6 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     private val zoomModeKey = stringPreferencesKey("player_zoom_mode")
     /** From when removing black bars was a button of its own; read until a mode is picked. */
     private val blackBarZoomKey = booleanPreferencesKey("black_bar_zoom")
-    private val pictureBoostLevelKey = intPreferencesKey("player_picture_boost_level")
     private val transparentLetterboxKey = booleanPreferencesKey("transparent_letterbox")
     private val tunneledSurfaceFillKey = booleanPreferencesKey("tunneled_surface_fill")
     private val playerStatsHudButtonEnabledKey = booleanPreferencesKey("player_stats_hud_enabled")
@@ -68,16 +64,6 @@ class DeviceLocalPlayerPreferences @Inject constructor(
     suspend fun setAspectMode(mode: AspectMode) {
         store.edit { prefs ->
             prefs[aspectModeKey] = mode.name
-        }
-    }
-
-    val pictureBoostLevel: Flow<Int> = store.data.map { prefs ->
-        prefs[pictureBoostLevelKey]?.takeIf { it in PICTURE_BOOST_LEVELS } ?: 0
-    }
-
-    suspend fun setPictureBoostLevel(level: Int) {
-        store.edit { prefs ->
-            prefs[pictureBoostLevelKey] = level
         }
     }
 
