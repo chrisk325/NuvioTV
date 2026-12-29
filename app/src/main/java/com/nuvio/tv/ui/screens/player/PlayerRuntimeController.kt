@@ -839,6 +839,10 @@ class PlayerRuntimeController(
     internal var dolbyVisionP5Session: com.nuvio.tv.core.player.DolbyVisionP5Session? = null
     internal var dv5HdrStreamUrl: String? = null
     internal var dv5HdrFailedForCurrentStream: Boolean = false
+    internal var dv5HdrStalledForCurrentStream: Boolean = false
+    /** The stream the player was last rebuilt for without tunneling, so Profile 5 can be mapped. */
+    internal var dv5HdrUntunneledStreamUrl: String? = null
+    internal var dv5HdrUntunnelInFlight: Boolean = false
     internal var dv5HdrNoteShownForCurrentStream: Boolean = false
     internal var dv5HdrStatusJob: Job? = null
     internal var dv5HdrNoteJob: Job? = null
