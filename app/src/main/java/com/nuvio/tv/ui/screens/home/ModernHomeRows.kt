@@ -224,7 +224,9 @@ private fun ModernContinueWatchingRowItem(
         cardStyle = continueWatchingCardStyle,
         cornerRadius = continueWatchingCornerRadius,
         isFocused = isCardFocused,
-        focusedScale = if (LocalFastScrollActive.current.value) 1f else MODERN_CARD_FOCUSED_SCALE,
+        // Not read in Cinema mode, see ModernCarouselCard.
+        focusedScale = if (!com.nuvio.tv.ui.theme.LocalCinemaStyle.current && LocalFastScrollActive.current.value) 1f
+            else MODERN_CARD_FOCUSED_SCALE,
         preferLandscapePoster = com.nuvio.tv.ui.theme.LocalCinemaStyle.current &&
             com.nuvio.tv.core.aiometadata.rememberAioMetadataEverywhere(),
         modifier = modifier
@@ -1026,31 +1028,21 @@ internal fun ModernRowSection(
 
                     // Cinema mode opens a gap either side of the focused card so its expanded,
                     // lifted picture has room between its neighbours.
-                    var cardFocused by remember { mutableStateOf(false) }
                     // It keeps that gap while Home is away, so the row does not move under a title
                     // closing into it.
                     val landsHere = remember(landingCard, rowKey, item.key) {
                         val here = LandingCard(rowKey, item.key)
                         derivedStateOf { landingCard.value == here }
                     }
-                    val focusGap by androidx.compose.animation.core.animateDpAsState(
-                        targetValue = if (cinemaRows && (cardFocused || landsHere.value)) CINEMA_FOCUSED_CARD_GAP else 0.dp,
-                        animationSpec = com.nuvio.tv.ui.theme.CinemaTokens.stage.let {
-                            androidx.compose.animation.core.spring(
-                                dampingRatio = it.dampingRatio,
-                                stiffness = it.stiffness,
-                                visibilityThreshold = androidx.compose.ui.unit.Dp.VisibilityThreshold
-                            )
-                        },
-                        label = "cinemaFocusGap"
-                    )
                     // Keep the focused card above its neighbours so its pop-out is never covered.
                     Box(
                         modifier = Modifier
                             .raiseOnFocusWithin()
-                            .onFocusChanged { if (cardFocused != it.hasFocus) cardFocused = it.hasFocus }
                             .focusProperties { if (landingCard.value != null && !landsHere.value) canFocus = false }
-                            .padding(horizontal = focusGap)
+                            .then(
+                                if (cinemaRows) Modifier.cinemaFocusGap(CINEMA_FOCUSED_CARD_GAP, landsHere)
+                                else Modifier
+                            )
                     ) {
                         when (val payload = item.payload) {
                             is ModernPayload.ContinueWatching -> {
@@ -1397,6 +1389,7 @@ private fun ModernCarouselCard(
         )
     }
     val isFastScrollingState = LocalFastScrollActive.current
+    val cinemaStyle = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val cardFocusGlow = when (payload) {
         is ModernPayload.CollectionFolder -> rememberArtworkBackedFocusGlow(
             imageUrl = imageUrl,
@@ -1491,7 +1484,9 @@ private fun ModernCarouselCard(
             focusedGlow = cardFocusGlow,
             // Slight pop on focus; held at rest while the D-pad is held down so fast
             // scrolling stays smooth, then the resting card pops once scrolling stops.
-            focusedScale = if (isFastScrollingState.value) 1f else MODERN_CARD_FOCUSED_SCALE,
+            // Cinema cards lift on their own and ignore this scale, so there the state is not read:
+            // it would recompose every card on the page as a held key starts and stops the drag.
+            focusedScale = if (!cinemaStyle && isFastScrollingState.value) 1f else MODERN_CARD_FOCUSED_SCALE,
             suppressFocusChrome = isFastScrollingState,
             contentModifier = cardDepthModifier
         ) {

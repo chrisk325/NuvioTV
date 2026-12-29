@@ -221,7 +221,7 @@ fun ModernHomeContent(
     val activeRowKeys = carouselLookups.activeRowKeys
     val activeCatalogItemIds = carouselLookups.activeCatalogItemIds
 
-    val verticalRowListState = com.nuvio.tv.ui.components.rememberRowsListState(
+    val verticalRowListState = com.nuvio.tv.ui.components.rememberHomeRowsListState(
         initialFirstVisibleItemIndex = focusState.verticalScrollIndex,
         initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset
     )
@@ -591,8 +591,8 @@ fun ModernHomeContent(
         }
     }
 
-    // Detect rapid horizontal navigation (holding DPAD left/right).
-    // Activates only when two successive item changes occur within the SAME row in a short time
+    // Detect rapid navigation (holding DPAD left/right, or quick presses of up/down).
+    // Activates only when two successive item or two successive row changes occur in a short time
     // (evaluated in onRowItemFocused using the previous navigation timestamp before overwriting it).
     val rapidNavSettleTrigger = remember { mutableIntStateOf(0) }
     val onRapidHorizontalNavChangeLambda = remember {
@@ -1024,11 +1024,19 @@ fun ModernHomeContent(
                 { isFullScreenState.value }
             }
 
-            val verticalRowBringIntoViewSpec = remember(localDensity, defaultBringIntoViewSpec) {
+            // Cinema's surrounding spec is made for gliding along a row. Its soft spring took most of
+            // a second over the much longer way to the next row, and a press or a held key in that
+            // time cut into it. Cinema's pages have a spring of their own.
+            val verticalScrollSpec = if (com.nuvio.tv.ui.theme.LocalCinemaStyle.current) {
+                com.nuvio.tv.ui.theme.CinemaTokens.homeFollow
+            } else {
+                defaultBringIntoViewSpec.scrollAnimationSpec
+            }
+            val verticalRowBringIntoViewSpec = remember(localDensity, verticalScrollSpec) {
                 val topInsetPx = with(localDensity) { MODERN_ROW_HEADER_FOCUS_INSET.toPx() }
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
                 object : BringIntoViewSpec {
-                    override val scrollAnimationSpec: AnimationSpec<Float> = defaultBringIntoViewSpec.scrollAnimationSpec
+                    override val scrollAnimationSpec: AnimationSpec<Float> = verticalScrollSpec
                     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                         val currentLeadingEdge = offset
                         if (abs(currentLeadingEdge - topInsetPx) < 1f) return 0f
