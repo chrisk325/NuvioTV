@@ -1,10 +1,10 @@
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.animatedFillWidth
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -125,7 +125,7 @@ internal fun LiveTvScrubBar(scrub: LiveTvScrub) {
             .padding(horizontal = NuvioTheme.spacing.xxl, vertical = NuvioTheme.spacing.xl),
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(NuvioTheme.spacing.sm)
@@ -135,7 +135,7 @@ internal fun LiveTvScrubBar(scrub: LiveTvScrub) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(maxWidth * progress)
+                        .animatedFillWidth { progress }
                         .clip(RoundedCornerShape(3.dp))
                         .background(accentBrush),
                 )

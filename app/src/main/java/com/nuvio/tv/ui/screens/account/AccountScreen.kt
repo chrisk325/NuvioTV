@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.account
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -75,6 +76,7 @@ fun AccountScreen(
     }
 
     LazyColumn(
+        state = rememberPlainListState(),
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = NuvioTheme.spacing.xxxl),

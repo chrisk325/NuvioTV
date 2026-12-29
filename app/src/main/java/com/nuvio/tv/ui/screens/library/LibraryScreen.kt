@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.library
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.ArtworkPage
 import com.nuvio.tv.ui.components.GlassPill
 import com.nuvio.tv.ui.components.artworkAround
@@ -1301,6 +1302,7 @@ private fun CloudFilePickerDialog(
         suppressFirstKeyUp = false
     ) {
         LazyColumn(
+            state = rememberPlainListState(),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 420.dp),

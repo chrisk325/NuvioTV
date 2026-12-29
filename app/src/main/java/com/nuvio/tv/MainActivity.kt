@@ -1,5 +1,6 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.ui.components.animatedWidth
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.home.cinema.CinemaPlace
 import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaPlace
@@ -1748,7 +1749,7 @@ private fun LegacySidebarScaffold(
                                 ) {
                                     Row(
                                         modifier = Modifier
-                                            .width(itemWidth)
+                                            .animatedWidth { itemWidth }
                                             .height(sidebarTokens.itemHeight)
                                             .background(color = profileBgColor, shape = profileItemShape)
                                             .onFocusChanged { isProfileFocused = it.isFocused }
@@ -1819,7 +1820,7 @@ private fun LegacySidebarScaffold(
                                     modifier = Modifier.focusRequester(
                                         drawerItemFocusRequesters.getValue(item.route)
                                     )
-                                        .width(itemWidth)
+                                        .animatedWidth { itemWidth }
                                         .offset(x = NuvioTheme.spacing.md)
                                 )
                         }
@@ -2528,7 +2529,7 @@ private fun ModernSidebarScaffold(
                         keepSidebarFocusDuringCollapse = keepSidebarFocusDuringCollapse,
                         sidebarLabelAlpha = sidebarLabelAlpha,
                         sidebarIconScale = sidebarIconScale,
-                        sidebarExpandProgress = sidebarExpandProgress,
+                        sidebarExpandProgress = { sidebarExpandProgress },
                         isSidebarExpanded = isSidebarExpanded,
                         sidebarCollapsePending = sidebarCollapsePending,
                         blurEnabled = modernSidebarBlurEnabled,

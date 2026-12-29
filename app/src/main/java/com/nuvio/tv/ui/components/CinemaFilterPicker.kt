@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.*
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -228,27 +227,29 @@ internal fun FilterChoices(
             var menuHeight by remember { mutableIntStateOf(0) }
             val below = anchor.bottom.roundToInt() + with(density) { 8.dp.roundToPx() }
             val lowest = constraints.maxHeight - with(density) { 16.dp.roundToPx() }
-            LazyColumn(
-                state = state,
-                modifier = Modifier.align(Alignment.TopCenter).absoluteOffset {
-                    IntOffset(x, if (dropDown) below.coerceAtMost(lowest - menuHeight).coerceAtLeast(0) else y)
-                }
-                    .width(width).heightIn(max = cap)
-                    .onSizeChanged { menuHeight = it.height }
-                    .semantics { paneTitle = title }
-                    .glassMenuPanel(glass, 27.dp, growth),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                itemsIndexed(options, key = { index, item -> "$index-${item.value}" }) { index, option ->
-                    FilterChoiceRow(
-                        option, option.value == (pending?.value ?: selectedValue),
-                        { CinemaTokens.choiceCheckAlpha(growth.value) },
-                        if (index == initial) Modifier.focusRequester(start) else Modifier
-                    ) {
-                        if (!closing) {
-                            pending = option
-                            closing = true
+            MenuGlideScope(beneath = true) {
+                LazyColumn(
+                    state = state,
+                    modifier = Modifier.align(Alignment.TopCenter).absoluteOffset {
+                        IntOffset(x, if (dropDown) below.coerceAtMost(lowest - menuHeight).coerceAtLeast(0) else y)
+                    }
+                        .width(width).heightIn(max = cap)
+                        .onSizeChanged { menuHeight = it.height }
+                        .semantics { paneTitle = title }
+                        .glassMenuPanel(glass, 27.dp, growth),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    itemsIndexed(options, key = { index, item -> "$index-${item.value}" }) { index, option ->
+                        FilterChoiceRow(
+                            option, option.value == (pending?.value ?: selectedValue),
+                            { CinemaTokens.choiceCheckAlpha(growth.value) },
+                            if (index == initial) Modifier.focusRequester(start) else Modifier
+                        ) {
+                            if (!closing) {
+                                pending = option
+                                closing = true
+                            }
                         }
                     }
                 }
@@ -265,29 +266,23 @@ private fun FilterChoiceRow(
     modifier: Modifier,
     choose: () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val glide = rememberMenuGlideRow()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press = animateFloatAsState(
         if (pressed) 0.95f else 1f,
         if (pressed) CinemaTokens.choicePress else CinemaTokens.choiceRelease, label = "choicePress"
     )
-    val light = animateFloatAsState(
-        if (focused) 1f else 0f, CinemaTokens.menuFocus(focused), label = "choiceFocus"
-    )
-    val ink = remember(light) { { lerp(Color.White, CinemaTokens.TextOnLight, light.value) } }
+    val ink = remember(glide) { { lerp(Color.White, CinemaTokens.TextOnLight, glide.light()) } }
     Row(
         modifier.fillMaxWidth().heightIn(min = 33.dp)
             .graphicsLayer {
-                scaleX = press.value * (1f + 4.dp.toPx() / size.width.coerceAtLeast(1f) * light.value)
-                scaleY = press.value * (1f + 4.dp.toPx() / size.height.coerceAtLeast(1f) * light.value)
+                scaleX = press.value
+                scaleY = press.value
             }
-            .drawBehind {
-                drawRoundRect(CinemaTokens.GlassFocused, cornerRadius = CornerRadius(size.height / 2f), alpha = light.value)
-            }
-            .onFocusChanged { focused = it.isFocused }
+            .menuGlide(glide, CinemaTokens.GlassFocused, RoundedCornerShape(50))
             .semantics { selected = checked }
-            .cinemaFocusShape(RoundedCornerShape(50))
+            .cinemaFocusShape(RoundedCornerShape(50), drawn = false)
             .clickable(interaction, indication = null, role = Role.RadioButton, onClick = choose)
             .padding(end = 12.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically

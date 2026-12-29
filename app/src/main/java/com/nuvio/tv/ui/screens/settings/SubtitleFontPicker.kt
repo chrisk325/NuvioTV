@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -68,7 +68,7 @@ internal fun SubtitleFontPickerDialog(
     val fontIds = SubtitleFonts.builtIn + fonts.map { it.id }
     val focusedIndex = fontIds.indexOf(selectedFontId).coerceAtLeast(0)
     val focusRequester = remember { FocusRequester() }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusedIndex)
+    val listState = rememberPlainListState(initialFirstVisibleItemIndex = focusedIndex)
     val select: (String) -> Unit = { fontId ->
         onFontSelected(fontId)
         onDismiss()

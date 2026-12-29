@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -98,7 +99,7 @@ internal fun LiveTvProgrammeColumn(
     val zone = remember { ZoneId.systemDefault() }
     val layout = remember(programmes) { ProgrammeDays.of(programmes, zone) }
     // A couple of what came before stay in view above what is on now.
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (layout.rowOf(startIndex) - 2).coerceAtLeast(0))
+    val listState = rememberPlainListState(initialFirstVisibleItemIndex = (layout.rowOf(startIndex) - 2).coerceAtLeast(0))
     LaunchedEffect(channel.guideKey) { LiveTvRepository.requestHistory(channel) }
     // The programme that has (or is to get) the focus, by its key: it stays the same programme
     // when older days are read in above it.
@@ -371,7 +372,7 @@ private fun DayButton(label: String, current: Boolean, onClick: () -> Unit, modi
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (focused) Color.Black else Color.White.copy(alpha = if (current) 1f else 0.7f),
+            color = if (menuRowLit(focused)) Color.Black else Color.White.copy(alpha = if (current) 1f else 0.7f),
             textAlign = TextAlign.Center,
             maxLines = 2,
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -394,8 +395,6 @@ private fun ProgrammeRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    val text = if (focused) Color.Black else Color.White
-    val alpha = if (dimmed && !focused) 0.5f else 1f
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -407,6 +406,9 @@ private fun ProgrammeRow(
         ),
         scale = CardDefaults.scale(focusedScale = 1.02f),
     ) {
+        val lit = menuRowLit(focused)
+        val text = if (lit) Color.Black else Color.White
+        val alpha = if (dimmed && !lit) 0.5f else 1f
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -417,7 +419,7 @@ private fun ProgrammeRow(
                 Text(
                     text = LiveTvClock.formatClock(programme.startEpochMs),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = text.copy(alpha = (if (focused) 0.65f else 0.6f) * alpha),
+                    color = text.copy(alpha = (if (lit) 0.65f else 0.6f) * alpha),
                     maxLines = 1,
                     modifier = Modifier.width(TIME_WIDTH),
                 )
@@ -444,12 +446,12 @@ private fun ProgrammeRow(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.sp,
-                        color = if (focused) Color.White else Color.Black,
+                        color = if (lit) Color.White else Color.Black,
                         maxLines = 1,
                         modifier = Modifier
                             .padding(start = 8.dp)
                             .clip(LiveTvPillShape)
-                            .background(if (focused) Color.Black else Color.White.copy(alpha = 0.9f))
+                            .background(if (lit) Color.Black else Color.White.copy(alpha = 0.9f))
                             .padding(horizontal = 7.dp, vertical = 1.dp),
                     )
                 }
@@ -478,7 +480,7 @@ private fun ProgrammeRow(
                     Text(
                         text = it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.Black.copy(alpha = 0.65f),
+                        color = text.copy(alpha = 0.65f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = TIME_WIDTH, top = 4.dp),

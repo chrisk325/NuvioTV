@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.nuvio.tv.ui.components.overVideoPanel
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -59,6 +59,9 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.CinemaMenuScroll
+import com.nuvio.tv.ui.components.tv.menuRowLit
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import com.nuvio.tv.ui.components.drawMenuFill
 import com.nuvio.tv.ui.components.menuGrowth
 import com.nuvio.tv.ui.components.rememberMenuGrowth
@@ -173,7 +176,7 @@ internal fun CinemaPlayerMenu(
                     rows.indexOfFirst { it.takesFocus() }
                 ).firstOrNull { it >= 0 } ?: 0
             }
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
+            val listState = rememberPlainListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
             var focusedKey by remember { mutableStateOf(rows.getOrNull(start)?.key) }
             val requester = remember { FocusRequester() }
             val requesters = remember { HashMap<String, FocusRequester>() }
@@ -191,7 +194,7 @@ internal fun CinemaPlayerMenu(
                     if (open) requester.requestFocusAfterFrames(frames = 1)
                 }
             }
-            CinemaMenuScroll {
+            CinemaMenuScroll(beneath = true) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.heightIn(max = 330.dp).onPreviewKeyEvent { event ->
@@ -209,9 +212,7 @@ internal fun CinemaPlayerMenu(
                         cursor = i
                         moveJob?.cancel()
                         moveJob = moveScope.launch {
-                            if (listState.layoutInfo.visibleItemsInfo.none { it.index == i }) {
-                                listState.scrollToItem((i - 2).coerceAtLeast(0))
-                            }
+                            listState.reveal(i)
                             requesters.getOrPut(rows[i].key) { FocusRequester() }.requestFocusAfterFrames(frames = 1)
                         }
                         true
@@ -275,6 +276,26 @@ internal fun CinemaPlayerMenu(
     }
 }
 
+/**
+ * Brings row [index] to where it can take focus. The rows next to the edge only have to show
+ * themselves: focus scrolls the rest of the way smoothly, where a jump would break the glide.
+ */
+private suspend fun LazyListState.reveal(index: Int) {
+    var tries = 4
+    while (tries-- > 0) {
+        val info = layoutInfo
+        val first = info.visibleItemsInfo.firstOrNull() ?: break
+        val last = info.visibleItemsInfo.last()
+        val by = when {
+            index > last.index -> (last.offset + last.size - info.viewportEndOffset).coerceAtLeast(0) + 1f
+            index < first.index -> -((info.viewportStartOffset - first.offset).coerceAtLeast(0) + 1f)
+            else -> return
+        }
+        if (scrollBy(by) == 0f) break
+    }
+    if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem((index - 2).coerceAtLeast(0))
+}
+
 @Composable
 private fun MenuLine(
     label: String,
@@ -290,18 +311,11 @@ private fun MenuLine(
     var focused by remember { mutableStateOf(false) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val tall = !small.isNullOrBlank()
-    val lift = androidx.compose.animation.core.animateFloatAsState(
-        if (focused) 1f else 0f, CinemaTokens.menuFocus(focused), label = "playerMenuFocus"
-    )
     Surface(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
             .height(if (thumbnail != null) 60.dp else if (tall) 45.dp else 35.dp)
-            .graphicsLayer {
-                scaleX = 1f + 0.025f * lift.value
-                scaleY = scaleX
-            }
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -371,7 +385,7 @@ private fun MenuLine(
                 Text(
                     text = small.orEmpty(),
                     style = TextStyle(fontSize = 11.sp, lineHeight = 15.sp),
-                    color = if (focused) Color(0xFF5E605F) else MenuMuted,
+                    color = if (menuRowLit(focused)) Color(0xFF5E605F) else MenuMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -40,7 +40,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.nuvio.tv.ui.components.tv.Button
@@ -80,7 +79,7 @@ internal fun EpisodeShufflePreview(
     var restorePlayFocusToken by remember { mutableIntStateOf(0) }
     val compact = LocalConfiguration.current.screenHeightDp < 600
 
-    Dialog(
+    com.nuvio.tv.ui.components.NuvioDialogWindow(
         onDismissRequest = { if (!starting) onBack() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {

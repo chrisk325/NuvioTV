@@ -241,8 +241,8 @@ private fun MemberRow(
             AnimatedContent(
                 targetState = status,
                 transitionSpec = {
-                    (fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 2 }) togetherWith
-                        (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 2 })
+                    (fadeIn(tween(200)) + slideInVertically(tween(240, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { it / 2 }) togetherWith
+                        (fadeOut(tween(120)) + slideOutVertically(tween(160, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it / 2 })
                 },
                 label = "partyMemberStatus",
             ) { label ->

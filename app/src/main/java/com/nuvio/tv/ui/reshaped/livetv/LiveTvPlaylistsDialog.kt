@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -202,7 +202,7 @@ private fun LiveTvPlaylistChannels(list: LiveTvCustomList, onBack: () -> Unit) {
     var name by remember(list.id) { mutableStateOf(list.name) }
     var moving by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    val listState = rememberPlainListState()
     val scope = rememberCoroutineScope()
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(list.id) {

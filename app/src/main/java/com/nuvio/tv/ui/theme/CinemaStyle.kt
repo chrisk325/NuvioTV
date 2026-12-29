@@ -105,9 +105,11 @@ object CinemaTokens {
     val productScroll = travel(30f, 150f, 0.5f)
     // The same curves for lists that follow focus, where the spring is stepped frame by frame.
     val homeFollow: AnimationSpec<Float> = focusFollowSpring(stiffness = 320f)
-    val rowFollow: AnimationSpec<Float> = focusFollowSpring(dampingRatio = 1f, stiffness = 100f)
-    val productFollow: AnimationSpec<Float> =
-        focusFollowSpring(dampingRatio = productScroll.dampingRatio, stiffness = productScroll.stiffness)
+    /** Rows keep the pace of the page. Softer, a held key left the focused card far off screen. */
+    val rowFollow: AnimationSpec<Float> = homeFollow
+    /** Lists in menus move as one with the highlight in them. */
+    val menuFollow: AnimationSpec<Float> = focusFollowSpring(stiffness = com.nuvio.tv.ui.components.GLIDE_STIFFNESS)
+    val productFollow: AnimationSpec<Float> = homeFollow
     val playerFade = tween<Float>(300, easing = LinearEasing)
     val skipFade = tween<Float>(400, easing = LinearEasing)
     val libraryFade = tween<Float>(150, easing = LinearEasing)

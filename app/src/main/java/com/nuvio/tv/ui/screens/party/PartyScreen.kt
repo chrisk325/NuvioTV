@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.party
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
@@ -283,7 +283,7 @@ private fun JoinContent(
                 targetState = preview,
                 contentKey = { it != null },
                 transitionSpec = {
-                    (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300)) { it / 10 }) togetherWith fadeOut(tween(140))
+                    (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { it / 10 }) togetherWith fadeOut(tween(140))
                 },
                 label = "partyJoinPreview",
             ) { current ->
@@ -323,7 +323,7 @@ private fun JoinContent(
             AnimatedContent(
                 targetState = shownError,
                 transitionSpec = {
-                    (fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 2 }) togetherWith fadeOut(tween(120))
+                    (fadeIn(tween(180)) + slideInVertically(tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it / 2 }) togetherWith fadeOut(tween(120))
                 },
                 label = "partyJoinError",
             ) { current ->
@@ -484,7 +484,7 @@ private fun PartyContent(
     party: ActiveParty,
     onWatch: (PartyMedia) -> Unit,
 ) {
-    val listState = rememberLazyListState()
+    val listState = rememberPlainListState()
     val watchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { watchFocusRequester.requestFocusAfterFrames() }
 

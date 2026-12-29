@@ -5,6 +5,12 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.tv.ui.components.animatedBorder
+import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedBottomPadding
+import com.nuvio.tv.ui.components.animatedFillWidth
+import com.nuvio.tv.ui.components.animatedEndTopPadding
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.components.cinemaFocusShape
 
@@ -1125,9 +1131,10 @@ fun PlayerScreen(
             animationSpec = tween(durationMillis = POST_PLAY_RECOMMENDATION_TRANSITION_MS),
             label = "postPlayRecommendationPlayerBorderAlpha"
         )
-        val playerSurfaceShape = RoundedCornerShape(postPlayRecommendationPlayerCornerRadius)
-        val playerSurfaceIsFullscreen = !postPlayRecommendationState.isVisible &&
-            postPlayRecommendationPlayerWidth >= 0.999f
+        // The size, corners and border are read while laying out and drawing, so that the picture can
+        // shrink into its window without composing the whole player on each frame.
+        val playerSurfaceFillsWidth by remember { derivedStateOf { postPlayRecommendationPlayerWidth >= 0.999f } }
+        val playerSurfaceIsFullscreen = !postPlayRecommendationState.isVisible && playerSurfaceFillsWidth
         var subtitleControlsClearancePx by remember { mutableFloatStateOf(0f) }
         var progressBarSubtitleClearancePx by remember { mutableFloatStateOf(0f) }
         var controlsTitleRightPx by remember { mutableFloatStateOf(0f) }
@@ -1185,20 +1192,25 @@ fun PlayerScreen(
         val fallbackSubtitleLiftPx = with(LocalDensity.current) { SUBTITLE_CONTROLS_LIFT.toPx() }
         val playerSurfaceModifier = Modifier
             .align(Alignment.TopEnd)
-            .padding(end = postPlayRecommendationPlayerPadding, top = postPlayRecommendationPlayerPadding)
-            .fillMaxWidth(postPlayRecommendationPlayerWidth)
+            .animatedEndTopPadding { postPlayRecommendationPlayerPadding }
+            .animatedFillWidth { postPlayRecommendationPlayerWidth }
             .aspectRatio(16f / 9f)
-            .clip(playerSurfaceShape)
-            .border(
-                BorderStroke(1.dp, Color.White.copy(alpha = postPlayRecommendationPlayerBorderAlpha)),
-                playerSurfaceShape
+            .graphicsLayer {
+                shape = RoundedCornerShape(postPlayRecommendationPlayerCornerRadius)
+                clip = true
+            }
+            .animatedBorder(
+                brush = SolidColor(Color.White),
+                width = { 1.dp },
+                alpha = { postPlayRecommendationPlayerBorderAlpha },
+                radius = { postPlayRecommendationPlayerCornerRadius.toPx() }
             )
             .then(
                 if (transparentLetterbox && playerSurfaceIsFullscreen) Modifier
                 else Modifier.background(Color.Black)
             )
             .zIndex(
-                if (postPlayRecommendationState.isVisible || postPlayRecommendationPlayerWidth < 0.999f) {
+                if (postPlayRecommendationState.isVisible || !playerSurfaceFillsWidth) {
                     2.2f
                 } else {
                     0f
@@ -1661,7 +1673,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(if (skipOnRight) Alignment.BottomEnd else Alignment.BottomStart)
                     .padding(horizontal = if (cinemaStyle) CinemaTokens.SideMargin else NuvioTheme.spacing.xxl)
-                    .padding(bottom = skipButtonBottomPadding)
+                    .animatedBottomPadding { skipButtonBottomPadding }
                     .zIndex(2.1f)
                     .then(playerControlsDim)
                     .reportSubtitleClearance(subtitleClearanceGapPx) { skipClearancePx = it }
@@ -2022,35 +2034,37 @@ fun PlayerScreen(
         }
         AnimatedVisibility(
             visible = uiState.showChaptersPanel && uiState.chapters.isNotEmpty() && uiState.error == null,
-            enter = slideInHorizontally(animationSpec = tween(220), initialOffsetX = { it }),
-            exit = slideOutHorizontally(animationSpec = tween(220), targetOffsetX = { it }),
+            enter = slideInHorizontally(animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing), initialOffsetX = { it }),
+            exit = slideOutHorizontally(animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing), targetOffsetX = { it }),
             modifier = playerControlsDim
         ) {
             val chaptersTimeline by viewModel.playbackTimeline.collectAsState()
             Box(modifier = Modifier.fillMaxSize()) {
-                ChaptersSidePanel(
-                    chapters = uiState.chapters,
-                    positionMs = chaptersTimeline.currentPosition,
-                    durationMs = chaptersTimeline.duration,
-                    focusRequester = chaptersFocusRequester,
-                    onChapterSelected = { viewModel.onEvent(PlayerEvent.OnSelectChapter(it)) },
-                    onClose = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                com.nuvio.tv.ui.components.MenuGlideScope {
+                    ChaptersSidePanel(
+                        chapters = uiState.chapters,
+                        positionMs = chaptersTimeline.currentPosition,
+                        durationMs = chaptersTimeline.duration,
+                        focusRequester = chaptersFocusRequester,
+                        onChapterSelected = { viewModel.onEvent(PlayerEvent.OnSelectChapter(it)) },
+                        onClose = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) },
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                }
             }
         }
 
         // Keep the focus hierarchy inside the sheet while it rises over playback.
         val sheetEnter = if (cinemaStyle) {
             fadeIn(CinemaTokens.menuOpen) + slideInHorizontally(
-                tween(220, easing = CinemaTokens.easeOut)
+                tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
             ) { (it / 12).towardEnd(isRtl) }
-        } else slideInHorizontally(tween(220)) { it.towardEnd(isRtl) }
+        } else slideInHorizontally(tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { it.towardEnd(isRtl) }
         val sheetExit = if (cinemaStyle) {
             fadeOut(CinemaTokens.menuClose) + slideOutHorizontally(
-                tween(200, easing = CinemaTokens.easeIn)
+                tween(200, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
             ) { (it / 12).towardEnd(isRtl) }
-        } else slideOutHorizontally(tween(220)) { it.towardEnd(isRtl) }
+        } else slideOutHorizontally(tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { it.towardEnd(isRtl) }
 
         // Episodes/streams side panel (slides in from right)
         AnimatedVisibility(
@@ -2159,41 +2173,43 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                PartyPanel(
-                    state = partyState,
-                    profile = partyProfile,
-                    playerMedia = viewModel.partyMedia,
-                    isSupported = partyAvailable,
-                    canStart = partyCanUse,
-                    canShareStream = viewModel.currentPartyStream() != null,
-                    onStart = { viewModel.startParty() },
-                    onSwitchParty = { viewModel.switchParty() },
-                    onWatchWithParty = {
-                        partyState.party?.media?.let { media ->
+                com.nuvio.tv.ui.components.MenuGlideScope {
+                    PartyPanel(
+                        state = partyState,
+                        profile = partyProfile,
+                        playerMedia = viewModel.partyMedia,
+                        isSupported = partyAvailable,
+                        canStart = partyCanUse,
+                        canShareStream = viewModel.currentPartyStream() != null,
+                        onStart = { viewModel.startParty() },
+                        onSwitchParty = { viewModel.switchParty() },
+                        onWatchWithParty = {
+                            partyState.party?.media?.let { media ->
+                                viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
+                                viewModel.stopAndRelease()
+                                onOpenPartyMedia(media)
+                            }
+                        },
+                        onLeave = {
                             viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                            viewModel.stopAndRelease()
-                            onOpenPartyMedia(media)
-                        }
-                    },
-                    onLeave = {
-                        viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                        viewModel.party.leave()
-                    },
-                    onEnd = {
-                        viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                        viewModel.party.end()
-                    },
-                    onRemove = { member -> viewModel.party.removeMember(member.id) },
-                    onHostOnlyChange = { enabled -> viewModel.party.setHostOnly(enabled) },
-                    onSharingChange = { enabled -> viewModel.party.setSharing(enabled) },
-                    behindMs = if (uiState.partyBehind) uiState.partyBehindMs ?: 0L else null,
-                    onCatchUp = {
-                        viewModel.catchUpParty()
-                        viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                    },
-                    onClose = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                            viewModel.party.leave()
+                        },
+                        onEnd = {
+                            viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
+                            viewModel.party.end()
+                        },
+                        onRemove = { member -> viewModel.party.removeMember(member.id) },
+                        onHostOnlyChange = { enabled -> viewModel.party.setHostOnly(enabled) },
+                        onSharingChange = { enabled -> viewModel.party.setSharing(enabled) },
+                        behindMs = if (uiState.partyBehind) uiState.partyBehindMs ?: 0L else null,
+                        onCatchUp = {
+                            viewModel.catchUpParty()
+                            viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
+                        },
+                        onClose = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) },
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                }
             }
         }
 
@@ -2214,11 +2230,11 @@ fun PlayerScreen(
         AnimatedVisibility(
             visible = uiState.showSubtitleStylePanel && uiState.error == null,
             enter = slideInVertically(
-                animationSpec = tween(220),
+                animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                 initialOffsetY = { -it }
             ),
             exit = slideOutVertically(
-                animationSpec = tween(220),
+                animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                 targetOffsetY = { -it }
             ),
             modifier = playerControlsDim
@@ -2242,14 +2258,16 @@ fun PlayerScreen(
                 val isUsingMpv = uiState.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER
                 val isAssDisabled = isCurrentSubtitleAss && (isUsingMpv || uiState.useLibass)
 
-                SubtitleStyleSidePanel(
-                    subtitleStyle = uiState.editableSubtitleStyle,
-                    isEditingHdrStyle = uiState.isEditingHdrSubtitleStyle,
-                    onEvent = { if (!isAssDisabled) viewModel.onEvent(it) },
-                    isStyleDisabledByLibass = isAssDisabled,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                )
+                com.nuvio.tv.ui.components.MenuGlideScope {
+                    SubtitleStyleSidePanel(
+                        subtitleStyle = uiState.editableSubtitleStyle,
+                        isEditingHdrStyle = uiState.isEditingHdrSubtitleStyle,
+                        onEvent = { if (!isAssDisabled) viewModel.onEvent(it) },
+                        isStyleDisabledByLibass = isAssDisabled,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                    )
+                }
             }
         }
 
@@ -3594,11 +3612,11 @@ private fun PlayerControlsOverlay(
                     AnimatedVisibility(
                         visible = uiState.showMoreDialog,
                         enter = slideInHorizontally(
-                            animationSpec = tween(NuvioMotion.tokens.durations.fast),
+                            animationSpec = tween(NuvioMotion.tokens.durations.fast, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                             initialOffsetX = { it / 2 }
                         ) + fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.fast)),
                         exit = slideOutHorizontally(
-                            animationSpec = tween(160),
+                            animationSpec = tween(160, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                             targetOffsetX = { it / 2 }
                         ) + fadeOut(animationSpec = tween(160))
                     ) {
@@ -4088,12 +4106,9 @@ private fun ProgressBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(
-                    when {
-                        cinema -> cinemaBarHeight
-                        isFocused -> NuvioTheme.spacing.md
-                        else -> NuvioTheme.spacing.sm
-                    }
+                .then(
+                    if (cinema) Modifier.animatedHeight { cinemaBarHeight }
+                    else Modifier.height(if (isFocused) NuvioTheme.spacing.md else NuvioTheme.spacing.sm)
                 )
                 .clip(RoundedCornerShape(if (cinema) 5.dp else 3.dp))
                 .background(

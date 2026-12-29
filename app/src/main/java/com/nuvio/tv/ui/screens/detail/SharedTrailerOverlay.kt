@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.detail
 
+import com.nuvio.tv.ui.components.animatedFillWidth
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.components.cinemaFocusShape
 
@@ -319,7 +320,7 @@ fun TrailerSeekOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(animatedProgress)
+                        .animatedFillWidth { animatedProgress }
                         .clip(RoundedCornerShape(3.dp))
                         .background(NuvioTheme.colors.Secondary)
                 )

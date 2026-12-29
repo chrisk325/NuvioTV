@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.animatedFillWidth
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -264,7 +265,7 @@ fun SkipIntroButton(
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progress.value)
+                            .animatedFillWidth { progress.value }
                             .height(NuvioTheme.spacing.xs)
                             .background(NuvioPrimitives.neutral875.copy(alpha = if (controlsVisible || autoHidden || dismissed) 0f else 0.85f))
                     )

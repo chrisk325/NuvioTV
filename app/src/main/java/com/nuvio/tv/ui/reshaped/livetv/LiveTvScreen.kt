@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.rememberPlainListState
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import android.text.format.DateFormat
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
@@ -393,7 +394,7 @@ fun LiveTvScreen(
         }
     }
 
-    val categoryList = rememberLazyListState()
+    val categoryList = rememberPlainListState()
     // Focus put on a category by the guide (Back, ◀) does not pick it: only the viewer's moves do.
     val holdCategory = remember { mutableStateOf(false) }
     /** Opens the categories and focuses [target] there once they are composed. */
@@ -701,7 +702,7 @@ fun LiveTvScreen(
                     // The guide moves aside for the categories: drawn moved, not laid out again.
                     val shift by animateDpAsState(
                         if (categoriesOpen || guide.selecting) CATEGORY_COLUMN + NuvioTheme.spacing.md else 0.dp,
-                        tween(PANEL_MS, easing = FastOutSlowInEasing),
+                        tween(PANEL_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                         label = "liveTvCategories",
                     )
                     Box(
@@ -748,8 +749,8 @@ fun LiveTvScreen(
                     androidx.compose.animation.AnimatedVisibility(
                         // While picking channels the playlists stay beside them.
                         visible = categoriesOpen || guide.selecting,
-                        enter = slideInHorizontally(tween(PANEL_MS, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(PANEL_MS)),
-                        exit = slideOutHorizontally(tween(PANEL_MS, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(PANEL_MS)),
+                        enter = slideInHorizontally(tween(PANEL_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it } + fadeIn(tween(PANEL_MS)),
+                        exit = slideOutHorizontally(tween(PANEL_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it } + fadeOut(tween(PANEL_MS)),
                     ) {
                         LiveTvCategoryColumn(
                             uiState = uiState,
@@ -1138,12 +1139,12 @@ private fun LiveTvMenuRow(title: String, description: String, onClick: () -> Uni
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (focused) Color.Black else NuvioTheme.colors.TextPrimary,
+                color = if (menuRowLit(focused)) Color.Black else NuvioTheme.colors.TextPrimary,
             )
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (focused) Color.Black.copy(alpha = 0.65f) else NuvioTheme.colors.TextSecondary,
+                color = if (menuRowLit(focused)) Color.Black.copy(alpha = 0.65f) else NuvioTheme.colors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

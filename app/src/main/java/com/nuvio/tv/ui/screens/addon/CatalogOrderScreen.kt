@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.addon
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.components.cinemaFocusShape
 
@@ -40,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.tv.material3.Border
 import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
@@ -59,7 +59,7 @@ fun CatalogOrderScreen(
     onBackPress: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val listState = rememberLazyListState()
+    val listState = rememberPlainListState()
     val scope = rememberCoroutineScope()
 
     BackHandler { onBackPress() }

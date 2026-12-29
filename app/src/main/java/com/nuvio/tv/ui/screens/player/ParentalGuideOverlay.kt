@@ -2,6 +2,9 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedAlpha
+import androidx.compose.runtime.derivedStateOf
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.theme.accentBrush
 
@@ -25,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -110,11 +112,12 @@ fun ParentalGuideOverlay(
         }
     }
 
-    if (containerAlpha.value <= 0f) return
+    val gone by remember { derivedStateOf { containerAlpha.value <= 0f } }
+    if (gone) return
 
     Row(
         modifier = modifier
-            .alpha(containerAlpha.value)
+            .animatedAlpha { containerAlpha.value }
             .padding(start = NuvioTheme.spacing.xxl, top = NuvioTheme.spacing.xl),
         verticalAlignment = Alignment.Top
     ) {
@@ -122,7 +125,7 @@ fun ParentalGuideOverlay(
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height((totalLineHeight * lineHeightFraction.value).dp)
+                .animatedHeight { (totalLineHeight * lineHeightFraction.value).dp }
                 .clip(RoundedCornerShape(NuvioTheme.spacing.hairline))
                 .background(accentBrush)
         )
@@ -136,7 +139,7 @@ fun ParentalGuideOverlay(
                 Row(
                     modifier = Modifier
                         .height(ROW_HEIGHT)
-                        .alpha(itemAlphas.getOrNull(index)?.value ?: 0f),
+                        .animatedAlpha { itemAlphas.getOrNull(index)?.value ?: 0f },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(

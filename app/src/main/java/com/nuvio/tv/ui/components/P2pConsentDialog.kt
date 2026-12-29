@@ -65,7 +65,7 @@ fun P2pConsentDialog(
         focusRequester.requestFocus()
     }
 
-    androidx.compose.ui.window.Dialog(
+    NuvioDialogWindow(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
     ) {

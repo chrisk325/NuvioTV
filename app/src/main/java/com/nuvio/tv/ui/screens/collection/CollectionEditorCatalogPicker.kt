@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.collection
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.BorderStroke
@@ -119,6 +120,7 @@ fun CatalogPickerContent(
         Spacer(modifier = Modifier.height(NuvioTheme.spacing.lg))
 
         LazyColumn(
+            state = rememberPlainListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = NuvioTheme.spacing.sm, end = NuvioTheme.spacing.sm, top = NuvioTheme.spacing.xs, bottom = NuvioTheme.spacing.xxxl),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)

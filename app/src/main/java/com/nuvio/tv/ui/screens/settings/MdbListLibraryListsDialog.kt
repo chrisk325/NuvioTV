@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +49,7 @@ internal fun MdbListLibraryListsDialog(
     ) {
         when {
             hasLists -> LazyColumn(
+                state = rememberPlainListState(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 380.dp),

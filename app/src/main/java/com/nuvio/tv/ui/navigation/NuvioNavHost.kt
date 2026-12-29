@@ -145,7 +145,7 @@ private fun screenEnterTransition(targetRoute: String): EnterTransition {
         animationSpec = tween(
             durationMillis = SCREEN_ENTER_MS,
             delayMillis = SCREEN_ENTER_DELAY_MS,
-            easing = NuvioMotion.tokens.easings.emphasized
+            easing = com.nuvio.tv.ui.theme.NuvioGlideEasing
         )
     )
     if (targetRoute.startsWith("player/")) return fade
@@ -154,7 +154,7 @@ private fun screenEnterTransition(targetRoute: String): EnterTransition {
         animationSpec = tween(
             durationMillis = SCREEN_ENTER_MS,
             delayMillis = SCREEN_ENTER_DELAY_MS,
-            easing = NuvioMotion.tokens.easings.emphasized
+            easing = com.nuvio.tv.ui.theme.NuvioGlideEasing
         )
     )
 }

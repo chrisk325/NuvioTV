@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -625,7 +626,7 @@ private fun LiveTvSportsChannelDialog(
                                 text = channel.name,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (focused) Color.Black else NuvioTheme.colors.TextPrimary,
+                                color = if (menuRowLit(focused)) Color.Black else NuvioTheme.colors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -633,7 +634,7 @@ private fun LiveTvSportsChannelDialog(
                                 Text(
                                     text = channel.group,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (focused) Color.Black.copy(alpha = 0.6f) else NuvioTheme.colors.TextSecondary,
+                                    color = if (menuRowLit(focused)) Color.Black.copy(alpha = 0.6f) else NuvioTheme.colors.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

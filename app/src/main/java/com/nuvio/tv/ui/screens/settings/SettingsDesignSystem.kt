@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.PillIcon
 import com.nuvio.tv.ui.v2.components.v2Surface
@@ -42,7 +43,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -997,7 +997,7 @@ internal fun <T> SettingsSingleChoiceDialog(
     val focusRequester = remember { FocusRequester() }
     val focusedIndex = options.indexOfFirst { it.value == selectedValue }
         .let { if (it >= 0) it else 0 }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusedIndex)
+    val listState = rememberPlainListState(initialFirstVisibleItemIndex = focusedIndex)
 
     LaunchedEffect(focusedIndex) {
         focusRequester.requestFocusAfterFrames()
@@ -1106,7 +1106,7 @@ internal fun <T> SettingsMultiChoiceDialog(
     val selected = remember(selectedValues) { mutableStateListOf<T>().also { it.addAll(selectedValues) } }
     val firstSelectedIndex = options.indexOfFirst { option -> selectedValues.contains(option.value) }
         .let { if (it >= 0) it else 0 }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = firstSelectedIndex)
+    val listState = rememberPlainListState(initialFirstVisibleItemIndex = firstSelectedIndex)
 
     LaunchedEffect(firstSelectedIndex) {
         focusRequester.requestFocusAfterFrames()

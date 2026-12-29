@@ -26,6 +26,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import com.nuvio.tv.ui.components.NuvioDropdownMenu
+import com.nuvio.tv.ui.components.menuGlide
+import com.nuvio.tv.ui.components.rememberLit
+import com.nuvio.tv.ui.components.rememberMenuGlideRow
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.Composable
@@ -40,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -180,25 +182,25 @@ private fun ServerMenuItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val itemColor = com.nuvio.tv.ui.components.menuInk(isFocused)
+    val glide = rememberMenuGlideRow()
+    val lit by glide.rememberLit()
+    val itemColor = com.nuvio.tv.ui.components.menuInk(lit)
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
+    val shape = RoundedCornerShape(if (cinema) 24.dp else 10.dp)
 
     DropdownMenuItem(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = NuvioTheme.spacing.xxs)
-            .background(
-                color = com.nuvio.tv.ui.components.menuFill(isFocused),
-                shape = RoundedCornerShape(if (cinema) 24.dp else 10.dp)
+            .menuGlide(
+                row = glide,
+                fill = com.nuvio.tv.ui.components.menuFill(true),
+                shape = shape,
+                ring = if (cinema) null else androidx.tv.material3.Border(
+                    androidx.compose.foundation.BorderStroke(NuvioTheme.spacing.xxs, NuvioTheme.colors.FocusRing)
+                )
             )
-            .border(
-                width = if (isFocused) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
-                color = if (isFocused && !cinema) NuvioTheme.colors.FocusRing else Color.Transparent,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .onFocusChanged { state -> isFocused = state.isFocused || state.hasFocus }
-            .cinemaFocusShape(RoundedCornerShape(if (cinema) 24.dp else 10.dp)),
+            .cinemaFocusShape(shape, drawn = false),
         text = {
             Text(
                 text = text,

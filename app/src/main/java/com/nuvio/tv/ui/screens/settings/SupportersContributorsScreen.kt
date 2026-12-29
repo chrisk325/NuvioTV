@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.rememberPlainListState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -375,7 +375,7 @@ private fun SupportersTabContent(
                 val firstRequester = uiState.supporters.firstOrNull()?.let { supporter ->
                     supporterFocusRequesters.getOrPut(supporter.key) { FocusRequester() }
                 } ?: FocusRequester()
-                val supportersListState = rememberLazyListState()
+                val supportersListState = rememberPlainListState()
 
                 LazyColumn(
                     state = supportersListState,
@@ -446,7 +446,7 @@ private fun SponsorsTabContent(
                 val firstRequester = uiState.sponsors.firstOrNull()?.let { sponsor ->
                     sponsorFocusRequesters.getOrPut(sponsor.id) { FocusRequester() }
                 } ?: FocusRequester()
-                val sponsorsListState = rememberLazyListState()
+                val sponsorsListState = rememberPlainListState()
 
                 LazyColumn(
                     state = sponsorsListState,
@@ -517,7 +517,7 @@ private fun ContributorsTabContent(
                 val firstRequester = uiState.contributors.firstOrNull()?.let { contributor ->
                     contributorFocusRequesters.getOrPut(contributor.id) { FocusRequester() }
                 } ?: FocusRequester()
-                val contributorsListState = rememberLazyListState()
+                val contributorsListState = rememberPlainListState()
 
                 LazyColumn(
                     state = contributorsListState,

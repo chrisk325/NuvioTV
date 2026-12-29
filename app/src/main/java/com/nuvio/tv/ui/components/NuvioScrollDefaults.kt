@@ -21,12 +21,13 @@ object NuvioScrollDefaults {
      * Stiffness of the focus-follow scroll spring.
      *
      * The old value (180) gave a floaty glide whose tail lasted well over half a second, so the
-     * list was still relaying out while the user had already pressed again. 280 keeps the glide
+     * list was still relaying out while the user had already pressed again. 320, the pace of the
+     * Cinema pages, keeps the glide
      * (peak speed of a one-card step stays near 30 px per 60 Hz frame, so there is no visible
      * stepping) but settles noticeably sooner and keeps the list within about one card of focus
      * while a direction key is held.
      */
-    private const val SCROLL_STIFFNESS = 280f
+    private const val SCROLL_STIFFNESS = 320f
 
     /**
      * Critically damped: never overshoots, so the row does not wobble back at the end of a move.

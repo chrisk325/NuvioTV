@@ -1,6 +1,14 @@
 package com.nuvio.tv.ui.components.tv
 
+import com.nuvio.tv.ui.components.LocalMenuGlide
 import com.nuvio.tv.ui.components.cornerRadiusOf
+import com.nuvio.tv.ui.components.menuGlide
+import com.nuvio.tv.ui.components.rememberLit
+import com.nuvio.tv.ui.components.rememberMenuGlideRow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import com.nuvio.tv.ui.components.CinemaMenuAnchor
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalView
@@ -84,6 +92,9 @@ import androidx.tv.material3.Surface as TvSurface
  * The tv-material focusables the app uses, with the library's own names and parameters. Outside the
  * Cinema layout they only forward. In it they also tell the Cinema focus outline exactly what is
  * focused: the shape the surface is drawn with right now, and where it is drawn with its focus scale.
+ *
+ * In a menu (LocalMenuGlide) Card, Button, IconButton and the clickable Surface leave their focus
+ * fill and border to the highlight that glides from row to row.
  */
 
 @Composable
@@ -99,6 +110,36 @@ fun Card(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val glide = rememberSurfaceGlide(colors, border, shape, enabled = true)
+    if (glide != null) {
+        val ink = glide.paint?.ink(glide.lit.value)
+        val moving = glide.modifier
+        // The highlight is drawn by the glide, so the surface itself stays as it is without focus.
+        CompositionLocalProvider(LocalMenuGlide provides null, LocalSurfaceGlide provides glide) {
+            Card(
+                onClick = onClick,
+                modifier = modifier.then(moving),
+                onLongClick = onLongClick,
+                shape = shape,
+                colors = if (glide.paint == null || ink == null) colors else CardDefaults.colors(
+                    containerColor = glide.paint.rest,
+                    contentColor = ink,
+                    focusedContainerColor = Color.Transparent,
+                    focusedContentColor = ink,
+                    pressedContainerColor = Color.Transparent,
+                    pressedContentColor = ink
+                ),
+                scale = if (glide.paint == null) scale else CardDefaults.scale(focusedScale = 1f),
+                border = if (glide.paint == null) border else CardDefaults.border(
+                    border = glide.paint.border, focusedBorder = Border.None, pressedBorder = Border.None
+                ),
+                glow = glow,
+                interactionSource = interactionSource,
+                content = content
+            )
+        }
+        return
+    }
     val outline = rememberSurfaceOutline(interactionSource)
     if (outline == null) {
         TvCard(onClick, modifier, onLongClick, shape, colors, scale, border, glow, interactionSource, content)
@@ -136,6 +177,39 @@ fun Button(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val glide = rememberSurfaceGlide(colors, border, shape, enabled)
+    if (glide != null) {
+        val ink = glide.paint?.ink(glide.lit.value)
+        val moving = glide.modifier
+        // The highlight is drawn by the glide, so the surface itself stays as it is without focus.
+        CompositionLocalProvider(LocalMenuGlide provides null, LocalSurfaceGlide provides glide) {
+            Button(
+                onClick = onClick,
+                modifier = modifier.then(moving),
+                onLongClick = onLongClick,
+                enabled = enabled,
+                scale = if (glide.paint == null) scale else ButtonDefaults.scale(focusedScale = 1f),
+                glow = glow,
+                shape = shape,
+                colors = if (glide.paint == null || ink == null) colors else ButtonDefaults.colors(
+                    containerColor = glide.paint.rest,
+                    contentColor = ink,
+                    focusedContainerColor = Color.Transparent,
+                    focusedContentColor = ink,
+                    pressedContainerColor = Color.Transparent,
+                    pressedContentColor = ink
+                ),
+                tonalElevation = tonalElevation,
+                contentPadding = contentPadding,
+                border = if (glide.paint == null) border else ButtonDefaults.border(
+                    border = glide.paint.border, focusedBorder = Border.None, pressedBorder = Border.None
+                ),
+                interactionSource = interactionSource,
+                content = content
+            )
+        }
+        return
+    }
     val outline = rememberSurfaceOutline(interactionSource)
     if (outline == null) {
         TvButton(
@@ -169,6 +243,37 @@ fun IconButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val glide = rememberSurfaceGlide(colors, border, shape, enabled)
+    if (glide != null) {
+        val ink = glide.paint?.ink(glide.lit.value)
+        val moving = glide.modifier
+        // The highlight is drawn by the glide, so the surface itself stays as it is without focus.
+        CompositionLocalProvider(LocalMenuGlide provides null, LocalSurfaceGlide provides glide) {
+            IconButton(
+                onClick = onClick,
+                modifier = modifier.then(moving),
+                onLongClick = onLongClick,
+                enabled = enabled,
+                scale = if (glide.paint == null) scale else ButtonDefaults.scale(focusedScale = 1f),
+                glow = glow,
+                shape = shape,
+                colors = if (glide.paint == null || ink == null) colors else ButtonDefaults.colors(
+                    containerColor = glide.paint.rest,
+                    contentColor = ink,
+                    focusedContainerColor = Color.Transparent,
+                    focusedContentColor = ink,
+                    pressedContainerColor = Color.Transparent,
+                    pressedContentColor = ink
+                ),
+                border = if (glide.paint == null) border else ButtonDefaults.border(
+                    border = glide.paint.border, focusedBorder = Border.None, pressedBorder = Border.None
+                ),
+                interactionSource = interactionSource,
+                content = content
+            )
+        }
+        return
+    }
     val outline = rememberSurfaceOutline(interactionSource)
     if (outline == null) {
         TvIconButton(onClick, modifier, onLongClick, enabled, scale, glow, shape, colors, border, interactionSource, content)
@@ -214,6 +319,38 @@ fun Surface(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable (BoxScope.() -> Unit),
 ) {
+    val glide = rememberSurfaceGlide(colors, border, shape, enabled)
+    if (glide != null) {
+        val ink = glide.paint?.ink(glide.lit.value)
+        val moving = glide.modifier
+        // The highlight is drawn by the glide, so the surface itself stays as it is without focus.
+        CompositionLocalProvider(LocalMenuGlide provides null, LocalSurfaceGlide provides glide) {
+            Surface(
+                onClick = onClick,
+                modifier = modifier.then(moving),
+                onLongClick = onLongClick,
+                enabled = enabled,
+                tonalElevation = tonalElevation,
+                shape = shape,
+                colors = if (glide.paint == null || ink == null) colors else ClickableSurfaceDefaults.colors(
+                    containerColor = glide.paint.rest,
+                    contentColor = ink,
+                    focusedContainerColor = Color.Transparent,
+                    focusedContentColor = ink,
+                    pressedContainerColor = Color.Transparent,
+                    pressedContentColor = ink
+                ),
+                scale = if (glide.paint == null) scale else ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                border = if (glide.paint == null) border else ClickableSurfaceDefaults.border(
+                    border = glide.paint.border, focusedBorder = Border.None, pressedBorder = Border.None
+                ),
+                glow = glow,
+                interactionSource = interactionSource,
+                content = content
+            )
+        }
+        return
+    }
     val outline = rememberSurfaceOutline(interactionSource)
     if (outline == null) {
         TvSurface(
@@ -321,6 +458,8 @@ internal class SurfaceOutline(
 ) : CinemaMenuAnchor.Card {
     var pressed = false
     var focused by mutableStateOf(false)
+    /** The border travels with the highlight of the menu instead. */
+    var borderless by mutableStateOf(false)
     private var shape by mutableStateOf<Shape>(RectangleShape)
     private var surface: LayoutCoordinates? = null
     private var anchor: LayoutCoordinates? = null
@@ -346,7 +485,7 @@ internal class SurfaceOutline(
     }
 
     private fun DrawScope.drawBorder() {
-        if (!focused) return
+        if (!focused || borderless) return
         val box = surface?.takeIf { it.isAttached } ?: return
         val from = anchor?.takeIf { it.isAttached } ?: return
         // Climb from the empty child to the surface's own box, inside its scale layer.
@@ -378,11 +517,74 @@ private fun rememberSurfaceOutline(interactionSource: MutableInteractionSource?)
     val pressed by source.collectIsPressedAsState()
     outline.pressed = pressed
     outline.focused = focused
+    val borderless = LocalSurfaceGlide.current?.paint != null
+    if (outline.borderless != borderless) outline.borderless = borderless
     DisposableEffect(outline, focused) {
         if (focused) CinemaMenuAnchor.addSurface(outline)
         onDispose { CinemaMenuAnchor.removeSurface(outline) }
     }
     return outline
+}
+
+/** The gliding highlight of a menu, for one tv-material surface in it. */
+@Stable
+internal class SurfaceGlide(
+    val modifier: Modifier,
+    /** The surface's colours, where the glide draws its focus for it. Null where it draws its own. */
+    val paint: SurfacePaint?,
+    val lit: State<Boolean>
+)
+
+private val LocalSurfaceGlide = staticCompositionLocalOf<SurfaceGlide?> { null }
+
+/**
+ * Whether the content of a focusable should have its focused colours: in a menu from when the
+ * gliding highlight has reached it until it has left, and [focused] everywhere else.
+ */
+@Composable
+internal fun menuRowLit(focused: Boolean): Boolean {
+    val glide = LocalSurfaceGlide.current
+    return if (glide?.paint == null) focused else glide.lit.value
+}
+
+internal class SurfacePaint(
+    val rest: Color,
+    val content: Color,
+    val focused: Color,
+    val focusedContent: Color,
+    val border: Border,
+    val focusedBorder: Border
+) {
+    fun ink(lit: Boolean): Color = if (lit) focusedContent else content
+}
+
+/** Null outside menus. There, [colors], [border] and [shape] are the tv-material classes of the surface. */
+@Composable
+private fun rememberSurfaceGlide(colors: Any, border: Any, shape: Any, enabled: Boolean): SurfaceGlide? {
+    if (LocalMenuGlide.current == null) return null
+    val paint = remember(colors, border) { TvShapes.paint(colors, border) } ?: return null
+    val row = rememberMenuGlideRow()
+    val lit = row.rememberLit()
+    val outline = TvShapes.read(shape, "focusedShape") ?: RectangleShape
+    // A surface with one fill for both states shows its focus in another way, or is the selected
+    // row of a list, and keeps doing so.
+    val merges = paint.focused == paint.rest
+    return remember(row, lit, paint, outline, enabled) {
+        val drawn = enabled && !merges && paint.focused.alpha > 0.04f
+        SurfaceGlide(
+            modifier = Modifier.menuGlide(
+                row = row,
+                fill = paint.focused,
+                shape = outline,
+                ring = paint.focusedBorder.takeIf { it != Border.None },
+                rest = paint.rest,
+                merges = merges,
+                active = enabled
+            ),
+            paint = paint.takeIf { drawn },
+            lit = lit
+        )
+    }
 }
 
 /**
@@ -392,12 +594,27 @@ private fun rememberSurfaceOutline(interactionSource: MutableInteractionSource?)
 internal object TvShapes {
     private val fields = HashMap<String, Field?>()
 
-    fun read(holder: Any, name: String): Shape? {
-        val key = holder.javaClass.name + "#" + name
-        val field = fields.getOrPut(key) {
+    fun read(holder: Any, name: String): Shape? = field(holder, name)?.get(holder) as? Shape
+
+    private fun field(holder: Any, name: String): Field? =
+        fields.getOrPut(holder.javaClass.name + "#" + name) {
             runCatching { holder.javaClass.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
         }
-        return field?.get(holder) as? Shape
+
+    // A Color is stored as the long it wraps.
+    private fun color(holder: Any, name: String): Color? =
+        runCatching { field(holder, name)?.getLong(holder) }.getOrNull()?.let { Color(it.toULong()) }
+
+    /** The colours and borders of a card, button or clickable surface. */
+    fun paint(colors: Any, border: Any): SurfacePaint? {
+        return SurfacePaint(
+            rest = color(colors, "containerColor") ?: return null,
+            content = color(colors, "contentColor") ?: return null,
+            focused = color(colors, "focusedContainerColor") ?: return null,
+            focusedContent = color(colors, "focusedContentColor") ?: return null,
+            border = field(border, "border")?.get(border) as? Border ?: return null,
+            focusedBorder = field(border, "focusedBorder")?.get(border) as? Border ?: return null
+        )
     }
 
     /** ButtonShape and ClickableSurfaceShape, while focused. */

@@ -175,7 +175,7 @@ internal fun NuvioDialogWindow(
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         // A window of its own: the artwork of the page beneath cannot be sampled from here.
-        CompositionLocalProvider(LocalArtworkPage provides null, LocalAmbientPage provides false) { CinemaMenuScroll(content) }
+        CompositionLocalProvider(LocalArtworkPage provides null, LocalAmbientPage provides false) { CinemaMenuScroll(content = content) }
     }
 }
 
@@ -206,7 +206,7 @@ internal fun NuvioDropdownMenu(
 ) {
     val cinema = com.nuvio.tv.ui.theme.LocalCinemaStyle.current
     val corner = if (cinema) com.nuvio.tv.ui.theme.CinemaTokens.PanelRadius else 14.dp
-    CinemaMenuScroll {
+    CinemaMenuScroll(beneath = true) {
         MenuPopup(expanded = expanded, onDismissRequest = onDismissRequest, offset = offset) { growth ->
             // Taken here, so that it lasts until the menu has finished closing.
             val glass = rememberGlassSnapshot(true)

@@ -50,6 +50,10 @@ object NuvioLazyCaching {
     internal val GridWindow: LazyLayoutCacheWindow =
         LazyLayoutCacheWindow(aheadFraction = 0.6f, behindFraction = 0.3f)
 
+    /** Plain vertical lists: settings, panels, pickers. Many short rows, so a part of a screen is plenty. */
+    internal val PlainListWindow: LazyLayoutCacheWindow =
+        LazyLayoutCacheWindow(aheadFraction = 0.4f, behindFraction = 0.25f)
+
     /** A new state for a horizontal card row, for rows whose states live in a map. */
     fun cardRowState(
         firstVisibleItemIndex: Int = 0,
@@ -81,6 +85,18 @@ fun rememberHomeRowsListState(
     initialFirstVisibleItemScrollOffset: Int = 0,
 ): LazyListState = rememberLazyListState(
     cacheWindow = NuvioLazyCaching.HomeRowsWindow,
+    initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+    initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
+)
+
+/** [rememberLazyListState] for a list of plain rows, with [NuvioLazyCaching.PlainListWindow]. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberPlainListState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+): LazyListState = rememberLazyListState(
+    cacheWindow = NuvioLazyCaching.PlainListWindow,
     initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
     initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
 )

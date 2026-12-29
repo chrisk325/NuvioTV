@@ -5,6 +5,10 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.animatedWidth
+import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedMaxHeight
+import com.nuvio.tv.ui.components.animatedFillWidth
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.util.isRtlLayout
@@ -305,8 +309,8 @@ fun PostPlayRecommendationOverlay(
                     recommendation = recommendation,
                     currentTitle = currentTitle,
                     isTrailerPlaying = state.isTrailerPlaying,
-                    logoHeight = logoHeight,
-                    logoMaxWidth = logoMaxWidth,
+                    logoHeight = { logoHeight },
+                    logoMaxWidth = { logoMaxWidth },
                     descriptionFocusRequester = descriptionFocusRequester,
                     playerWindowFocusRequester = playerWindowFocusRequester,
                     playFocusRequester = playFocusRequester,
@@ -315,7 +319,7 @@ fun PostPlayRecommendationOverlay(
                     mdbListRatingOrder = mdbListRatingOrder
                 )
 
-                Spacer(modifier = Modifier.height(actionTopSpacing))
+                Spacer(modifier = Modifier.animatedHeight { actionTopSpacing })
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val buttonSpacing = NuvioTheme.spacing.md
@@ -362,7 +366,7 @@ fun PostPlayRecommendationOverlay(
                             },
                             focusRequester = playFocusRequester,
                             modifier = Modifier
-                                .width(buttonWidth)
+                                .animatedWidth { buttonWidth }
                                 .focusProperties {
                                     if (!state.isTrailerPlaying) {
                                         when {
@@ -393,7 +397,7 @@ fun PostPlayRecommendationOverlay(
                                     onClick = onPlayTrailer,
                                     focusRequester = trailerFocusRequester,
                                     modifier = Modifier
-                                        .width(buttonWidth)
+                                        .animatedWidth { buttonWidth }
                                         .focusProperties {
                                             when {
                                                 descriptionTruncated -> up = descriptionFocusRequester
@@ -478,8 +482,8 @@ private fun PostPlayRecommendationSummary(
     recommendation: PostPlayRecommendation,
     currentTitle: String,
     isTrailerPlaying: Boolean,
-    logoHeight: Dp,
-    logoMaxWidth: Float,
+    logoHeight: () -> Dp,
+    logoMaxWidth: () -> Float,
     descriptionFocusRequester: FocusRequester,
     playerWindowFocusRequester: FocusRequester,
     playFocusRequester: FocusRequester,
@@ -544,8 +548,8 @@ private fun PostPlayRecommendationSummary(
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
                     modifier = Modifier
-                        .fillMaxWidth(logoMaxWidth)
-                        .heightIn(max = logoHeight)
+                        .animatedFillWidth(logoMaxWidth)
+                        .animatedMaxHeight(logoHeight)
                 )
             } else {
                 AnimatedContent(

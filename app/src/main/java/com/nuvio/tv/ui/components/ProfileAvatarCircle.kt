@@ -29,6 +29,8 @@ fun ProfileAvatarCircle(
     colorHex: String,
     modifier: Modifier = Modifier,
     size: Dp = 80.dp,
+    /** The size while it is being animated, read while laying out. [size] is then only its start. */
+    liveSize: (() -> Dp)? = null,
     isSelected: Boolean = false,
     avatarImageUrl: String? = null,
     imageCrossfade: Boolean = true
@@ -40,7 +42,7 @@ fun ProfileAvatarCircle(
         runCatching { Color(android.graphics.Color.parseColor(colorHex)) }.getOrDefault(NuvioPrimitives.blue500)
     }
     val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-    val fontSize = (size.value * 0.4f).sp
+    val sizeModifier = if (liveSize != null) Modifier.animatedSize(liveSize) else Modifier.size(size)
     val context = LocalContext.current
     val imageRequest = remember(context, avatarImageUrl, imageCrossfade) {
         avatarImageUrl?.let {
@@ -53,7 +55,7 @@ fun ProfileAvatarCircle(
 
     Box(
         modifier = modifier
-            .size(size)
+            .then(sizeModifier)
             .clip(CircleShape)
             .background(avatarColor, CircleShape)
             .then(
@@ -69,18 +71,22 @@ fun ProfileAvatarCircle(
             AsyncImage(
                 model = imageRequest,
                 contentDescription = name,
-                modifier = Modifier
-                    .size(size)
+                modifier = sizeModifier
                     .clip(CircleShape),
                 contentScale = ContentScale.Crop
             )
         } else {
-            Text(
-                text = initial,
-                color = Color.White,
-                fontSize = fontSize,
-                fontWeight = FontWeight.Bold
-            )
+            AvatarInitial(initial, liveSize ?: { size })
         }
     }
+}
+
+@Composable
+private fun AvatarInitial(initial: String, size: () -> Dp) {
+    Text(
+        text = initial,
+        color = Color.White,
+        fontSize = (size().value * 0.4f).sp,
+        fontWeight = FontWeight.Bold
+    )
 }

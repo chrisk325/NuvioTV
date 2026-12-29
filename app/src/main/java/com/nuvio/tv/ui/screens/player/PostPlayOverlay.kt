@@ -97,9 +97,9 @@ fun PostPlayOverlay(
 
     transition.AnimatedVisibility(
         visible = { it != null },
-        enter = slideInHorizontally(animationSpec = tween(260), initialOffsetX = { it / 2 }) +
+        enter = slideInHorizontally(animationSpec = tween(260, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing), initialOffsetX = { it / 2 }) +
             fadeIn(animationSpec = tween(220)),
-        exit = slideOutHorizontally(animationSpec = tween(200), targetOffsetX = { it / 2 }) +
+        exit = slideOutHorizontally(animationSpec = tween(200, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing), targetOffsetX = { it / 2 }) +
             fadeOut(animationSpec = tween(160)),
         modifier = modifier,
     ) {
