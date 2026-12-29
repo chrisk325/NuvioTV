@@ -40,7 +40,7 @@ class SettlingSpringTest {
     @Test
     fun `scroll spring lands exactly and well before the plain spring tail`() {
         val (settledFrames, overshoot) = framesToRest(NuvioScrollDefaults.scrollAnimationSpec, 300f)
-        val (plainFrames, _) = framesToRest(spring(dampingRatio = 1f, stiffness = 280f), 300f)
+        val (plainFrames, _) = framesToRest(spring(dampingRatio = 1f, stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS), 300f)
 
         assertEquals(0f, overshoot, 0f)
         assertTrue("settled in $settledFrames frames, plain $plainFrames", settledFrames < plainFrames)
@@ -67,9 +67,9 @@ class SettlingSpringTest {
         val zero = AnimationVector1D(0f)
         val start = AnimationVector1D(500f)
         val rest = AnimationVector1D(0f)
-        val threeFrames = spec.getValueFromNanos(50_000_000L, start, zero, rest).value
+        val longestStep = spec.getValueFromNanos(25_000_000L, start, zero, rest).value
         val tenFrames = spec.getValueFromNanos(10 * frameNanos, start, zero, rest).value
-        assertEquals(threeFrames, tenFrames, 0f)
+        assertEquals(longestStep, tenFrames, 0f)
         assertTrue(tenFrames > 0f)
     }
 
@@ -85,7 +85,7 @@ class SettlingSpringTest {
 
     @Test
     fun `the list slows down evenly to its stop`() {
-        for (stiffness in listOf(100f, 280f, 320f)) {
+        for (stiffness in listOf(100f, NuvioScrollDefaults.SCROLL_STIFFNESS, 320f)) {
             val spec = focusFollowSpring(stiffness = stiffness).vectorize(Float.VectorConverter)
             val zero = AnimationVector1D(0f)
             var left = 300

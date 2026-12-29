@@ -13,6 +13,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 val LocalFastHorizontalNavigationEnabled = compositionLocalOf { false }
 
 /**
+ * How often a held key moves the focus along a row and down a page. The lists follow on a spring
+ * (NuvioScrollDefaults) and trail the focus by its speed: at this pace the focused card stays on
+ * screen, and the list slides past evenly instead of chasing it.
+ */
+internal const val HELD_KEY_HORIZONTAL_MS = 140L
+internal const val HELD_KEY_VERTICAL_MS = 160L
+
+/**
  * Throttles D-pad key repeats to prevent HWUI overload and focus jank
  * when a directional key is held down.  Consumes rapid repeats and
  * manually moves focus at a controlled rate.
@@ -21,8 +29,8 @@ val LocalFastHorizontalNavigationEnabled = compositionLocalOf { false }
  * @param verticalGateMs   minimum interval between vertical repeats
  */
 fun Modifier.dpadRepeatThrottle(
-    horizontalGateMs: Long = 80L,
-    verticalGateMs: Long = 112L
+    horizontalGateMs: Long = HELD_KEY_HORIZONTAL_MS,
+    verticalGateMs: Long = HELD_KEY_VERTICAL_MS
 ): Modifier = composed {
     val focusManager = LocalFocusManager.current
     val fastHorizontalNavigationEnabled = LocalFastHorizontalNavigationEnabled.current

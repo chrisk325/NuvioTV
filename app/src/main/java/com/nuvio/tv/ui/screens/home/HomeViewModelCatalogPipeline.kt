@@ -571,6 +571,9 @@ internal fun HomeViewModel.loadMoreCatalogItemsPipeline(catalogId: String, addon
     viewModelScope.launch {
         val addon = addonsCache.find { it.id == addonId }
         if (addon == null) {
+            // Or the row would stay at "loading" and never ask for its next page again.
+            updateCatalogRow(key) { it.copy(isLoading = false) }
+            _loadingCatalogs.update { it - key }
             return@launch
         }
 

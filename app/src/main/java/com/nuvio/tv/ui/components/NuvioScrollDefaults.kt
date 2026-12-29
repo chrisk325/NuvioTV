@@ -18,16 +18,14 @@ import kotlin.math.abs
 object NuvioScrollDefaults {
 
     /**
-     * Stiffness of the focus-follow scroll spring.
+     * Stiffness of the spring that every list follows the focus on, sideways and up and down.
      *
-     * The old value (180) gave a floaty glide whose tail lasted well over half a second, so the
-     * list was still relaying out while the user had already pressed again. 320, the pace of the
-     * Cinema pages, keeps the glide
-     * (peak speed of a one-card step stays near 30 px per 60 Hz frame, so there is no visible
-     * stepping) but settles noticeably sooner and keeps the list within about one card of focus
-     * while a direction key is held.
+     * It is set by how far a picture moves from one frame to the next. At 320 a landscape card was
+     * 60 px further along each frame: the eye no longer joins such steps up, and sees each poster
+     * twice, side by side. At 140 it stays near 40, sets off softly and slides out over half a
+     * second. Any softer, and a held key leaves the focused card behind (see dpadRepeatThrottle).
      */
-    private const val SCROLL_STIFFNESS = 320f
+    const val SCROLL_STIFFNESS = 140f
 
     /**
      * Critically damped: never overshoots, so the row does not wobble back at the end of a move.
@@ -120,10 +118,10 @@ object NuvioScrollDefaults {
             platform.calculateScrollDistance(offset, size, containerSize)
     }
 
-    // The platform default is spring() (stiffness 1500, critically damped): keep that feel.
+    // Only where it moves to is the platform's; how it gets there is the same in every list.
     private val platformSettlingSpec: AnimationSpec<Float> = focusFollowSpring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMedium,
+        stiffness = SCROLL_STIFFNESS,
     )
 }
 
@@ -144,7 +142,7 @@ fun settlingSpring(
     spring = spring(dampingRatio = dampingRatio, stiffness = stiffness),
     settleDistance = settleDistance,
     settleVelocity = settleVelocity,
-    maxStepNanos = Long.MAX_VALUE,
+    stepped = false,
 )
 
 /**
@@ -156,8 +154,8 @@ fun settlingSpring(
  *
  * - A frame that came late (a new row had to be composed, a collection paused the app) asks for a
  *   step several frames long, and the list lurches forward by all the distance it "missed". Here a
- *   step is at most [MAX_FOLLOW_STEP_NANOS], so after a late frame the glide carries on from where
- *   it was, at the speed it had. Displays down to 24 Hz are never held back by this.
+ *   step is at most [followStepNanos], half as long again as a frame of the screen in use, so
+ *   after a late frame the glide carries on from where it was, at the speed it had.
  * - The distance that is left is measured from the laid out items, in whole pixels. A soft spring
  *   covers less than a pixel per frame near its end, so the last pixels come in a 1, 0, 0, 1, 0
  *   pattern: the list visibly stutters to its stop, and lays out and redraws all the way through.
@@ -174,7 +172,7 @@ fun focusFollowSpring(
     spring = spring(dampingRatio = dampingRatio, stiffness = stiffness),
     settleDistance = FOLLOW_SETTLE_DISTANCE,
     settleVelocity = 40f,
-    maxStepNanos = MAX_FOLLOW_STEP_NANOS,
+    stepped = true,
 )
 
 private const val FOLLOW_SETTLE_DISTANCE = 1f
@@ -183,8 +181,17 @@ private const val FOLLOW_LANDING_DISTANCE = 8f
 /** Pixels per second. */
 private const val FOLLOW_LANDING_SPEED = 60f
 
-/** Three frames at 60 Hz, and still more than one at 24 Hz. */
-private const val MAX_FOLLOW_STEP_NANOS = 50_000_000L
+/** One and a half frames at 60 Hz. */
+private const val SHORTEST_FOLLOW_LIMIT_NANOS = 25_000_000L
+
+@Volatile
+private var followStepNanos = SHORTEST_FOLLOW_LIMIT_NANOS
+
+/** Tells the lists how often the screen shows a frame, so that a slow one is not held back. */
+internal fun setFollowRefreshRate(refreshRate: Float) {
+    if (refreshRate <= 0f) return
+    followStepNanos = maxOf(SHORTEST_FOLLOW_LIMIT_NANOS, (1_500_000_000L / refreshRate).toLong())
+}
 
 /** A gap this long is no late frame: animations are off, or the app was away. */
 private const val FOLLOW_ARRIVED_NANOS = 1_000_000_000L
@@ -194,7 +201,7 @@ private class SettlingSpringSpec(
     private val spring: FiniteAnimationSpec<Float>,
     private val settleDistance: Float,
     private val settleVelocity: Float,
-    private val maxStepNanos: Long,
+    private val stepped: Boolean,
 ) : FiniteAnimationSpec<Float> {
     override fun <V : AnimationVector> vectorize(
         converter: TwoWayConverter<Float, V>
@@ -204,7 +211,7 @@ private class SettlingSpringSpec(
             probe = spring.vectorize(converter),
             settleDistance = settleDistance,
             settleVelocity = settleVelocity,
-            maxStepNanos = maxStepNanos,
+            stepped = stepped,
         )
 
     override fun equals(other: Any?): Boolean =
@@ -212,11 +219,11 @@ private class SettlingSpringSpec(
             other.spring == spring &&
             other.settleDistance == settleDistance &&
             other.settleVelocity == settleVelocity &&
-            other.maxStepNanos == maxStepNanos
+            other.stepped == stepped
 
     override fun hashCode(): Int =
         ((spring.hashCode() * 31 + settleDistance.hashCode()) * 31 + settleVelocity.hashCode()) * 31 +
-            maxStepNanos.hashCode()
+            stepped.hashCode()
 }
 
 /**
@@ -231,10 +238,10 @@ private class VectorizedSettlingSpring<V : AnimationVector>(
     private val probe: VectorizedFiniteAnimationSpec<V>,
     private val settleDistance: Float,
     private val settleVelocity: Float,
-    private val maxStepNanos: Long,
+    private val stepped: Boolean,
 ) : VectorizedFiniteAnimationSpec<V> {
 
-    private val stepped = maxStepNanos != Long.MAX_VALUE
+    private val maxStepNanos: Long get() = if (stepped) followStepNanos else Long.MAX_VALUE
 
     // Float springs always animate an AnimationVector1D; anything else is passed through as is.
     private fun isSettled(value: V, target: V, velocity: V): Boolean {

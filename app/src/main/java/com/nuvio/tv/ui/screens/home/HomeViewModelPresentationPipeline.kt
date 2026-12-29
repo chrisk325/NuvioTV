@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.home
 import com.nuvio.tv.core.aiometadata.AioMetadataIntegration
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.LocaleCache
 import com.nuvio.tv.core.build.AppFeaturePolicy
@@ -604,14 +605,37 @@ private suspend fun HomeViewModel.fetchExternalMetaOutcome(item: MetaPreview): E
         ExternalMetaOutcome.Failed
     }
 
+/** The focused title, the one beside it and the one just left. */
+private const val MAX_DETAIL_META_PREFETCHES = 3
+
 private fun HomeViewModel.prefetchDetailMeta(item: MetaPreview) {
     if (!backgroundMetaPrefetchedIds.add(item.id)) return
-    viewModelScope.launch(Dispatchers.IO) {
+    val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
         metaRepository.getMetaFromAllAddons(
             type = item.apiType,
             id = item.id
         ).first { it !is NetworkResult.Loading }
     }
+    // Asks every addon, so only for the last few titles: a row that is skimmed would otherwise queue
+    // up lookups for all it passed, ahead of the title it stops on.
+    val abandoned = synchronized(detailMetaPrefetchJobs) {
+        detailMetaPrefetchJobs.values.removeAll { it.isCompleted }
+        detailMetaPrefetchJobs[item.id] = job
+        buildList {
+            val oldest = detailMetaPrefetchJobs.entries.iterator()
+            while (detailMetaPrefetchJobs.size > MAX_DETAIL_META_PREFETCHES && oldest.hasNext()) {
+                val (id, running) = oldest.next()
+                oldest.remove()
+                add(id to running)
+            }
+        }
+    }
+    abandoned.forEach { (id, running) ->
+        running.cancel()
+        // It may be asked for again when it is come back to.
+        backgroundMetaPrefetchedIds.remove(id)
+    }
+    job.start()
 }
 
 internal fun HomeViewModel.onItemFocusPipeline(item: MetaPreview) {

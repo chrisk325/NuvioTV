@@ -467,6 +467,7 @@ object FrameRateUtils {
             val display = window.decorView.display ?: return
             val limit = if (com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(activity)) STEADY_UI_RATE else Float.MAX_VALUE
             val fastest = fastestUiMode(display.mode.toSpec(), display.supportedModes.map { it.toSpec() }, limit)
+            com.nuvio.tv.ui.components.setFollowRefreshRate(fastest?.refreshRate ?: display.mode.refreshRate)
             if (fastest == null) {
                 Log.d(TAG, "Interface already at the screen's fastest rate: ${display.mode.refreshRate}Hz")
                 return

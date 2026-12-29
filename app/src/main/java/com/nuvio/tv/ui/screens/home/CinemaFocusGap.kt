@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.home
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,7 +22,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
-import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.components.NuvioScrollDefaults
 import kotlinx.coroutines.launch
 
 /**
@@ -48,9 +49,10 @@ private data class CinemaFocusGapElement(
     }
 }
 
+/** The spring the row itself moves on, so that the cards before and after part as it slides. */
 private val GapSpring = spring(
-    dampingRatio = CinemaTokens.stage.dampingRatio,
-    stiffness = CinemaTokens.stage.stiffness,
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS,
     visibilityThreshold = 0.01f
 )
 
