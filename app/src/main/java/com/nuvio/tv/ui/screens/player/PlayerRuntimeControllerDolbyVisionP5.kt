@@ -31,16 +31,23 @@ private const val DV5_ATTACH_RETRY_MS = 200L
 /** A mapped player with this much buffered and still no frame drawn has stalled. */
 private const val DV5_START_TIMEOUT_MS = 12_000L
 private const val DV5_STALL_BUFFERED_MS = 4_000L
+/** The data has to have been there this long: a slow source is not a stall. */
+private const val DV5_STALL_READY_MS = 6_000L
+/** Streams that have to stall in a row before the mapping is given up for the device. */
+private const val DV5_DEVICE_STALLS = 2
 /** Past this, a player still without a frame is left to the player's own error handling. */
 private const val DV5_WATCH_LIMIT_MS = 60_000L
 
 /**
- * Set once a mapped player never showed a frame. Some TV chips can't hand 10-bit HDR video to the
- * GPU at all; then every mapped stream would stall, so the mapping stays off until the app restarts.
+ * Mapped streams in a row that never showed a frame. Some TV chips can't hand 10-bit HDR video to
+ * the GPU at all; then every mapped stream would stall, so after [DV5_DEVICE_STALLS] of them the
+ * mapping stays off until the app restarts. A single one only turns it off for that stream.
  */
 @Volatile
-private var dv5EffectStalledOnDevice = false
+private var dv5StallsInARow = 0
 private var dv5EffectStalledFramesDrawn = 0L
+/** What the last stall looked like, for the note in Settings. */
+private var dv5StallDetails: String? = null
 /** How long a mapped stream plays before the player says how the mapping is going. */
 private const val DV5_STATUS_DELAY_MS = 6_000L
 
@@ -83,6 +90,7 @@ internal fun PlayerRuntimeController.startDolbyVisionP5Session(
     if (dv5HdrStreamUrl != url) {
         dv5HdrStreamUrl = url
         dv5HdrFailedForCurrentStream = false
+        dv5HdrStalledForCurrentStream = false
         dv5HdrNoteShownForCurrentStream = false
         dv5HdrProfile5ForCurrentStream = false
     }
@@ -100,7 +108,7 @@ internal fun PlayerRuntimeController.startDolbyVisionP5Session(
 }
 
 private fun PlayerRuntimeController.dolbyVisionP5BlockedReason(settings: PlayerSettings): BlockedReason? {
-    if (dv5EffectStalledOnDevice) return BlockedReason.EFFECT_STALLED
+    if (dv5HdrStalledForCurrentStream || dv5StallsInARow >= DV5_DEVICE_STALLS) return BlockedReason.EFFECT_STALLED
     if (dv5HdrFailedForCurrentStream) return BlockedReason.PLAYBACK_ERROR
     // The DV5 -> 8.1 RPU conversion would rewrite the RPU this needs.
     if (settings.dv5ToDv81Enabled && settings.dv7HandlingMode == Dv7HandlingMode.DV81_LIBDOVI) {
@@ -141,13 +149,14 @@ internal fun PlayerRuntimeController.maybeEnableDolbyVisionP5Hdr() {
     session.blockedReason?.let { reason ->
         if (!dv5HdrNoteShownForCurrentStream) {
             dv5HdrNoteShownForCurrentStream = true
-            showDolbyVisionP5Note(
-                if (reason == BlockedReason.EFFECT_STALLED) {
-                    context.getString(R.string.dv5_hdr_note_off_stalled, dv5EffectStalledFramesDrawn)
-                } else {
-                    context.getString(reason.noteRes())
-                }
-            )
+            if (reason == BlockedReason.EFFECT_STALLED) {
+                showDolbyVisionP5Note(
+                    context.getString(R.string.dv5_hdr_note_off_stalled, dv5EffectStalledFramesDrawn),
+                    details = dv5StallDetails
+                )
+            } else {
+                showDolbyVisionP5Note(context.getString(reason.noteRes()))
+            }
         }
         return
     }
@@ -217,7 +226,15 @@ private fun PlayerRuntimeController.attachDolbyVisionP5Renderer(session: DolbyVi
     // The renderer draws into the SurfaceView itself; the layer crop's layers would cover it.
     playerView.releaseVideoLayerCrop(givePlayerBackItsView = false)
     // Detaches the SurfaceView from the decoder (blocking until done), so the renderer can draw into it.
+    // A decoder that already runs is created again for the renderer's surface (see
+    // DecodeOrderPtsVideoRenderer): switched over from the SurfaceView, some TV chips stop putting
+    // out frames.
+    val decoderHadInput = (player.videoDecoderCounters?.queuedInputBufferCount ?: 0) > 0
     player.setVideoSurface(renderer.inputSurface)
+    if (decoderHadInput && player.isCurrentMediaItemSeekable) {
+        // The new decoder has to start at a keyframe. A seek to the very same position is ignored.
+        player.seekTo(player.currentPosition + 1L)
+    }
     renderer.followOutput(surfaceView.holder)
     dolbyVisionP5Renderer = renderer
     Log.i(PlayerRuntimeController.TAG, "DV5_HDR: renderer attached")
@@ -273,22 +290,34 @@ private fun PlayerRuntimeController.watchDolbyVisionP5Start(session: DolbyVision
     dv5HdrStartWatchdogJob?.cancel()
     dv5HdrStartWatchdogJob = scope.launch(Dispatchers.Main) {
             var waitedMs = 0L
+            var readyMs = 0L
             while (waitedMs < DV5_WATCH_LIMIT_MS) {
                 delay(1_000L)
                 waitedMs += 1_000L
-                if (session.framesDrawnCount() > 0L || dolbyVisionP5Session !== session || _exoPlayer !== player) {
+                if (session.framesDrawnCount() > 0L) {
+                    dv5StallsInARow = 0
                     return@launch
                 }
-                if (waitedMs < DV5_START_TIMEOUT_MS) continue
+                if (dolbyVisionP5Session !== session || _exoPlayer !== player) {
+                    return@launch
+                }
                 val dataReady = player.playbackState == Player.STATE_READY ||
                     player.totalBufferedDuration >= DV5_STALL_BUFFERED_MS
-                if (!dataReady) continue
+                readyMs = if (dataReady) readyMs + 1_000L else 0L
+                if (waitedMs < DV5_START_TIMEOUT_MS || readyMs < DV5_STALL_READY_MS) continue
                 Log.w(
                     PlayerRuntimeController.TAG,
                     "DV5_HDR: no frame after ${waitedMs}ms with data buffered; turning the mapping off. " +
                         session.describeForLog()
                 )
-                dv5EffectStalledOnDevice = true
+                dv5HdrStalledForCurrentStream = true
+                dv5StallsInARow++
+                val counters = player.videoDecoderCounters
+                // Short: Settings shows three lines.
+                dv5StallDetails = "${Build.MODEL} api${Build.VERSION.SDK_INT} $currentVideoDecoderName " +
+                    "inits=${counters?.decoderInitCount} in=${counters?.queuedInputBufferCount} " +
+                    "out=${session.framesReleasedCount()} state=${player.playbackState} " +
+                    "buffered=${player.totalBufferedDuration / 1000}s"
                 dv5EffectStalledFramesDrawn = session.framesReleasedCount()
                 dv5HdrNoteShownForCurrentStream = false
                 val resumePosition = player.currentPosition.takeIf { it > 0L }
@@ -307,9 +336,10 @@ private fun PlayerRuntimeController.watchDolbyVisionP5Start(session: DolbyVision
     }
 }
 
-private fun PlayerRuntimeController.showDolbyVisionP5Note(text: String) {
+/** Shows [text] in the player and keeps it for Settings, there with the technical [details]. */
+private fun PlayerRuntimeController.showDolbyVisionP5Note(text: String, details: String? = null) {
     Log.i(PlayerRuntimeController.TAG, "DV5_HDR note: $text")
-    com.nuvio.tv.core.player.DolbyVisionP5Status.onNote(text)
+    com.nuvio.tv.core.player.DolbyVisionP5Status.onNote(listOfNotNull(text, details).joinToString("\n"))
     _uiState.update { it.copy(dv5HdrNote = text) }
     dv5HdrNoteJob?.cancel()
     dv5HdrNoteJob = scope.launch(Dispatchers.Main) {

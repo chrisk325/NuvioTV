@@ -1095,6 +1095,8 @@ internal fun PlayerRuntimeController.initializePlayer(
             // ── Renderers Factory (Combining Libass offsets + Audio Gain + Video Fallback) ──
             val renderersFactory = SubtitleOffsetRenderersFactory(
                 context = context,
+                // Profile 5 is known before its format reaches the decoder.
+                recreateVideoDecoderForSurface = { dv5HdrSession?.let { it.active && it.detected } == true },
                 subtitleDelayUsProvider = { subtitleDelayUs.get() + streamSubtitleDelayUs.get() },
                 audioDelayUsProvider = audioDelayUs::get,
                 shouldNormalizeCuePositionProvider = { true },
@@ -2570,6 +2572,8 @@ private class SubtitleOffsetRenderersFactory(
      * slot or the decode-order repair (which only AVI / VFW-style files need).
      */
     private val plainVideoRenderers: Boolean = false,
+    /** See [DecodeOrderPtsVideoRenderer]. */
+    private val recreateVideoDecoderForSurface: () -> Boolean = { false },
     private val onPlaybackSpeedAwareAudioSinkCreated: (PlaybackSpeedAwareAudioSink) -> Unit,
     private val onFfmpegAudioRendererChanged: (FfmpegAudioRenderer?) -> Unit,
     private val onCuesShown: (List<Cue>) -> Unit = {},
@@ -2640,7 +2644,8 @@ private class SubtitleOffsetRenderersFactory(
                         DecodeOrderPtsVideoRenderer(
                             builder,
                             vendorUnstablePts = false,
-                            dav1dLoaded = { softwareAv1Index != null && dav1dLoaded() }
+                            dav1dLoaded = { softwareAv1Index != null && dav1dLoaded() },
+                            recreateDecoderForSurface = recreateVideoDecoderForSurface
                         )
                     )
                 } else {
