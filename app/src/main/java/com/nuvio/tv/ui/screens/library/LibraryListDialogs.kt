@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.nuvio.tv.ui.components.tv.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -83,7 +82,7 @@ internal fun ManageListsDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    com.nuvio.tv.ui.components.NuvioDialogWindow(onDismissRequest = onDismiss) {
         AmbientDialogEffect(onDismiss)
         Box(
             modifier = Modifier

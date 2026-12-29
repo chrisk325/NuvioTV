@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.background
@@ -347,11 +348,7 @@ private fun CueRow(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { isFocused = it.isFocused },
         colors = CardDefaults.colors(
-            containerColor = if (isFocused) {
-                focusedContainer
-            } else {
-                Color.White.copy(alpha = 0.07f)
-            },
+            containerColor = Color.White.copy(alpha = 0.07f),
             focusedContainerColor = focusedContainer
         ),
         shape = CardDefaults.shape(RoundedCornerShape(NuvioTheme.radii.md)),
@@ -378,14 +375,14 @@ private fun CueRow(
             Text(
                 text = formatAutoSyncTimestamp(cue.startTimeMs),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = if (isFocused) focusedTextColor.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.78f),
+                color = if (menuRowLit(isFocused)) focusedTextColor.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.78f),
                 modifier = Modifier.width(72.dp)
             )
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     text = sanitizeCuePreviewText(cue.text),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (isFocused) focusedTextColor else Color.White,
+                    color = if (menuRowLit(isFocused)) focusedTextColor else Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

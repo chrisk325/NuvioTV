@@ -112,10 +112,17 @@ fun Modifier.overVideoPanel(
     if (LocalCinemaStyle.current) glass(shape, fill = CinemaTokens.OverVideoPanel) else background(other)
 }
 
-/** Give dialogs and player lists the same deceleration, with room for focus at the edge. */
+/**
+ * Give dialogs and player lists the same deceleration, with room for focus at the edge, and a
+ * highlight that glides from row to row.
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @androidx.compose.runtime.Composable
-internal fun CinemaMenuScroll(content: @androidx.compose.runtime.Composable () -> Unit) {
+internal fun CinemaMenuScroll(
+    /** See [MenuGlideScope]. */
+    beneath: Boolean = false,
+    content: @androidx.compose.runtime.Composable () -> Unit
+) {
     val spec = remember {
         object : androidx.compose.foundation.gestures.BringIntoViewSpec {
             @Suppress("OVERRIDE_DEPRECATION")
@@ -130,9 +137,10 @@ internal fun CinemaMenuScroll(content: @androidx.compose.runtime.Composable () -
     }
     val local = androidx.compose.foundation.gestures.LocalBringIntoViewSpec
     androidx.compose.runtime.CompositionLocalProvider(
-        local provides if (LocalCinemaStyle.current) spec else local.current,
-        content = content
-    )
+        local provides if (LocalCinemaStyle.current) spec else local.current
+    ) {
+        MenuGlideScope(beneath, content)
+    }
 }
 
 /** Pop-up panels grow the last few percent into place on a soft spring while they fade in. */

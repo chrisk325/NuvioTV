@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import android.text.format.DateFormat
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -1138,12 +1139,12 @@ private fun LiveTvMenuRow(title: String, description: String, onClick: () -> Uni
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (focused) Color.Black else NuvioTheme.colors.TextPrimary,
+                color = if (menuRowLit(focused)) Color.Black else NuvioTheme.colors.TextPrimary,
             )
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (focused) Color.Black.copy(alpha = 0.65f) else NuvioTheme.colors.TextSecondary,
+                color = if (menuRowLit(focused)) Color.Black.copy(alpha = 0.65f) else NuvioTheme.colors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

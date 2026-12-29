@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.MenuGlideScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -140,7 +141,7 @@ internal fun PlayerOverlayScaffold(
                         topEndContent()
                     }
                 }
-                content()
+                MenuGlideScope { content() }
             }
         }
     }

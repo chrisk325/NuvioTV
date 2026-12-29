@@ -189,3 +189,13 @@
                         androidx.tv.material3.SelectableChipShape {
     <fields>;
 }
+
+# Gliding menu highlight: the same file reads the fills and borders of these by name.
+-keepclassmembers class androidx.tv.material3.CardColors,
+                        androidx.tv.material3.CardBorder,
+                        androidx.tv.material3.ButtonColors,
+                        androidx.tv.material3.ButtonBorder,
+                        androidx.tv.material3.ClickableSurfaceColors,
+                        androidx.tv.material3.ClickableSurfaceBorder {
+    <fields>;
+}

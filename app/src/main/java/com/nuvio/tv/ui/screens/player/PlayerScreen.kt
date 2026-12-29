@@ -2028,15 +2028,17 @@ fun PlayerScreen(
         ) {
             val chaptersTimeline by viewModel.playbackTimeline.collectAsState()
             Box(modifier = Modifier.fillMaxSize()) {
-                ChaptersSidePanel(
-                    chapters = uiState.chapters,
-                    positionMs = chaptersTimeline.currentPosition,
-                    durationMs = chaptersTimeline.duration,
-                    focusRequester = chaptersFocusRequester,
-                    onChapterSelected = { viewModel.onEvent(PlayerEvent.OnSelectChapter(it)) },
-                    onClose = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                com.nuvio.tv.ui.components.MenuGlideScope {
+                    ChaptersSidePanel(
+                        chapters = uiState.chapters,
+                        positionMs = chaptersTimeline.currentPosition,
+                        durationMs = chaptersTimeline.duration,
+                        focusRequester = chaptersFocusRequester,
+                        onChapterSelected = { viewModel.onEvent(PlayerEvent.OnSelectChapter(it)) },
+                        onClose = { viewModel.onEvent(PlayerEvent.OnDismissChaptersPanel) },
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                }
             }
         }
 
@@ -2159,41 +2161,43 @@ fun PlayerScreen(
             modifier = playerControlsDim
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                PartyPanel(
-                    state = partyState,
-                    profile = partyProfile,
-                    playerMedia = viewModel.partyMedia,
-                    isSupported = partyAvailable,
-                    canStart = partyCanUse,
-                    canShareStream = viewModel.currentPartyStream() != null,
-                    onStart = { viewModel.startParty() },
-                    onSwitchParty = { viewModel.switchParty() },
-                    onWatchWithParty = {
-                        partyState.party?.media?.let { media ->
+                com.nuvio.tv.ui.components.MenuGlideScope {
+                    PartyPanel(
+                        state = partyState,
+                        profile = partyProfile,
+                        playerMedia = viewModel.partyMedia,
+                        isSupported = partyAvailable,
+                        canStart = partyCanUse,
+                        canShareStream = viewModel.currentPartyStream() != null,
+                        onStart = { viewModel.startParty() },
+                        onSwitchParty = { viewModel.switchParty() },
+                        onWatchWithParty = {
+                            partyState.party?.media?.let { media ->
+                                viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
+                                viewModel.stopAndRelease()
+                                onOpenPartyMedia(media)
+                            }
+                        },
+                        onLeave = {
                             viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                            viewModel.stopAndRelease()
-                            onOpenPartyMedia(media)
-                        }
-                    },
-                    onLeave = {
-                        viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                        viewModel.party.leave()
-                    },
-                    onEnd = {
-                        viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                        viewModel.party.end()
-                    },
-                    onRemove = { member -> viewModel.party.removeMember(member.id) },
-                    onHostOnlyChange = { enabled -> viewModel.party.setHostOnly(enabled) },
-                    onSharingChange = { enabled -> viewModel.party.setSharing(enabled) },
-                    behindMs = if (uiState.partyBehind) uiState.partyBehindMs ?: 0L else null,
-                    onCatchUp = {
-                        viewModel.catchUpParty()
-                        viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
-                    },
-                    onClose = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                            viewModel.party.leave()
+                        },
+                        onEnd = {
+                            viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
+                            viewModel.party.end()
+                        },
+                        onRemove = { member -> viewModel.party.removeMember(member.id) },
+                        onHostOnlyChange = { enabled -> viewModel.party.setHostOnly(enabled) },
+                        onSharingChange = { enabled -> viewModel.party.setSharing(enabled) },
+                        behindMs = if (uiState.partyBehind) uiState.partyBehindMs ?: 0L else null,
+                        onCatchUp = {
+                            viewModel.catchUpParty()
+                            viewModel.onEvent(PlayerEvent.OnDismissPartyPanel)
+                        },
+                        onClose = { viewModel.onEvent(PlayerEvent.OnDismissPartyPanel) },
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                }
             }
         }
 
@@ -2242,14 +2246,16 @@ fun PlayerScreen(
                 val isUsingMpv = uiState.internalPlayerEngine == InternalPlayerEngine.MVP_PLAYER
                 val isAssDisabled = isCurrentSubtitleAss && (isUsingMpv || uiState.useLibass)
 
-                SubtitleStyleSidePanel(
-                    subtitleStyle = uiState.editableSubtitleStyle,
-                    isEditingHdrStyle = uiState.isEditingHdrSubtitleStyle,
-                    onEvent = { if (!isAssDisabled) viewModel.onEvent(it) },
-                    isStyleDisabledByLibass = isAssDisabled,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                )
+                com.nuvio.tv.ui.components.MenuGlideScope {
+                    SubtitleStyleSidePanel(
+                        subtitleStyle = uiState.editableSubtitleStyle,
+                        isEditingHdrStyle = uiState.isEditingHdrSubtitleStyle,
+                        onEvent = { if (!isAssDisabled) viewModel.onEvent(it) },
+                        isStyleDisabledByLibass = isAssDisabled,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                    )
+                }
             }
         }
 

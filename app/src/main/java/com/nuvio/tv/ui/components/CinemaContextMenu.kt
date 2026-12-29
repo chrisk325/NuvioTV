@@ -27,7 +27,7 @@ import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.WindowManager
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -64,15 +64,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalView
@@ -85,7 +82,6 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.tv.ui.components.NuvioDialogWindow
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
@@ -299,22 +295,24 @@ fun CinemaContextMenu(
                         )
                     }
                     val firstEnabled = items.indexOfFirst { it.enabled }
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        items.forEachIndexed { index, item ->
-                            if (index > 0 && item.startsGroup) {
-                                Spacer(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 6.dp)
-                                        .height(6.dp)
-                                        .background(GroupBand)
+                    MenuGlideScope(beneath = true) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            items.forEachIndexed { index, item ->
+                                if (index > 0 && item.startsGroup) {
+                                    Spacer(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 6.dp)
+                                            .height(6.dp)
+                                            .background(GroupBand)
+                                    )
+                                }
+                                MenuRow(
+                                    item = item,
+                                    onClick = { close(item.onClick) },
+                                    modifier = if (index == firstEnabled) Modifier.focusRequester(firstItem) else Modifier
                                 )
                             }
-                            MenuRow(
-                                item = item,
-                                onClick = { close(item.onClick) },
-                                modifier = if (index == firstEnabled) Modifier.focusRequester(firstItem) else Modifier
-                            )
                         }
                     }
                 }
@@ -412,30 +410,21 @@ private val PageDim = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) 0.4f e
 internal fun MetaPreview.menuArtwork(): String? =
     rawPosterUrl?.takeIf { it.isNotBlank() && posterShape == PosterShape.LANDSCAPE } ?: poster
 
+private val MenuRowShape = RoundedCornerShape(23.dp)
+
 @Composable
 private fun MenuRow(item: CinemaMenuItem, onClick: () -> Unit, modifier: Modifier) {
-    var focused by remember { mutableStateOf(false) }
-    val fill = animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.menuFocus(focused), label = "menuRowFill")
-    val tint by animateColorAsState(
-        when {
-            focused -> CinemaTokens.TextOnLight
-            item.enabled -> CinemaTokens.TextPrimary
-            else -> CinemaTokens.TextSecondary
-        },
-        tween(if (focused) 75 else 150, easing = if (focused) CinemaTokens.easeIn else CinemaTokens.easeOut),
-        label = "menuRowTint"
-    )
+    val glide = rememberMenuGlideRow()
+    val resting = if (item.enabled) CinemaTokens.TextPrimary else CinemaTokens.TextSecondary
+    val ink = remember(glide, resting) { { lerpColor(resting, CinemaTokens.TextOnLight, glide.light()) } }
     Row(
         modifier = Modifier
             .padding(horizontal = 10.dp)
             .then(modifier)
             .fillMaxWidth()
             .height(46.dp)
-            .graphicsLayer { val g = 1f + (4.dp.toPx() / size.width) * fill.value; scaleX = g; scaleY = g }
-            .clip(RoundedCornerShape(23.dp))
-            .drawBehind { if (fill.value > 0f) drawRect(CinemaTokens.GlassFocused, alpha = fill.value) }
-            .onFocusChanged { focused = it.isFocused }
-            .cinemaFocusShape(RoundedCornerShape(23.dp))
+            .menuGlide(glide, CinemaTokens.GlassFocused, MenuRowShape)
+            .cinemaFocusShape(MenuRowShape, drawn = false)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -447,15 +436,15 @@ private fun MenuRow(item: CinemaMenuItem, onClick: () -> Unit, modifier: Modifie
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
+        PillText(
             text = item.label,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-            color = tint,
+            ink = ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        Icon(item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        PillIcon(item.icon, ink, Modifier.size(18.dp))
     }
 }
 

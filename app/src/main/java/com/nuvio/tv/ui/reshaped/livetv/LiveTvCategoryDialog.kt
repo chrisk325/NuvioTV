@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -317,11 +318,6 @@ internal fun LiveTvCategoryToggle(
     var focused by remember { mutableStateOf(false) }
     // A picked-up row lifts a little, like a card taken off the stack.
     val lift by animateFloatAsState(if (moving) 1.04f else 1f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "liveTvCategoryLift")
-    val content = when {
-        focused -> Color.Black
-        visible -> NuvioTheme.colors.TextPrimary
-        else -> NuvioTheme.colors.TextTertiary
-    }
     Card(
         onClick = onToggle,
         onLongClick = onPickUp,
@@ -364,6 +360,12 @@ internal fun LiveTvCategoryToggle(
         ),
         scale = CardDefaults.scale(focusedScale = 1.02f),
     ) {
+        val lit = menuRowLit(focused)
+        val content = when {
+            lit -> Color.Black
+            visible -> NuvioTheme.colors.TextPrimary
+            else -> NuvioTheme.colors.TextTertiary
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -380,7 +382,7 @@ internal fun LiveTvCategoryToggle(
                 Text(
                     text = count,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (focused) Color.Black.copy(alpha = 0.55f) else NuvioTheme.colors.TextTertiary,
+                    color = if (lit) Color.Black.copy(alpha = 0.55f) else NuvioTheme.colors.TextTertiary,
                     modifier = Modifier.padding(horizontal = NuvioTheme.spacing.sm),
                 )
             }

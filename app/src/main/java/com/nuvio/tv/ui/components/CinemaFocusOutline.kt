@@ -86,14 +86,17 @@ internal fun DrawScope.drawCinemaFocusBorder(shape: Shape, size: Size = this.siz
  *
  * Put it straight before the `focusable`/`clickable`, and after any scale layer of the element, so
  * the border is drawn with the element as it is drawn. It is drawn over the element's content.
+ *
+ * [drawn] is false for menu rows whose border travels with the highlight ([menuGlide]).
  */
-fun Modifier.cinemaFocusShape(shape: Shape): Modifier = this then CinemaFocusBorderElement(shape, within = false)
+fun Modifier.cinemaFocusShape(shape: Shape, drawn: Boolean = true): Modifier =
+    this then CinemaFocusBorderElement(shape, within = false, drawn = drawn)
 
 /**
  * Gives this container the Cinema focus border while focus is anywhere inside it: on the container
  * itself or on a child such as the text field it holds.
  */
-fun Modifier.cinemaFocusWithin(shape: Shape): Modifier = this then CinemaFocusBorderElement(shape, within = true)
+fun Modifier.cinemaFocusWithin(shape: Shape): Modifier = this then CinemaFocusBorderElement(shape, within = true, drawn = true)
 
 /**
  * Gives this element the Cinema focus border while [active]: for an element drawn as focused inside
@@ -103,16 +106,20 @@ fun Modifier.cinemaFocusWithin(shape: Shape): Modifier = this then CinemaFocusBo
 fun Modifier.cinemaVirtualFocus(active: Boolean, shape: Shape): Modifier =
     this then CinemaVirtualFocusElement(active, shape)
 
-private data class CinemaFocusBorderElement(val shape: Shape, val within: Boolean) :
+private data class CinemaFocusBorderElement(val shape: Shape, val within: Boolean, val drawn: Boolean) :
     ModifierNodeElement<CinemaFocusBorderNode>() {
-    override fun create() = CinemaFocusBorderNode(shape, within)
-    override fun update(node: CinemaFocusBorderNode) = node.update(shape, within)
+    override fun create() = CinemaFocusBorderNode(shape, within, drawn)
+    override fun update(node: CinemaFocusBorderNode) = node.update(shape, within, drawn)
     override fun InspectorInfo.inspectableProperties() {
         name = if (within) "cinemaFocusWithin" else "cinemaFocusShape"
     }
 }
 
-private class CinemaFocusBorderNode(private var shape: Shape, private var within: Boolean) :
+private class CinemaFocusBorderNode(
+    private var shape: Shape,
+    private var within: Boolean,
+    private var drawn: Boolean
+) :
     Modifier.Node(),
     CinemaMenuAnchor.Card,
     FocusEventModifierNode,
@@ -124,10 +131,11 @@ private class CinemaFocusBorderNode(private var shape: Shape, private var within
     private var focusState: FocusState? = null
     private var shown = false
 
-    fun update(shape: Shape, within: Boolean) {
-        val changed = this.shape != shape || this.within != within
+    fun update(shape: Shape, within: Boolean, drawn: Boolean) {
+        val changed = this.shape != shape || this.within != within || this.drawn != drawn
         this.shape = shape
         this.within = within
+        this.drawn = drawn
         if (changed) refresh(force = true)
     }
 
@@ -148,7 +156,7 @@ private class CinemaFocusBorderNode(private var shape: Shape, private var within
 
     override fun ContentDrawScope.draw() {
         drawContent()
-        if (shown && currentValueOf(LocalCinemaStyle)) drawCinemaFocusBorder(shape)
+        if (shown && drawn && currentValueOf(LocalCinemaStyle)) drawCinemaFocusBorder(shape)
     }
 
     override val hasFocus: Boolean get() = shown

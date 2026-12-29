@@ -145,39 +145,41 @@ internal fun CinemaSettingsShell(
             )
             Box(Modifier.fillMaxSize()) {
                 if (category == null) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = listModifier
-                            .align(Alignment.TopEnd)
-                            .then(slide)
-                            .padding(end = 32.dp)
-                            .width(396.dp)
-                            .fillMaxHeight(),
-                        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = ListTop, bottom = 40.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(sections, key = { it.category }) { section ->
-                            val group = when (section.category) {
-                                SettingsCategory.APPEARANCE -> R.string.cinema_settings_watching
-                                SettingsCategory.INTEGRATION -> R.string.cinema_settings_general
-                                else -> null
-                            }
-                            if (group != null) {
-                                Text(
-                                    text = stringResource(group).uppercase(),
-                                    modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 4.dp),
-                                    color = CinemaTokens.TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                    com.nuvio.tv.ui.components.MenuGlideScope {
+                        LazyColumn(
+                            state = listState,
+                            modifier = listModifier
+                                .align(Alignment.TopEnd)
+                                .then(slide)
+                                .padding(end = 32.dp)
+                                .width(396.dp)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = ListTop, bottom = 40.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(sections, key = { it.category }) { section ->
+                                val group = when (section.category) {
+                                    SettingsCategory.APPEARANCE -> R.string.cinema_settings_watching
+                                    SettingsCategory.INTEGRATION -> R.string.cinema_settings_general
+                                    else -> null
+                                }
+                                if (group != null) {
+                                    Text(
+                                        text = stringResource(group).uppercase(),
+                                        modifier = Modifier.padding(start = 12.dp, top = 18.dp, bottom = 4.dp),
+                                        color = CinemaTokens.TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                CinemaSettingsRow(
+                                    section = section,
+                                    modifier = rowFocusRequesters[section.category]
+                                        ?.let { Modifier.focusRequester(it) } ?: Modifier,
+                                    onFocused = { onRowFocused(section.category) },
+                                    onClick = { onOpen(section) }
                                 )
                             }
-                            CinemaSettingsRow(
-                                section = section,
-                                modifier = rowFocusRequesters[section.category]
-                                    ?.let { Modifier.focusRequester(it) } ?: Modifier,
-                                onFocused = { onRowFocused(section.category) },
-                                onClick = { onOpen(section) }
-                            )
                         }
                     }
                 } else {
@@ -189,7 +191,9 @@ internal fun CinemaSettingsShell(
                             .width(436.dp)
                             .fillMaxHeight()
                     ) {
-                        CompositionLocalProvider(LocalSettingsHelp provides help) { detail(category) }
+                        CompositionLocalProvider(LocalSettingsHelp provides help) {
+                            com.nuvio.tv.ui.components.MenuGlideScope { detail(category) }
+                        }
                     }
                     Text(
                         text = sections.firstOrNull { it.category == category }?.title.orEmpty(),
@@ -397,6 +401,6 @@ internal fun SettingsRowCard(
         shape = CardDefaults.shape(CinemaRowShape),
         scale = CardDefaults.scale(focusedScale = focusedScale, pressedScale = 1f)
     ) {
-        CompositionLocalProvider(LocalNuvioColors provides if (focused) ink else resting) { content() }
+        CompositionLocalProvider(LocalNuvioColors provides if (com.nuvio.tv.ui.components.tv.menuRowLit(focused)) ink else resting) { content() }
     }
 }

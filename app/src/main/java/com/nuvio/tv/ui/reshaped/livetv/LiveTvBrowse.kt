@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -1572,7 +1573,7 @@ private fun LiveTvOptionRow(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val content = if (focused) Color.Black else NuvioTheme.colors.TextPrimary
+            val content = if (menuRowLit(focused)) Color.Black else NuvioTheme.colors.TextPrimary
             if (icon != null) {
                 Icon(imageVector = icon, contentDescription = null, tint = content, modifier = Modifier.padding(end = 12.dp).size(18.dp))
             }

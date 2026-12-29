@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.reshaped.livetv
 
+import com.nuvio.tv.ui.components.tv.menuRowLit
 import android.view.KeyEvent
 import android.view.ViewConfiguration
 import androidx.compose.animation.AnimatedContent
@@ -889,7 +890,9 @@ private fun BoxScope.LiveTvPlayerOverlayContent(state: LiveTvPlayerState, uiStat
         exit = slideOutHorizontally { -it } + fadeOut(),
         modifier = Modifier.align(Alignment.CenterStart).zIndex(3f),
     ) {
-        LiveTvChannelPanel(state, liveState.currentProgrammes, clock)
+        com.nuvio.tv.ui.components.MenuGlideScope(beneath = true) {
+            LiveTvChannelPanel(state, liveState.currentProgrammes, clock)
+        }
     }
 
 }
@@ -1234,7 +1237,7 @@ private fun FolderRow(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (focused) Color.Black else if (selected) Color.White else Color.White.copy(alpha = 0.7f),
+            color = if (menuRowLit(focused)) Color.Black else if (selected) Color.White else Color.White.copy(alpha = 0.7f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1364,6 +1367,7 @@ private fun PanelRow(
         colors = CardDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.White),
         scale = CardDefaults.scale(focusedScale = 1.02f),
     ) {
+        val lit = menuRowLit(focused)
         Row(
             modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1374,7 +1378,7 @@ private fun PanelRow(
                     text = channel.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (focused) Color.Black else Color.White,
+                    color = if (lit) Color.Black else Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1382,7 +1386,7 @@ private fun PanelRow(
                     Text(
                         text = it.title,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (focused) Color.Black.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.6f),
+                        color = if (lit) Color.Black.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.6f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1390,14 +1394,14 @@ private fun PanelRow(
                         LiveTvProgressBar(
                             programme = it,
                             clock = clock,
-                            fill = if (focused) Color.Black else Color.White,
-                            track = if (focused) Color.Black.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.15f),
+                            fill = if (lit) Color.Black else Color.White,
+                            track = if (lit) Color.Black.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.15f),
                             modifier = Modifier.width(120.dp),
                         )
                         Text(
                             text = liveTvTimeLeft(it, clock),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (focused) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.5f),
+                            color = if (lit) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.5f),
                             maxLines = 1,
                             modifier = Modifier.padding(start = 8.dp),
                         )
@@ -1410,7 +1414,7 @@ private fun PanelRow(
                         .padding(start = 8.dp)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (focused) Color.Black else Color(0xFFE50914)),
+                        .background(if (lit) Color.Black else Color(0xFFE50914)),
                 )
             }
         }
