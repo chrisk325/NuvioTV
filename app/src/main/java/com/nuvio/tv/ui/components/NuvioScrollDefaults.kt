@@ -13,6 +13,9 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.Immutable
 import com.nuvio.tv.ui.theme.NuvioFocus
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.sqrt
 
 @OptIn(ExperimentalFoundationApi::class)
 object NuvioScrollDefaults {
@@ -22,15 +25,11 @@ object NuvioScrollDefaults {
      *
      * It is set by how far a picture moves from one frame to the next. At 320 a landscape card was
      * 60 px further along each frame: the eye no longer joins such steps up, and sees each poster
-     * twice, side by side. At 140 it stays near 40, sets off softly and slides out over half a
-     * second. Any softer, and a held key leaves the focused card behind (see dpadRepeatThrottle).
+     * twice, side by side. At 100 it stays below 35, and takes three quarters of a second from
+     * setting off to rest. Any softer, and a held key leaves the focused card behind (see
+     * dpadRepeatThrottle).
      */
-    const val SCROLL_STIFFNESS = 140f
-
-    /**
-     * Critically damped: never overshoots, so the row does not wobble back at the end of a move.
-     */
-    private const val SCROLL_DAMPING = Spring.DampingRatioNoBouncy
+    const val SCROLL_STIFFNESS = 100f
 
     /**
      * The spring used for every focus-driven scroll in the app.
@@ -42,7 +41,6 @@ object NuvioScrollDefaults {
      * at a steady pixel per frame instead, so the scroll ends the moment it looks finished.
      */
     val scrollAnimationSpec: AnimationSpec<Float> = focusFollowSpring(
-        dampingRatio = SCROLL_DAMPING,
         stiffness = SCROLL_STIFFNESS,
     )
 
@@ -120,7 +118,6 @@ object NuvioScrollDefaults {
 
     // Only where it moves to is the platform's; how it gets there is the same in every list.
     private val platformSettlingSpec: AnimationSpec<Float> = focusFollowSpring(
-        dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = SCROLL_STIFFNESS,
     )
 }
@@ -146,6 +143,66 @@ fun settlingSpring(
 )
 
 /**
+ * The motion of [focusFollowSpring] for animateScrollBy, whose play time runs from the start of the
+ * animation: it eases in, never overshoots and slides out.
+ */
+fun glideSpring(stiffness: Float): FiniteAnimationSpec<Float> = SettlingSpringSpec(
+    spring = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness),
+    settleDistance = 0.5f,
+    settleVelocity = 40f,
+    stepped = false,
+    glide = Glide(sqrt(stiffness), easesIn = true),
+)
+
+/**
+ * A critically damped spring that can ease in.
+ *
+ * A spring pulls hardest at the very start, when it is furthest from its target: a row at rest is at
+ * a third of its top speed one frame later, which reads as a jerk. Here the pull starts at a fifth of
+ * that and may only build up with the speed there already is, so the row sets off slowly and gathers
+ * way. From there on it is the spring. It only ever holds the spring back, so it cannot overshoot.
+ *
+ * It is worked out from the distance left and the speed alone, as bring-into-view needs it.
+ */
+@Immutable
+internal data class Glide(private val rate: Float, private val easesIn: Boolean) {
+
+    /** Where something [left] from its target and moving at [speed] is after [seconds], and how fast. */
+    fun after(seconds: Float, left: Float, speed: Float): Pair<Float, Float> {
+        if (seconds <= 0f) return left to speed
+        val steps = ceil(seconds / GLIDE_STEP_SECONDS).toInt()
+        val step = seconds / steps
+        val decay = exp(-rate * step)
+        var x = left
+        var v = speed
+        repeat(steps) {
+            val push = v + rate * x
+            var nextX = (x + push * step) * decay
+            var nextV = (v - rate * push * step) * decay
+            // Only while it sets off: not while it slows down, or still swings away from the target.
+            if (easesIn && x * v <= 0f) {
+                val towards = if (x > 0f) -1f else 1f
+                val now = v * towards
+                val most = now + (EASE_IN_START * rate * rate * abs(x) + EASE_IN_GAIN * rate * now) * step
+                if (nextV * towards > most) {
+                    nextV = most * towards
+                    nextX = x + (v + nextV) / 2f * step
+                }
+            }
+            x = nextX
+            v = nextV
+        }
+        return x to v
+    }
+
+    private companion object {
+        const val GLIDE_STEP_SECONDS = 0.004f
+        const val EASE_IN_START = 0.2f
+        const val EASE_IN_GAIN = 2f
+    }
+}
+
+/**
  * A spring for [BringIntoViewSpec.scrollAnimationSpec], and only for that.
  *
  * Bring-into-view does not play a spec from start to end. On every frame it restarts it from the
@@ -163,16 +220,18 @@ fun settlingSpring(
  *   pixel per 60 Hz frame, and stops when it gets there.
  *
  * Do not pass this to animateScrollBy or an Animatable: their play time runs from the start of the
- * animation, and would stop at the longest step.
+ * animation, and would stop at the longest step. [glideSpring] is for those.
  */
 fun focusFollowSpring(
-    dampingRatio: Float = Spring.DampingRatioNoBouncy,
     stiffness: Float = Spring.StiffnessMediumLow,
+    /** Sets off slowly and gathers way, see [Glide]. */
+    easesIn: Boolean = true,
 ): FiniteAnimationSpec<Float> = SettlingSpringSpec(
-    spring = spring(dampingRatio = dampingRatio, stiffness = stiffness),
+    spring = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = stiffness),
     settleDistance = FOLLOW_SETTLE_DISTANCE,
     settleVelocity = 40f,
     stepped = true,
+    glide = Glide(sqrt(stiffness), easesIn),
 )
 
 private const val FOLLOW_SETTLE_DISTANCE = 1f
@@ -196,12 +255,15 @@ internal fun setFollowRefreshRate(refreshRate: Float) {
 /** A gap this long is no late frame: animations are off, or the app was away. */
 private const val FOLLOW_ARRIVED_NANOS = 1_000_000_000L
 
+private const val EASE_IN_EXTRA_NANOS = 250_000_000L
+
 @Immutable
 private class SettlingSpringSpec(
     private val spring: FiniteAnimationSpec<Float>,
     private val settleDistance: Float,
     private val settleVelocity: Float,
     private val stepped: Boolean,
+    private val glide: Glide? = null,
 ) : FiniteAnimationSpec<Float> {
     override fun <V : AnimationVector> vectorize(
         converter: TwoWayConverter<Float, V>
@@ -212,6 +274,7 @@ private class SettlingSpringSpec(
             settleDistance = settleDistance,
             settleVelocity = settleVelocity,
             stepped = stepped,
+            glide = glide,
         )
 
     override fun equals(other: Any?): Boolean =
@@ -219,11 +282,12 @@ private class SettlingSpringSpec(
             other.spring == spring &&
             other.settleDistance == settleDistance &&
             other.settleVelocity == settleVelocity &&
-            other.stepped == stepped
+            other.stepped == stepped &&
+            other.glide == glide
 
     override fun hashCode(): Int =
-        ((spring.hashCode() * 31 + settleDistance.hashCode()) * 31 + settleVelocity.hashCode()) * 31 +
-            stepped.hashCode()
+        (((spring.hashCode() * 31 + settleDistance.hashCode()) * 31 + settleVelocity.hashCode()) * 31 +
+            stepped.hashCode()) * 31 + glide.hashCode()
 }
 
 /**
@@ -239,6 +303,7 @@ private class VectorizedSettlingSpring<V : AnimationVector>(
     private val settleDistance: Float,
     private val settleVelocity: Float,
     private val stepped: Boolean,
+    private val glide: Glide?,
 ) : VectorizedFiniteAnimationSpec<V> {
 
     private val maxStepNanos: Long get() = if (stepped) followStepNanos else Long.MAX_VALUE
@@ -260,9 +325,31 @@ private class VectorizedSettlingSpring<V : AnimationVector>(
         if (stepped && playTimeNanos >= FOLLOW_ARRIVED_NANOS) return targetValue
         val time = playTimeNanos.coerceAtMost(maxStepNanos)
         val value = position(delegate, time, initialValue, targetValue, initialVelocity)
-        val velocity = probe.getVelocityFromNanos(time, initialValue, targetValue, initialVelocity)
+        val velocity = speed(probe, time, initialValue, targetValue, initialVelocity)
         return if (isSettled(value, targetValue, velocity)) targetValue else value
     }
+
+    /** What is left of the way after [time], and the speed then. Null where the plain spring is used. */
+    private fun glided(time: Long, initialValue: V, targetValue: V, initialVelocity: V): Pair<Float, Float>? {
+        if (glide == null || initialValue !is AnimationVector1D || targetValue !is AnimationVector1D ||
+            initialVelocity !is AnimationVector1D
+        ) {
+            return null
+        }
+        return glide.after(time / 1_000_000_000f, initialValue.value - targetValue.value, initialVelocity.value)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun vector(value: Float): V = AnimationVector1D(value) as V
+
+    private fun speed(
+        spring: VectorizedFiniteAnimationSpec<V>,
+        time: Long,
+        initialValue: V,
+        targetValue: V,
+        initialVelocity: V
+    ): V = glided(time, initialValue, targetValue, initialVelocity)?.let { (_, speed) -> vector(speed) }
+        ?: spring.getVelocityFromNanos(time, initialValue, targetValue, initialVelocity)
 
     /** Where the spring is, or a little closer to the target if it is about to creep there. */
     private fun position(
@@ -272,7 +359,9 @@ private class VectorizedSettlingSpring<V : AnimationVector>(
         targetValue: V,
         initialVelocity: V
     ): V {
-        val value = spring.getValueFromNanos(time, initialValue, targetValue, initialVelocity)
+        val value = glided(time, initialValue, targetValue, initialVelocity)
+            ?.let { (left, _) -> vector((targetValue as AnimationVector1D).value + left) }
+            ?: spring.getValueFromNanos(time, initialValue, targetValue, initialVelocity)
         if (!stepped || value !is AnimationVector1D || initialValue !is AnimationVector1D ||
             targetValue !is AnimationVector1D || initialVelocity !is AnimationVector1D
         ) {
@@ -295,7 +384,7 @@ private class VectorizedSettlingSpring<V : AnimationVector>(
     ): V {
         val time = playTimeNanos.coerceAtMost(maxStepNanos)
         val value = position(probe, time, initialValue, targetValue, initialVelocity)
-        val velocity = delegate.getVelocityFromNanos(time, initialValue, targetValue, initialVelocity)
+        val velocity = speed(delegate, time, initialValue, targetValue, initialVelocity)
         val arrived = (stepped && playTimeNanos >= FOLLOW_ARRIVED_NANOS) || isSettled(value, targetValue, velocity)
         @Suppress("UNCHECKED_CAST")
         return if (arrived && velocity is AnimationVector1D) AnimationVector1D(0f) as V else velocity
@@ -303,5 +392,7 @@ private class VectorizedSettlingSpring<V : AnimationVector>(
 
     override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V): Long =
         delegate.getDurationNanos(initialValue, targetValue, initialVelocity)
+            // Easing in takes a little longer than the spring by itself.
+            .let { if (glide != null && !stepped) it + EASE_IN_EXTRA_NANOS else it }
             .let { if (stepped) it.coerceAtLeast(FOLLOW_ARRIVED_NANOS) else it }
 }

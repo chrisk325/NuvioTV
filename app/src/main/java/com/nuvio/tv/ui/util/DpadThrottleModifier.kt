@@ -17,8 +17,8 @@ val LocalFastHorizontalNavigationEnabled = compositionLocalOf { false }
  * (NuvioScrollDefaults) and trail the focus by its speed: at this pace the focused card stays on
  * screen, and the list slides past evenly instead of chasing it.
  */
-internal const val HELD_KEY_HORIZONTAL_MS = 140L
-internal const val HELD_KEY_VERTICAL_MS = 160L
+internal const val HELD_KEY_HORIZONTAL_MS = 170L
+internal const val HELD_KEY_VERTICAL_MS = 190L
 
 /**
  * Throttles D-pad key repeats to prevent HWUI overload and focus jank

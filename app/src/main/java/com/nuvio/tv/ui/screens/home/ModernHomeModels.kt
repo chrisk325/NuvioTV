@@ -33,9 +33,10 @@ internal const val MODERN_HERO_MEDIA_WIDTH_FRACTION = 0.72f
 internal const val MODERN_TRAILER_OVERSCAN_ZOOM = 1.35f
 /**
  * Items of one row passed faster than this are being scrolled through with the key held down: the
- * hero follows once focus rests for as long. Single presses change it at once.
+ * hero follows once focus rests for as long. Single presses change it at once. Longer than a held key
+ * takes from one item to the next (HELD_KEY_HORIZONTAL_MS, rounded up to the key's own repeat).
  */
-internal const val MODERN_HERO_RAPID_NAV_MS = 180L
+internal const val MODERN_HERO_RAPID_NAV_MS = 260L
 internal val MODERN_ROW_HEADER_FOCUS_INSET = 40.dp
 internal const val MODERN_CONTINUE_WATCHING_ROW_KEY = "continue_watching"
 internal const val MODERN_UPCOMING_ROW_KEY = "upcoming_section"

@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.ui.components.NuvioScrollDefaults
 import com.nuvio.tv.ui.components.focusFollowSpring
-import com.nuvio.tv.ui.components.settlingSpring
+import com.nuvio.tv.ui.components.glideSpring
 
 /** True when the Cinema home layout is selected; shared components switch their look on it. */
 val LocalCinemaStyle = staticCompositionLocalOf { false }
@@ -101,14 +101,15 @@ object CinemaTokens {
     val searchKeyboard = travel(22f, 150f)
     // Eases in from rest, keeps its velocity when the next press moves the target, and slides out.
     // For how soft it is, see NuvioScrollDefaults.
-    val homeScroll = settlingSpring(stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS)
+    val homeScroll = glideSpring(stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS)
     val productScroll = travel(30f, 150f, 0.5f)
     // The same curves for lists that follow focus, where the spring is stepped frame by frame.
     val homeFollow: AnimationSpec<Float> = focusFollowSpring(stiffness = NuvioScrollDefaults.SCROLL_STIFFNESS)
     /** Rows keep the pace of the page. */
     val rowFollow: AnimationSpec<Float> = homeFollow
     /** Lists in menus move as one with the highlight in them. */
-    val menuFollow: AnimationSpec<Float> = focusFollowSpring(stiffness = com.nuvio.tv.ui.components.GLIDE_STIFFNESS)
+    val menuFollow: AnimationSpec<Float> =
+        focusFollowSpring(stiffness = com.nuvio.tv.ui.components.GLIDE_STIFFNESS, easesIn = false)
     val productFollow: AnimationSpec<Float> = homeFollow
     val playerFade = tween<Float>(300, easing = LinearEasing)
     val skipFade = tween<Float>(400, easing = LinearEasing)
