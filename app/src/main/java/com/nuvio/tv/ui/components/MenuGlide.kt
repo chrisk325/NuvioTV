@@ -58,6 +58,9 @@ import kotlinx.coroutines.launch
 
 /** Natural frequency (rad/s) of the glide, critically damped: nine tenths of the way in 0.15 s, no overshoot. */
 private const val GLIDE_RATE = 25.5f
+
+/** The same motion as the stiffness of a spring, for the lists the highlight is in. */
+internal const val GLIDE_STIFFNESS = GLIDE_RATE * GLIDE_RATE
 private const val SETTLE_DISTANCE = 0.5f
 private const val SETTLE_SPEED = 30f
 

@@ -2034,8 +2034,8 @@ fun PlayerScreen(
         }
         AnimatedVisibility(
             visible = uiState.showChaptersPanel && uiState.chapters.isNotEmpty() && uiState.error == null,
-            enter = slideInHorizontally(animationSpec = tween(220), initialOffsetX = { it }),
-            exit = slideOutHorizontally(animationSpec = tween(220), targetOffsetX = { it }),
+            enter = slideInHorizontally(animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing), initialOffsetX = { it }),
+            exit = slideOutHorizontally(animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing), targetOffsetX = { it }),
             modifier = playerControlsDim
         ) {
             val chaptersTimeline by viewModel.playbackTimeline.collectAsState()
@@ -2057,14 +2057,14 @@ fun PlayerScreen(
         // Keep the focus hierarchy inside the sheet while it rises over playback.
         val sheetEnter = if (cinemaStyle) {
             fadeIn(CinemaTokens.menuOpen) + slideInHorizontally(
-                tween(220, easing = CinemaTokens.easeOut)
+                tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
             ) { (it / 12).towardEnd(isRtl) }
-        } else slideInHorizontally(tween(220)) { it.towardEnd(isRtl) }
+        } else slideInHorizontally(tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { it.towardEnd(isRtl) }
         val sheetExit = if (cinemaStyle) {
             fadeOut(CinemaTokens.menuClose) + slideOutHorizontally(
-                tween(200, easing = CinemaTokens.easeIn)
+                tween(200, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
             ) { (it / 12).towardEnd(isRtl) }
-        } else slideOutHorizontally(tween(220)) { it.towardEnd(isRtl) }
+        } else slideOutHorizontally(tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { it.towardEnd(isRtl) }
 
         // Episodes/streams side panel (slides in from right)
         AnimatedVisibility(
@@ -2230,11 +2230,11 @@ fun PlayerScreen(
         AnimatedVisibility(
             visible = uiState.showSubtitleStylePanel && uiState.error == null,
             enter = slideInVertically(
-                animationSpec = tween(220),
+                animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                 initialOffsetY = { -it }
             ),
             exit = slideOutVertically(
-                animationSpec = tween(220),
+                animationSpec = tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                 targetOffsetY = { -it }
             ),
             modifier = playerControlsDim
@@ -3612,11 +3612,11 @@ private fun PlayerControlsOverlay(
                     AnimatedVisibility(
                         visible = uiState.showMoreDialog,
                         enter = slideInHorizontally(
-                            animationSpec = tween(NuvioMotion.tokens.durations.fast),
+                            animationSpec = tween(NuvioMotion.tokens.durations.fast, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                             initialOffsetX = { it / 2 }
                         ) + fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.fast)),
                         exit = slideOutHorizontally(
-                            animationSpec = tween(160),
+                            animationSpec = tween(160, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                             targetOffsetX = { it / 2 }
                         ) + fadeOut(animationSpec = tween(160))
                     ) {

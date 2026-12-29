@@ -702,7 +702,7 @@ fun LiveTvScreen(
                     // The guide moves aside for the categories: drawn moved, not laid out again.
                     val shift by animateDpAsState(
                         if (categoriesOpen || guide.selecting) CATEGORY_COLUMN + NuvioTheme.spacing.md else 0.dp,
-                        tween(PANEL_MS, easing = FastOutSlowInEasing),
+                        tween(PANEL_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                         label = "liveTvCategories",
                     )
                     Box(
@@ -749,8 +749,8 @@ fun LiveTvScreen(
                     androidx.compose.animation.AnimatedVisibility(
                         // While picking channels the playlists stay beside them.
                         visible = categoriesOpen || guide.selecting,
-                        enter = slideInHorizontally(tween(PANEL_MS, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(PANEL_MS)),
-                        exit = slideOutHorizontally(tween(PANEL_MS, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(PANEL_MS)),
+                        enter = slideInHorizontally(tween(PANEL_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it } + fadeIn(tween(PANEL_MS)),
+                        exit = slideOutHorizontally(tween(PANEL_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it } + fadeOut(tween(PANEL_MS)),
                     ) {
                         LiveTvCategoryColumn(
                             uiState = uiState,

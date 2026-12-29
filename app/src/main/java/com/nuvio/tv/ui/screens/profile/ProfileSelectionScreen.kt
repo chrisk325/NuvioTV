@@ -387,13 +387,13 @@ fun ProfileSelectionScreen(
             targetState = pinOverlayState,
             transitionSpec = {
                 val entering = fadeIn(tween(240)) + slideInHorizontally(
-                    animationSpec = tween(320, easing = ProfileCardFocusEasing),
+                    animationSpec = tween(320, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                     initialOffsetX = { fullWidth ->
                         if (targetState == null) -fullWidth / 10 else fullWidth / 12
                     }
                 )
                 val exiting = fadeOut(tween(NuvioMotion.tokens.durations.fast)) + slideOutHorizontally(
-                    animationSpec = tween(240),
+                    animationSpec = tween(240, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                     targetOffsetX = { fullWidth ->
                         if (targetState == null) fullWidth / 12 else -fullWidth / 12
                     }

@@ -65,7 +65,7 @@ internal class CinemaEntrance(private val scope: CoroutineScope) {
 
 internal val LocalCinemaEntrance = staticCompositionLocalOf<CinemaEntrance?> { null }
 
-private fun cinemaEnterSpec(order: Int) = tween<Float>(320, delayMillis = order * 60, easing = FastOutSlowInEasing)
+private fun cinemaEnterSpec(order: Int) = tween<Float>(320, delayMillis = order * 60, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
 
 /**
  * Brings page content in once, [order] steps of 60 ms after the page opens: a fade with a short
@@ -126,7 +126,7 @@ internal fun CinemaMenuScroll(
     val spec = remember {
         object : androidx.compose.foundation.gestures.BringIntoViewSpec {
             @Suppress("OVERRIDE_DEPRECATION")
-            override val scrollAnimationSpec = CinemaTokens.homeFollow
+            override val scrollAnimationSpec = CinemaTokens.menuFollow
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 if (size >= containerSize) return 0f

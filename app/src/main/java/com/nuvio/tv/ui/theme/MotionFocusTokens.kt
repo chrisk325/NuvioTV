@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.theme
 
+import kotlin.math.exp
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -103,6 +104,20 @@ object NuvioMotion {
         stiffness = Spring.StiffnessMediumLow
     )
 }
+
+/**
+ * The motion of the menu highlight, for things that move in a set time: pages, sheets and panels.
+ *
+ * It is the path of a critically damped spring. It sets off at once, spends most of its time
+ * slowing down, and never overshoots. Lists follow focus on the same kind of spring.
+ */
+val NuvioGlideEasing: Easing = Easing { fraction ->
+    fun spring(t: Float) = 1f - (1f + GLIDE_REACH * t) * exp(-GLIDE_REACH * t)
+    if (fraction >= 1f) 1f else (spring(fraction.coerceAtLeast(0f)) / spring(1f)).coerceIn(0f, 1f)
+}
+
+/** How far along its spring the curve ends: 98% of the way, the rest is spread over it. */
+private const val GLIDE_REACH = 6f
 
 object NuvioFocus {
     val tokens = NuvioFocusTokens(

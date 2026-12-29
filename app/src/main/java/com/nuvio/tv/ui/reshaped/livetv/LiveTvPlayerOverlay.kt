@@ -1138,7 +1138,7 @@ private fun LiveTvChannelPanel(state: LiveTvPlayerState, programmes: Map<String,
             contentKey = { it?.streamUrl },
             transitionSpec = {
                 val step = if (targetState != null) 1 else -1
-                (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { step * it / 10 }) togetherWith fadeOut(tween(120))
+                (fadeIn(tween(220)) + slideInHorizontally(tween(220, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { step * it / 10 }) togetherWith fadeOut(tween(120))
             },
             label = "panel",
         ) { channel ->

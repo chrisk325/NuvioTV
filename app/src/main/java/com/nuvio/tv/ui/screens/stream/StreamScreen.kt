@@ -928,7 +928,7 @@ private fun RightStreamSection(
             visible = enter,
             enter = fadeIn(animationSpec = tween(260)) +
                 slideInHorizontally(
-                    animationSpec = tween(260),
+                    animationSpec = tween(260, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing),
                     initialOffsetX = { fullWidth -> (fullWidth * 0.06f).toInt() }
                 ),
             exit = fadeOut(animationSpec = tween(120))

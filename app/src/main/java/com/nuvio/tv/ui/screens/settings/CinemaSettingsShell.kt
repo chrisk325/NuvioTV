@@ -92,7 +92,7 @@ internal val LocalSettingsHelp = staticCompositionLocalOf<MutableState<String?>?
 /** Half the height of a one-line row, so short rows are pills and tall ones keep the same corner. */
 internal val CinemaRowShape = RoundedCornerShape(17.dp)
 internal val CinemaRowHeight = 34.dp
-private val PageEase = CinemaTokens.easeOut
+private val PageEase = com.nuvio.tv.ui.theme.NuvioGlideEasing
 private val ListTop = 95.dp
 
 /**

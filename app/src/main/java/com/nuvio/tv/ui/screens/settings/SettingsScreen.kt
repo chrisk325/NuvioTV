@@ -653,7 +653,7 @@ fun SettingsScreen(
                             .onGloballyPositioned { topBarCoordinates = it }
                     ) {
                         focusedTabBounds?.let { bounds ->
-                            val glideSpec = tween<Float>(durationMillis = 250, easing = FastOutSlowInEasing)
+                            val glideSpec = tween<Float>(durationMillis = 250, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
                             val pillLeft by animateFloatAsState(bounds.left, glideSpec, label = "pillLeft")
                             val pillTop by animateFloatAsState(bounds.top, glideSpec, label = "pillTop")
                             val pillWidth by animateFloatAsState(bounds.width, glideSpec, label = "pillWidth")
@@ -790,12 +790,12 @@ fun SettingsScreen(
                                 val forward = order.indexOf(targetState) >= order.indexOf(initialState)
                                 val toStart = forward != isRtl
                                 (slideInHorizontally(
-                                    animationSpec = tween(SETTINGS_DETAIL_ANIM_IN_DURATION_MS, easing = FastOutSlowInEasing)
+                                    animationSpec = tween(SETTINGS_DETAIL_ANIM_IN_DURATION_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
                                 ) { fullWidth -> if (toStart) fullWidth / 4 else -fullWidth / 4 } +
                                     fadeIn(tween(SETTINGS_DETAIL_ANIM_IN_DURATION_MS)))
                                     .togetherWith(
                                         slideOutHorizontally(
-                                            animationSpec = tween(SETTINGS_DETAIL_ANIM_OUT_DURATION_MS, easing = FastOutSlowInEasing)
+                                            animationSpec = tween(SETTINGS_DETAIL_ANIM_OUT_DURATION_MS, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)
                                         ) { fullWidth -> if (toStart) -fullWidth / 4 else fullWidth / 4 } +
                                             fadeOut(tween(SETTINGS_DETAIL_ANIM_OUT_DURATION_MS))
                                     )

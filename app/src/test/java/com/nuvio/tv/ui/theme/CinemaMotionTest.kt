@@ -109,6 +109,15 @@ class CinemaMotionTest {
     }
 
     @Test
+    fun pagesGlideInWithoutOvershoot() {
+        val path = (0..60).map { NuvioGlideEasing.transform(it / 60f) }
+        assertEquals(0f, path.first(), 0f)
+        assertEquals(1f, path.last(), 0f)
+        assertTrue(path.zipWithNext().all { (now, next) -> next >= now })
+        assertTrue("most of the way by the middle", NuvioGlideEasing.transform(0.5f) > 0.75f)
+    }
+
+    @Test
     fun aShelfMovesOnlyAsFarAsTheSafeMargin() {
         fun delta(x: Float) = CinemaTokens.rowScrollDistance(x, 130f, 960f, 40f)
         assertEquals(-20f, delta(20f), 0f)
