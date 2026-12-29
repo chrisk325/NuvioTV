@@ -283,7 +283,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     "Tunneled playback skipped: media audio goes to USB (route=${currentAudioOutputRoute?.key})"
                 )
             }
-            // Profile 5 -> HDR10: turns tunneling off for the stream itself once Profile 5 shows up.
+            // Profile 5 -> HDR10: builds the player again without tunneling once Profile 5 shows up.
             val dv5HdrSession = if (liveTvPlayback) null else startDolbyVisionP5Session(url, playerSettings)
             val keepZoomInsideScreen = deviceLocalPlayerPreferences.keepZoomInsideScreen.first()
             val layerCropZoom = deviceLocalPlayerPreferences.layerCropZoom.first()
@@ -298,7 +298,8 @@ internal fun PlayerRuntimeController.initializePlayer(
             val tunnelingActive = playerSettings.effectiveTunnelingEnabled &&
                 !tunnelingBlockedByUsbAudio &&
                 !buildWithKeystoneZoom &&
-                !layerCropZoom
+                !layerCropZoom &&
+                !(dv5HdrProfile5ForCurrentStream && dv5HdrSession?.active == true)
             if (rememberAudioDelayPerDeviceEnabled) {
                 applyStoredAudioDelayForCurrentRouteIfEnabled()
             }
