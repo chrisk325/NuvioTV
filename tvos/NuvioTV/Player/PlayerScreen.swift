@@ -505,8 +505,19 @@ struct PlayerScreen: View {
         focus = showsNext ? .next : (showsSkip ? .skip : .catcher)
     }
 
+    /// How long the paused player is left alone before the pause screen comes up.
+    private static let pauseScreenDelay = 3.0
+
+    /// Whether something is open or going on that the pause screen would cover.
+    private var holdsPauseScreen: Bool {
+        // At its end a video stands still too.
+        let ended = model.duration > 0 && model.position >= model.duration - 1
+        return ended || menu != nil || tray != nil || person != nil || scrub != nil
+            || model.fallbackMessage != nil || model.isStarting || hasError
+    }
+
     /// The remote was used: the controls stay for five more seconds; paused, they give way to the
-    /// pause screen after ten.
+    /// pause screen after three.
     private func rest() {
         hideTask?.cancel()
         restTask?.cancel()
@@ -515,8 +526,13 @@ struct PlayerScreen: View {
             guard app.settings.pauseOverlay, !isLive, !current.isTrailer, !scenesShown else { return }
             model.findSceneCast()
             restTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
-                guard !Task.isCancelled, model.isPaused, menu == nil, tray == nil, scrub == nil, model.fallbackMessage == nil else { return }
+                // What is open now only puts it off: the wait starts over once that is closed.
+                var alone = 0.0
+                while alone < Self.pauseScreenDelay {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    guard !Task.isCancelled, model.isPaused else { return }
+                    alone = holdsPauseScreen ? 0 : alone + 0.25
+                }
                 // Each pause screen opens on the first person in the scene.
                 castSelection = SceneCastSelection()
                 scenesShown = true

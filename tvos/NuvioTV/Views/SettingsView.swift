@@ -255,7 +255,7 @@ private struct PlayerSettingsPane: View {
             } header: {
                 Text("Pause screen")
             } footer: {
-                Text("Comes up after 10 seconds of pause. Pause scenes shows slow-moving scenes from the title instead of the paused picture. Actors in the scene shows who is in it: the app's XrayDB server is told which film or episode starts, and after a few seconds of pause it gets pictures of the scene, compares the faces with the cast and does not keep them.")
+                Text("Comes up after 3 seconds of pause. Pause scenes shows slow-moving scenes from the title instead of the paused picture. Actors in the scene shows who is in it: the app's XrayDB server is told which film or episode starts, and shortly after a pause it gets pictures of the scene, compares the faces with the cast and does not keep them.")
             }
 
             Section {

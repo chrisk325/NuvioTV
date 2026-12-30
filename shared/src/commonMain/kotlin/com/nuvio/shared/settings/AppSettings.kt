@@ -92,7 +92,7 @@ class AppSettings(private val store: KeyValueStore) {
         get() = bool("aether.toneMap", false)
         set(value) = put("aether.toneMap", value)
 
-    /** Paused for ten seconds: the pause screen with what is being watched (Android pause_overlay_enabled). */
+    /** Paused for three seconds: the pause screen with what is being watched (Android pause_overlay_enabled). */
     var pauseOverlay: Boolean
         get() = bool("player.pauseOverlay", true)
         set(value) = put("player.pauseOverlay", value)

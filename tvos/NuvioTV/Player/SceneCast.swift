@@ -43,8 +43,8 @@ final class SceneCastLookup {
 
     /// Lets a pause or a seek settle, so the picture and its position belong together.
     private static let settle = 0.4
-    /// Short pauses cost the server nothing; the names are still there when the pause screen comes up.
-    private static let askDelay = 3.0
+    /// The shortest pauses cost the server nothing; the names can still be there when the pause screen comes up.
+    private static let askDelay = 1.0
     /// How long a video plays before the server is told, so that opening the wrong one asks nothing.
     private static let prepareDelay = 2.0
 
