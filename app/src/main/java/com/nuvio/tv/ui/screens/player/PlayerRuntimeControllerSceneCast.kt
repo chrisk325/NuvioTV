@@ -19,12 +19,6 @@ import kotlinx.coroutines.launch
 /** Lets a pause or a seek settle, so the picture and its position belong together. */
 private const val SCENE_FRAME_SETTLE_MS = 400L
 
-/**
- * How long a pause lasts before anybody is asked about it. The shortest ones cost the server nothing,
- * and the names can still be there by the time the pause screen comes up.
- */
-private const val SCENE_ASK_DELAY_MS = 1_000L
-
 /** How long a video plays before the server is told, so that opening the wrong one asks nothing. */
 private const val SCENE_PREPARE_DELAY_MS = 2_000L
 
@@ -48,33 +42,71 @@ internal fun PlayerRuntimeController.prepareSceneCastWhenPlaying() {
 }
 
 /**
- * Finds out who is in the paused scene, for the cards on the pause screen. Called whenever the pause
- * timer starts over: a scene that was already looked at is not asked about again.
+ * Finds out who is in the paused scene, for the cards over the Cinema controls and on the pause screen.
+ * Both show the same [PlayerUiState.sceneCast]. Called whenever the pause timer starts over: a scene
+ * that was already looked at, or is being looked at, is not asked about again.
  */
 internal fun PlayerRuntimeController.findSceneCast() {
-    sceneCastJob?.cancel()
+    sceneCastSettleJob?.cancel()
     val state = _uiState.value
     if (!state.pauseSceneCastEnabled || state.isLive) {
-        sceneCastFoundFor = null
-        _uiState.update { it.copy(sceneCast = SceneCastState()) }
+        sceneCastJob?.cancel()
+        clearSceneCast()
         return
     }
-    sceneCastJob = scope.launch {
+    // Names from an earlier pause go at once: the controls show them right away.
+    if (!isSceneCastFor(sceneNow())) {
+        sceneCastJob?.cancel()
+        clearSceneCast()
+    }
+    sceneCastSettleJob = scope.launch {
         _uiState.first { !it.isBuffering }
         delay(SCENE_FRAME_SETTLE_MS)
         val finder = currentSceneCastFinder()
         val atMs = currentPlaybackPositionMs() ?: return@launch
         val lengthMs = currentPlaybackDurationMs().takeIf { it > 0L } ?: return@launch
         val scene = sceneCastFinderTitle to atMs / 1000L
-        if (sceneCastFoundFor == scene) return@launch
-        sceneCastFoundFor = null
-        _uiState.update { it.copy(sceneCast = SceneCastState()) }
-        if (finder == null) return@launch
-        delay(SCENE_ASK_DELAY_MS)
+        if (isSceneCastFor(scene)) return@launch
+        sceneCastJob?.cancel()
+        clearSceneCast()
         // Pictures are only for a paused video.
-        if (_uiState.value.isPlaying) return@launch
-        sceneCastPausedAt = atMs to lengthMs
-        askSceneCast(finder, atMs, lengthMs, pressed = null)
+        if (finder == null || _uiState.value.isPlaying) return@launch
+        lookAtScene(finder, scene, atMs, lengthMs, pressed = null)
+    }
+}
+
+/** The scene the player is at, or null before anybody was asked about one. */
+private fun PlayerRuntimeController.sceneNow(): Pair<SceneTitle?, Long>? {
+    val atMs = currentPlaybackPositionMs() ?: return null
+    currentSceneCastFinder() ?: return null
+    return sceneCastFinderTitle to atMs / 1000L
+}
+
+/** Whether the names of [scene] are there, or on their way. */
+private fun PlayerRuntimeController.isSceneCastFor(scene: Pair<SceneTitle?, Long>?): Boolean =
+    scene != null && (sceneCastFoundFor == scene || sceneCastLookingFor == scene && sceneCastJob?.isActive == true)
+
+private fun PlayerRuntimeController.clearSceneCast() {
+    sceneCastFoundFor = null
+    sceneCastLookingFor = null
+    _uiState.update {
+        if (it.sceneCast == SceneCastState()) it
+        else it.copy(sceneCast = SceneCastState(), sceneCastScene = it.sceneCastScene + 1)
+    }
+}
+
+private fun PlayerRuntimeController.lookAtScene(
+    finder: SceneCastFinder,
+    scene: Pair<SceneTitle?, Long>,
+    atMs: Long,
+    lengthMs: Long,
+    pressed: SceneButton?
+) {
+    sceneCastJob?.cancel()
+    sceneCastPausedAt = atMs to lengthMs
+    sceneCastLookingFor = scene
+    sceneCastJob = scope.launch {
+        askSceneCast(finder, atMs, lengthMs, pressed)
         sceneCastFoundFor = scene
     }
 }
@@ -83,12 +115,7 @@ internal fun PlayerRuntimeController.findSceneCast() {
 internal fun PlayerRuntimeController.pressSceneCastButton(button: SceneButton) {
     val finder = sceneCastFinder ?: return
     val (atMs, lengthMs) = sceneCastPausedAt ?: return
-    val scene = sceneCastFinderTitle to atMs / 1000L
-    sceneCastJob?.cancel()
-    sceneCastJob = scope.launch {
-        askSceneCast(finder, atMs, lengthMs, button)
-        sceneCastFoundFor = scene
-    }
+    lookAtScene(finder, sceneCastFinderTitle to atMs / 1000L, atMs, lengthMs, button)
 }
 
 /** Somebody was picked for a face; the server is told when that is nobody it had thought of. */
@@ -120,6 +147,8 @@ private suspend fun PlayerRuntimeController.askSceneCast(
 
 /** Playback goes on: nobody needs the names any more. */
 internal fun PlayerRuntimeController.cancelSceneCast() {
+    sceneCastSettleJob?.cancel()
+    sceneCastSettleJob = null
     sceneCastJob?.cancel()
     sceneCastJob = null
 }

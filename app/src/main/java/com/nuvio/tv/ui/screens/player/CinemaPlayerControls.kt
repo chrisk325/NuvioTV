@@ -13,7 +13,9 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -149,6 +152,9 @@ internal fun CinemaPlayerControls(
     scrubberFocus: FocusRequester,
     playPauseFocus: FocusRequester,
     pillFocus: FocusRequester?,
+    sceneCastSelection: SceneCastSelection,
+    /** Puts the cards of who is in the scene at the bottom right of the screen. */
+    sceneCastModifier: Modifier,
     modifier: Modifier = Modifier,
     seekPreview: SeekPreviewController? = null
 ) {
@@ -160,6 +166,8 @@ internal fun CinemaPlayerControls(
     val menuButtons = remember { PlayerMenu.entries.associateWith { FocusRequester() } }
     var scrubbing by remember { mutableStateOf(false) }
     var onButtons by remember { mutableStateOf(false) }
+    var trayOpen by remember { mutableStateOf(false) }
+    val sceneCastFocus = remember { FocusRequester() }
 
     val menu = when {
         uiState.showMoreDialog -> PlayerMenu.MORE
@@ -178,6 +186,9 @@ internal fun CinemaPlayerControls(
         }
     }
 
+    val titleRoom = LocalConfiguration.current.screenWidthDp.dp - CinemaTokens.SideMargin * 2 - PauseSceneCastWidth - 24.dp
+    val showsSceneCast = uiState.showsSceneCastInControls && !scrubbing && !trayOpen && menu == null
+
     // The time line always runs left to right, and the buttons keep their place beside it.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(
@@ -191,7 +202,14 @@ internal fun CinemaPlayerControls(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                PlayerTitle(uiState, badges, Modifier.padding(start = 3.dp).weight(1f))
+                PlayerTitle(
+                    uiState,
+                    badges,
+                    Modifier.padding(start = 3.dp).weight(1f).then(
+                        // A long line of details ends before the cards.
+                        if (showsSceneCast) Modifier.wrapContentWidth(Alignment.Start).widthIn(max = titleRoom) else Modifier
+                    )
+                )
                 RoundButtons(
                     uiState = uiState,
                     actions = actions,
@@ -201,7 +219,7 @@ internal fun CinemaPlayerControls(
                     playPauseFocus = playPauseFocus,
                     menuFocus = menuButtons,
                     keys = Modifier.playerKeys(
-                        onUp = { pillFocus?.tryFocus() },
+                        onUp = { if (showsSceneCast) sceneCastFocus.tryFocus() else pillFocus?.tryFocus() },
                         onDown = { if (isLive) actions.hide() else scrubberFocus.tryFocus() },
                         onFocused = actions.resetHideTimer
                     ),
@@ -229,10 +247,121 @@ internal fun CinemaPlayerControls(
                 )
                 PlayerTrays(
                     uiState, viewModel, trayFocus, scrubberFocus, onResumeTitle,
+                    onOpenChange = { trayOpen = it },
                     modifier = Modifier.onFocusChanged { onTray = it.hasFocus }
                 )
             }
         }
+    }
+    ControlsSceneCast(
+        uiState = uiState,
+        viewModel = viewModel,
+        selection = sceneCastSelection,
+        visible = showsSceneCast,
+        focus = sceneCastFocus,
+        onUp = if (pillFocus == null) null else ({ pillFocus.tryFocus() }),
+        onDown = { firstButton.tryFocus() },
+        onResume = {
+            // The cards go away with the pause.
+            scrubberFocus.tryFocus()
+            actions.playPause()
+        },
+        onFocused = actions.resetHideTimer,
+        onFocusLost = { scrubberFocus.requestFocusAfterFrames(frames = 1) },
+        modifier = sceneCastModifier
+    )
+}
+
+/** From the bottom of the screen to the cards: just over the round buttons. */
+private val SceneCastLift = CinemaPillLift + 5.dp
+
+/** Whether the Cinema controls have who is in the scene to show, as soon as the video is paused. */
+internal val PlayerUiState.showsSceneCastInControls: Boolean
+    get() = !sceneCast.isEmpty && pauseOverlayEnabled && pauseSceneCastEnabled && !isLive &&
+        !isPlaying && !isBuffering && !playbackEnded &&
+        // These open where the cards are.
+        !showEpisodesPanel && !showSourcesPanel && postPlayMode !is PostPlayMode.AutoPlay
+
+/**
+ * The pause screen's cards over the controls: the same people, found once. Up from the round buttons
+ * leads here; the keys do what they do on the pause screen, and down goes back to the buttons.
+ */
+@Composable
+private fun ControlsSceneCast(
+    uiState: PlayerUiState,
+    viewModel: PlayerViewModel,
+    selection: SceneCastSelection,
+    visible: Boolean,
+    focus: FocusRequester,
+    /** Null when there is nothing over the cards. */
+    onUp: (() -> Unit)?,
+    onDown: () -> Unit,
+    onResume: () -> Unit,
+    onFocused: () -> Unit,
+    onFocusLost: suspend () -> Unit,
+    modifier: Modifier
+) {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var focused by remember { mutableStateOf(false) }
+    // Whether the remote is still here as far as the viewer knows, when the cards go away under it.
+    val holdsFocus = remember { booleanArrayOf(false) }
+    val latestFocusLost by rememberUpdatedState(onFocusLost)
+    LaunchedEffect(visible) {
+        if (!visible && holdsFocus[0]) {
+            holdsFocus[0] = false
+            latestFocusLost()
+        }
+    }
+    fun leave(to: () -> Unit) {
+        holdsFocus[0] = false
+        to()
+    }
+    Box(
+        modifier
+            .absolutePadding(right = CinemaTokens.SideMargin, bottom = SceneCastLift)
+            .focusRequester(focus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) {
+                    holdsFocus[0] = true
+                    onFocused()
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                val confirms = key.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || key.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    key.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                val moves = key.keyCode == KeyEvent.KEYCODE_DPAD_UP || key.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    key.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || key.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (!confirms && !moves) return@onPreviewKeyEvent false
+                if (key.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent true
+                val used = selection.onKey(
+                    keyCode = key.keyCode,
+                    isRepeat = key.repeatCount > 0,
+                    state = uiState.sceneCast,
+                    isRtl = isRtl,
+                    onButton = viewModel.controller::pressSceneCastButton,
+                    onPick = viewModel.controller::pickSceneCast
+                )
+                if (!used) {
+                    when {
+                        confirms -> if (key.repeatCount == 0) leave(onResume)
+                        key.keyCode == KeyEvent.KEYCODE_DPAD_UP -> onUp?.let { leave(it) }
+                        key.keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> leave(onDown)
+                    }
+                }
+                true
+            }
+            .focusable(enabled = visible)
+    ) {
+        PauseSceneCast(
+            state = uiState.sceneCast,
+            selection = selection,
+            // The video behind is on its own surface, which glass cannot bend.
+            backdrop = null,
+            visible = visible,
+            focused = focused
+        )
     }
 }
 

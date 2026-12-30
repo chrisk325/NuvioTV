@@ -150,8 +150,12 @@ internal class SceneCastFinder(
     private var server = 0
     private val byName = mutableMapOf<String, MetaCastMember>()
 
-    /** Tells the server what is playing, so that it knows the cast by the time somebody pauses. */
+    /**
+     * Tells the server what is playing, so that it knows the cast by the time somebody pauses. The app
+     * gets its own list too, so that the cards are there at once.
+     */
     suspend fun prepare(lengthMs: Long) {
+        quietly { cast() }
         val video = video(lengthMs) ?: return
         quietly { ask(video) }
     }
