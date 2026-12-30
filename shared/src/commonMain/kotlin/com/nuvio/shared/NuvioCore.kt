@@ -625,7 +625,7 @@ class NuvioCore(
         return tmdbId?.let { tmdb.scenes(it, meta.isSeriesLike) }.orEmpty()
     }
 
-    private val xray = com.nuvio.shared.xray.XrayClient(httpClient, com.nuvio.shared.xray.XrayClient.servers(config.xrayDbUrl, config.xrayDbKey))
+    private val xray = com.nuvio.shared.xray.XrayClient(httpClient)
     private val personIntros = LinkedHashMap<String, com.nuvio.shared.xray.ScenePersonIntro>()
 
     /** Finds who is in a paused scene of this film or episode; null for what is neither. Keep it while the title plays. */

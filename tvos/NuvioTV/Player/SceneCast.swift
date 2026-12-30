@@ -5,13 +5,22 @@ import NuvioShared
 import UIKit
 
 /// Finds who is in the paused scene for the pause screen (Android PlayerRuntimeControllerSceneCast):
-/// takes the picture from the engine that plays, and has the shared core ask about it.
+/// gets the server ready when a title plays, and on a pause has the shared core ask about the scene
+/// with pictures from the engine that plays.
 @MainActor
 final class SceneCastLookup {
     struct Spot {
         var position: Double
         var duration: Double
         var isBuffering: Bool
+    }
+
+    /// The paused scene, to ask about it again after a press on one of its buttons.
+    private struct Pause {
+        let finder: SceneCastFinder
+        let at: Int64
+        let length: Int64
+        let stills: () -> SceneStills
     }
 
     private struct Scene: Equatable {
@@ -23,19 +32,45 @@ final class SceneCastLookup {
     var onState: ((SceneCastState?) -> Void)?
     private var scene: Scene?
     private var isRunning = false
+    private var asked = 0
     private var task: Task<Void, Never>?
     private var subscription: CoreSubscription?
     private var finder: SceneCastFinder?
     private var finderVideoId: String?
+    private var pause: Pause?
+    private var playingSince: Date?
+    private var preparedFor: String?
 
     /// Lets a pause or a seek settle, so the picture and its position belong together.
     private static let settle = 0.4
     /// Short pauses cost the server nothing; the names are still there when the pause screen comes up.
     private static let askDelay = 3.0
+    /// How long a video plays before the server is told, so that opening the wrong one asks nothing.
+    private static let prepareDelay = 2.0
+
+    /// Called all the time while a video is open: lets the server get ready, once for each film or episode.
+    func watch(_ request: PlaybackRequest, core: NuvioCore, isPlaying: Bool, duration: Double) {
+        guard preparedFor != request.videoId else { return }
+        guard isPlaying, duration > 0 else {
+            playingSince = nil
+            return
+        }
+        let since = playingSince ?? Date()
+        playingSince = since
+        guard Date().timeIntervalSince(since) >= Self.prepareDelay else { return }
+        playingSince = nil
+        preparedFor = request.videoId
+        guard isWanted(request, core: core) else { return }
+        self.finder(for: request, core: core)?.prepare(lengthMs: Int64(duration * 1000))
+    }
+
+    private func isWanted(_ request: PlaybackRequest, core: NuvioCore) -> Bool {
+        core.settings.pauseOverlay && core.settings.pauseSceneCast && request.tracksProgress
+    }
 
     /// Called whenever the pause timer starts over: a scene already looked at isn't asked about again.
     func look(_ request: PlaybackRequest, backend: PlayerBackend, core: NuvioCore, spot: @escaping @MainActor () -> Spot) {
-        guard core.settings.pauseOverlay, core.settings.pauseSceneCast, request.tracksProgress else { return forget() }
+        guard isWanted(request, core: core) else { return forget() }
         guard scene != Scene(request: request.id, second: Self.second(spot().position)) else { return }
         forget()
         scene = Scene(request: request.id, second: Self.second(spot().position))
@@ -47,20 +82,35 @@ final class SceneCastLookup {
                   let url = URL(string: request.url) else { return }
             let now = spot()
             self.scene = Scene(request: request.id, second: Self.second(now.position))
-            let stills = SceneStills(backend: backend, url: url, headers: request.headers,
-                                     // The same rule as the seek preview, which opens the stream a second time too.
-                                     mayReopen: core.settings.seekPreviews && request.usenetSource == nil)
-            let started = Date()
-            let paused = await stills.paused()
-            await Self.sleep(Self.askDelay - Date().timeIntervalSince(started))
-            guard !Task.isCancelled else { return stills.close() }
-            self.subscription = finder.start(atMs: Int64(now.position * 1000), lengthMs: Int64(now.duration * 1000),
-                                             paused: paused, frames: stills) { [weak self] state in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if !state.searching { self.isRunning = false }
-                    self.onState?(state)
-                }
+            await Self.sleep(Self.askDelay)
+            guard !Task.isCancelled else { return }
+            // The same rule as the seek preview, which opens the stream a second time too.
+            let mayReopen = core.settings.seekPreviews && request.usenetSource == nil
+            let pause = Pause(finder: finder, at: Int64(now.position * 1000), length: Int64(now.duration * 1000)) {
+                SceneStills(backend: backend, url: url, headers: request.headers, mayReopen: mayReopen, pausedAt: now.position)
+            }
+            self.pause = pause
+            self.ask(pause, pressed: nil)
+        }
+    }
+
+    /// A button on one of the cards, such as "That's not them": the same scene is asked about again.
+    func press(_ button: SceneButton) {
+        guard let pause else { return }
+        subscription?.cancel()
+        isRunning = true
+        ask(pause, pressed: button)
+    }
+
+    private func ask(_ pause: Pause, pressed: SceneButton?) {
+        asked += 1
+        let question = asked
+        subscription = pause.finder.start(atMs: pause.at, lengthMs: pause.length, frames: pause.stills(), pressed: pressed) { [weak self] state in
+            MainActor.assumeIsolated {
+                // Not from a question that a button has replaced.
+                guard let self, self.asked == question else { return }
+                if !state.searching { self.isRunning = false }
+                self.onState?(state)
             }
         }
     }
@@ -79,6 +129,7 @@ final class SceneCastLookup {
     private func forget() {
         stop()
         scene = nil
+        pause = nil
         onState?(nil)
     }
 
@@ -104,34 +155,33 @@ final class SceneStills: NSObject, SceneFrames, @unchecked Sendable {
     private let backend: PlayerBackend
     private let reader: AetherStillReader
     private let mayReopen: Bool
+    private let pausedAt: Double
+    /// From how close to the pause a picture is the one on screen.
+    private static let onScreenReach = 0.1
 
-    init(backend: PlayerBackend, url: URL, headers: [String: String], mayReopen: Bool) {
+    init(backend: PlayerBackend, url: URL, headers: [String: String], mayReopen: Bool, pausedAt: Double) {
         var all = headers
         if !all.keys.contains(where: { $0.caseInsensitiveCompare("User-Agent") == .orderedSame }) {
             all["User-Agent"] = MPVController.defaultUserAgent
         }
         self.backend = backend
         self.mayReopen = mayReopen
+        self.pausedAt = pausedAt
         reader = AetherStillReader(url: url, headers: all)
     }
 
-    /// The picture on screen; nil when it can't be read.
-    func paused() async -> SceneFrame? {
-        guard let still = await backend.pausedStill(reader: reader),
-              let text = await Self.jpeg(still.image) else { return nil }
-        return SceneFrame(jpegBase64: text, exact: still.exact)
-    }
-
-    func near(positionMs: Int64, answer: SceneFrameAnswer) {
+    func at(positionMs: Int64, widthPx: Int32, answer: SceneFrameAnswer) {
         let backend = self.backend
         let reader = mayReopen ? self.reader : nil
+        let wanted = Double(positionMs) / 1000
+        let onScreen = abs(wanted - pausedAt) <= Self.onScreenReach
+        let width = Int(widthPx)
         Task {
-            let seconds = Double(positionMs) / 1000
-            var image = await backend.cachedStill(at: seconds)
-            if image == nil, let reader { image = await reader.still(at: seconds) }
-            var text: String?
-            if let image { text = await Self.jpeg(image) }
-            answer.give(jpegBase64: text)
+            guard let still = await backend.still(at: wanted, onScreen: onScreen, width: width, reader: reader),
+                  let text = await Self.jpeg(still.image, width: width) else {
+                return answer.give(jpegBase64: nil, atMs: positionMs)
+            }
+            answer.give(jpegBase64: text, atMs: Int64((still.seconds * 1000).rounded()))
         }
     }
 
@@ -140,17 +190,17 @@ final class SceneStills: NSObject, SceneFrames, @unchecked Sendable {
         Task { await reader.close() }
     }
 
-    /// Base64 JPEG, wide enough for small faces; nil for a black picture (protected video).
-    private static func jpeg(_ image: CGImage) async -> String? {
+    /// Base64 JPEG, at most [width] wide; nil for a black picture (protected video).
+    private static func jpeg(_ image: CGImage, width: Int) async -> String? {
         await Task.detached(priority: .userInitiated) { () -> String? in
             guard image.width > 0, image.height > 0, !isBlack(image) else { return nil }
-            let scale = min(1, 1600 / CGFloat(max(image.width, image.height)))
+            let scale = min(1, CGFloat(width) / CGFloat(image.width))
             let size = CGSize(width: (CGFloat(image.width) * scale).rounded(), height: (CGFloat(image.height) * scale).rounded())
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = true
             format.preferredRange = .standard
-            let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in
+            let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in
                 UIImage(cgImage: image).draw(in: CGRect(origin: .zero, size: size))
             }
             return data.base64EncodedString()
@@ -176,27 +226,45 @@ final class SceneStills: NSObject, SceneFrames, @unchecked Sendable {
 
 /// A card in the row: somebody, or the way between this scene and the whole cast.
 enum SceneTile: Identifiable {
-    case member(MetaCastMember)
+    case member(ScenePerson)
     case toggle
 
     var id: String {
         switch self {
-        case .member(let member): return "person:" + (member.tmdbId.map { "\($0.int32Value)" } ?? member.name)
+        case .member(let member): return member.key
         case .toggle: return "toggle"
         }
     }
 
-    var person: MetaCastMember? {
+    var person: ScenePerson? {
         if case .member(let member) = self { return member }
         return nil
     }
 }
 
+extension SceneDoubt {
+    /// As many as fit beside the face.
+    var shownOptions: [MetaCastMember] { Array(options.prefix(3)) }
+}
+
 /// The pause screen takes its presses from the player, so this is moved by them rather than by focus.
 struct SceneCastSelection {
+    /// What a press on the remote's centre did.
+    enum Press {
+        case unused
+        case used
+        case button(SceneButton)
+    }
+
+    private static let onButton = -1
+
     private var index = 0
     private(set) var wholeCast = false
     private var shownId: String?
+    /// Within the large card: who a doubtful face could be from 0 on, its button at [onButton].
+    private var row = 0
+    /// Whether the person in [row] is introduced instead of the doubtful face.
+    private var optionOpen = false
 
     init() {}
 
@@ -211,12 +279,37 @@ struct SceneCastSelection {
 
     func selected(_ state: SceneCastState?) -> Int { min(index, max(0, tiles(state).count - 1)) }
 
-    /// Who the large card introduces: the person the remote is on, or was on last.
-    func shown(_ state: SceneCastState?) -> MetaCastMember? {
+    /// The card the remote is on; nil on the way to the whole cast.
+    func member(_ state: SceneCastState?) -> ScenePerson? {
         let tiles = self.tiles(state)
-        guard !tiles.isEmpty else { return nil }
-        return tiles[selected(state)].person ?? tiles.first { $0.person != nil && $0.id == shownId }?.person
-            ?? tiles.compactMap(\.person).first
+        return tiles.isEmpty ? nil : tiles[selected(state)].person
+    }
+
+    /// Who the large card is about: the person the remote is on, or was on last.
+    func shown(_ state: SceneCastState?) -> ScenePerson? {
+        let tiles = self.tiles(state)
+        return self.member(state) ?? tiles.first { $0.person != nil && $0.id == shownId }?.person ?? tiles.compactMap(\.person).first
+    }
+
+    /// The one of a doubtful face's people with the white edge, or [onButton].
+    func selectedRow(_ state: SceneCastState?) -> Int {
+        guard let member = self.member(state) else { return 0 }
+        let last = max(0, (member.doubt?.shownOptions.count ?? 0) - 1)
+        return min(max(row, member.buttons.isEmpty ? 0 : Self.onButton), last)
+    }
+
+    func isOnButton(_ state: SceneCastState?) -> Bool { selectedRow(state) == Self.onButton }
+
+    /// The person a doubtful face could be who is introduced at length, after a press on them.
+    func openedOption(_ state: SceneCastState?) -> MetaCastMember? {
+        guard optionOpen, let options = shown(state)?.doubt?.shownOptions else { return nil }
+        let row = selectedRow(state)
+        return options.indices.contains(row) ? options[row] : nil
+    }
+
+    private mutating func leaveCard() {
+        row = 0
+        optionOpen = false
     }
 
     /// Left / right along the cards; false when there is nothing to move along.
@@ -225,17 +318,43 @@ struct SceneCastSelection {
         guard tiles.count > 1 else { return false }
         index = min(max(0, selected(state) + (forward ? 1 : -1)), tiles.count - 1)
         if tiles[index].person != nil { shownId = tiles[index].id }
+        leaveCard()
         return true
     }
 
-    /// A press on the last card opens the whole cast, and there the first one goes back.
-    mutating func press(_ state: SceneCastState?) -> Bool {
-        let tiles = self.tiles(state)
-        guard tiles.count > 1, case .toggle = tiles[selected(state)] else { return false }
-        wholeCast.toggle()
-        // The first person: in the whole cast the way back stands before them.
-        index = wholeCast ? 1 : 0
-        shownId = self.tiles(state).dropFirst(index).first?.id
+    /// Up / down through what the large card offers; false when it offers nothing that way.
+    mutating func step(down: Bool, _ state: SceneCastState?) -> Bool {
+        guard let member = self.member(state) else { return false }
+        let options = member.doubt?.shownOptions.count ?? 0
+        if down {
+            guard options > 0 || isOnButton(state) else { return false }
+            row = min(selectedRow(state) + 1, max(0, options - 1))
+        } else {
+            guard options > 0 || !member.buttons.isEmpty else { return false }
+            row = max(selectedRow(state) - 1, member.buttons.isEmpty ? 0 : Self.onButton)
+        }
         return true
+    }
+
+    /// Presses the card's button, introduces somebody a face could be, or on the last card opens the
+    /// whole cast, where the first one goes back.
+    mutating func press(_ state: SceneCastState?) -> Press {
+        let tiles = self.tiles(state)
+        guard !tiles.isEmpty else { return .unused }
+        guard let member = self.member(state) else {
+            wholeCast.toggle()
+            // The first person: in the whole cast the way back stands before them.
+            index = wholeCast ? 1 : 0
+            shownId = self.tiles(state).dropFirst(index).first?.id
+            leaveCard()
+            return .used
+        }
+        if isOnButton(state), let button = member.buttons.first {
+            leaveCard()
+            return .button(button)
+        }
+        guard member.doubt?.shownOptions.isEmpty == false else { return .unused }
+        optionOpen.toggle()
+        return .used
     }
 }

@@ -40,26 +40,24 @@ protocol PlayerBackend: AnyObject {
     func setSubtitleLook(_ look: SubtitleLook)
     func setDialogueBoost(_ level: Int)
     func setAspect(_ mode: PlayerAspectMode)
-    /// The paused picture without controls or subtitles, and whether it is exactly that one.
-    /// [reader] opens the stream again, for engines that can't hand their picture over.
-    func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)?
-    /// A picture from near [seconds] out of what the engine already has.
-    func cachedStill(at seconds: Double) async -> CGImage?
+    /// The picture at [seconds] without controls or subtitles, and the second it really shows.
+    /// [onScreen]: it is the paused one. [reader] opens the stream again for what the engine can't
+    /// hand over; nil when that is not wanted.
+    func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)?
     func destroy()
 }
 
 extension PlayerBackend {
     var features: PlayerFeatures { PlayerFeatures() }
-    func cachedStill(at seconds: Double) async -> CGImage? { nil }
 }
 
 extension MPVController: PlayerBackend {
     var handlesDisplayCriteria: Bool { false }
     var canSeekLive: Bool { false }
 
-    func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)? {
-        if let image = await screenshot() { return (image, true) }
-        return await reader.still(at: position).map { ($0, true) }
+    func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)? {
+        if onScreen, let image = await screenshot() { return (image, seconds) }
+        return await reader?.still(at: seconds, width: width).map { ($0, seconds) }
     }
 }
 
@@ -149,8 +147,9 @@ final class AetherBackend: PlayerBackend, AetherPlayerDelegate {
         }
     }
 
-    func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)? { await player.pausedStill(reader: reader) }
-    func cachedStill(at seconds: Double) async -> CGImage? { await player.cachedStill(at: seconds) }
+    func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)? {
+        await player.still(at: seconds, onScreen: onScreen, width: width, reader: reader)
+    }
 
     func destroy() { player.destroy() }
 

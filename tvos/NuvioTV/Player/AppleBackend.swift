@@ -141,10 +141,9 @@ final class AppleBackend: PlayerBackend {
         }
     }
 
-    func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)? {
-        guard let item = player.currentItem else { return nil }
-        if let image = await PlayerItemStill.grab(from: item, seeks: true) { return (image, true) }
-        return await reader.still(at: player.currentTime().seconds).map { ($0, true) }
+    func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)? {
+        if onScreen, let item = player.currentItem, let image = await PlayerItemStill.grab(from: item, seeks: true) { return (image, seconds) }
+        return await reader?.still(at: seconds, width: width).map { ($0, seconds) }
     }
 
     func destroy() {

@@ -65,8 +65,6 @@ targets:
         NuvioTrailerApiUrl: $(NUVIO_TRAILER_API_URL)
         NuvioSupabaseUrl: $(NUVIO_SUPABASE_URL)
         NuvioSupabaseAnonKey: $(NUVIO_SUPABASE_ANON_KEY)
-        NuvioXrayDbUrl: $(NUVIO_XRAYDB_URL)
-        NuvioXrayDbKey: $(NUVIO_XRAYDB_KEY)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nuvio.tv.appletv

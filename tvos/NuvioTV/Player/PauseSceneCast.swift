@@ -1,8 +1,9 @@
 import NuvioShared
 import SwiftUI
 
-/// Who is in the paused scene, on cards of glass beside the title's details; the person the remote
-/// is on is introduced at length above the row (Android PauseSceneCast).
+/// Who is in the paused scene, on cards of glass beside the title's details. The person the remote is
+/// on is introduced at length above the row; a face the server is not sure about is shown there beside
+/// the people it could be (Android PauseSceneCast).
 struct PauseSceneCast: View {
     static let width: CGFloat = 800
 
@@ -13,30 +14,67 @@ struct PauseSceneCast: View {
         let tiles = selection.tiles(state)
         let selected = selection.selected(state)
         VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 18) {
-                Text(heading)
-                    .font(.system(size: 34, weight: .bold))
-                    .id(heading)
-                    .transition(.opacity)
-                if state.searching { ProgressView().scaleEffect(0.7).transition(.opacity) }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 18) {
+                    Text(heading)
+                        .font(.system(size: 34, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .id(heading)
+                        .transition(.opacity)
+                    if state.searching { ProgressView().scaleEffect(0.7).transition(.opacity) }
+                    Spacer(minLength: 0)
+                    // Up from the cards leads here.
+                    if let button = selection.member(state)?.buttons.first {
+                        SceneCardButton(text: button.name, isSelected: selection.isOnButton(state))
+                            .id(button.name)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(height: 52)
+                // Why there is only the cast to show.
+                if state.inScene.isEmpty, !state.searching, let reason = state.heading {
+                    Text(reason).font(.system(size: 26, weight: .medium)).opacity(0.7).lineLimit(2)
+                }
             }
-            .frame(height: 44)
             .padding(.leading, 8)
-            if let person = selection.shown(state) {
-                ScenePersonCard(person: person, titleTmdbId: state.titleTmdbId)
-            }
+            if let shown = selection.shown(state) { card(shown) }
             row(tiles, selected: selected)
+            if showsScene, let credit = state.credit {
+                Text(credit).font(.system(size: 20, weight: .medium)).opacity(0.55).lineLimit(1).padding(.leading, 8)
+            }
         }
         .frame(width: Self.width, alignment: .leading)
         .foregroundStyle(.white)
         .animation(.easeInOut(duration: 0.3), value: heading)
         .animation(.easeInOut(duration: 0.3), value: tiles.map(\.id))
         .animation(.easeInOut(duration: 0.3), value: state.searching)
+        .animation(.easeInOut(duration: 0.2), value: selection.member(state)?.key)
+    }
+
+    private var showsScene: Bool { !state.inScene.isEmpty && !selection.wholeCast }
+
+    /// The large card: somebody at length, or a doubtful face beside everybody it could be.
+    private func card(_ shown: ScenePerson) -> some View {
+        let option = selection.openedOption(state)
+        let doubt = option == nil ? shown.doubt : nil
+        return ZStack {
+            if let doubt {
+                SceneDoubtCard(doubt: doubt, option: selection.selectedRow(state)).id(shown.key).transition(.opacity)
+            } else {
+                ScenePersonCard(person: option ?? shown.person, titleTmdbId: state.titleTmdbId).transition(.opacity)
+            }
+        }
+        .frame(height: 288)
+        .padding(28)
+        .frame(width: Self.width)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 52, style: .continuous), tint: .black.opacity(0.28))
+        .animation(.easeInOut(duration: 0.22), value: doubt == nil ? "" : shown.key)
     }
 
     private var heading: String {
-        if selection.wholeCast && !state.inScene.isEmpty { return "Whole cast" }
-        if !state.inScene.isEmpty { return "In this scene" }
+        if showsScene { return state.heading ?? "In this scene" }
+        if !state.inScene.isEmpty { return "Whole cast" }
         return state.searching ? "Looking who is in this scene…" : "Cast"
     }
 
@@ -45,7 +83,7 @@ struct PauseSceneCast: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 18) {
                     ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
-                        SceneCastTile(title: title(tile), subtitle: subtitle(tile), photo: tile.person?.photo,
+                        SceneCastTile(title: title(tile), subtitle: subtitle(tile), photo: tile.person?.person.photo,
                                       isToggle: tile.person == nil, isSelected: index == selected)
                             .id(tile.id)
                             .transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -70,11 +108,12 @@ struct PauseSceneCast: View {
     }
 
     private func title(_ tile: SceneTile) -> String {
-        tile.person?.name ?? (selection.wholeCast ? "In this scene" : "Whole cast")
+        guard let member = tile.person else { return selection.wholeCast ? "In this scene" : "Whole cast" }
+        return member.doubt == nil ? member.person.name : "Who's that?"
     }
 
     private func subtitle(_ tile: SceneTile) -> String {
-        if let person = tile.person { return person.character ?? "" }
+        if let member = tile.person { return member.doubt == nil ? member.person.character ?? "" : "Not sure" }
         let count = selection.wholeCast ? state.inScene.count : state.cast.count
         return count == 1 ? "1 person" : "\(count) people"
     }
@@ -126,10 +165,6 @@ private struct ScenePersonCard: View {
             .id(key)
             .transition(.opacity)
         }
-        .frame(height: 288)
-        .padding(28)
-        .frame(width: PauseSceneCast.width)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 52, style: .continuous), tint: .black.opacity(0.28))
         .animation(.easeInOut(duration: 0.22), value: key)
         .animation(.easeInOut(duration: 0.3), value: details != nil)
         .task(id: key) {
@@ -157,6 +192,71 @@ private struct ScenePersonCard: View {
     private static func date(_ iso: String?) -> Date? {
         guard let parts = iso?.prefix(10).split(separator: "-").compactMap({ Int($0) }), parts.count == 3 else { return nil }
         return Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+}
+
+/// A face from the scene, large, beside the people it could be: faces are compared, not names.
+private struct SceneDoubtCard: View {
+    let doubt: SceneDoubt
+    let option: Int
+
+    var body: some View {
+        let options = doubt.shownOptions
+        let photo: CGFloat = options.count > 2 ? 56 : 84
+        HStack(spacing: 20) {
+            ScenePhoto(url: doubt.face, width: 288, height: 288, isPortrait: false)
+                .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(doubt.heading ?? "Could be")
+                    .font(.system(size: 28, weight: .semibold))
+                    .opacity(0.8)
+                    .padding(.leading, 12)
+                ForEach(Array(options.enumerated()), id: \.offset) { index, person in
+                    row(person, photo: photo, isSelected: index == option)
+                }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .animation(.easeInOut(duration: 0.14), value: option)
+    }
+
+    private func row(_ person: MetaCastMember, photo: CGFloat, isSelected: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return HStack(spacing: 18) {
+            ScenePhoto(url: person.photo, width: photo, height: photo)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(person.name).font(.system(size: 26, weight: .bold))
+                if let role = person.character, !role.isEmpty {
+                    Text(role).font(.system(size: 22, weight: .medium)).opacity(0.7)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background { shape.fill(.white.opacity(isSelected ? 0.16 : 0)) }
+        .overlay { shape.stroke(.white, lineWidth: 4).opacity(isSelected ? 1 : 0) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// A small pill about the person on the large card, light while the remote is on it.
+private struct SceneCardButton: View {
+    let text: String
+    let isSelected: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 24, weight: .semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 26)
+            .padding(.vertical, 9)
+            .glassControl(in: Capsule(), focused: isSelected)
+            .scaleEffect(isSelected ? 1.05 : 1)
+            .animation(Motion.card(isSelected), value: isSelected)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
@@ -205,11 +305,12 @@ private struct SceneCastTile: View {
     }
 }
 
-/// A portrait, cut from the top, where faces are.
+/// A portrait, cut from the top, where faces are; a face from the scene is in the middle.
 private struct ScenePhoto: View {
     let url: String?
     let width: CGFloat
     let height: CGFloat
+    var isPortrait = true
 
     var body: some View {
         ZStack {
@@ -217,7 +318,7 @@ private struct ScenePhoto: View {
             Image(systemName: "person.fill").font(.system(size: min(width, height) * 0.4)).opacity(0.5)
             if let url, !url.isEmpty {
                 RemoteImage(url: url, maxPixel: ImageLoader.cardSize, placeholder: false)
-                    .frame(width: width, height: max(height, width * 350 / 276))
+                    .frame(width: width, height: isPortrait ? max(height, width * 350 / 276) : height)
                     .frame(width: width, height: height, alignment: .top)
             }
         }

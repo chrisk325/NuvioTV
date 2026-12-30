@@ -26,9 +26,7 @@ enum AppConfig {
             introDbApiUrl: url("NuvioIntroDbApiUrl"),
             trailerApiUrl: url("NuvioTrailerApiUrl"),
             supabaseUrl: url("NuvioSupabaseUrl"),
-            supabaseAnonKey: value("NuvioSupabaseAnonKey"),
-            xrayDbUrl: url("NuvioXrayDbUrl"),
-            xrayDbKey: value("NuvioXrayDbKey")
+            supabaseAnonKey: value("NuvioSupabaseAnonKey")
         )
     }
 }

@@ -12,8 +12,5 @@ NUVIO_INTRODB_API_URL =
 NUVIO_TRAILER_API_URL =
 NUVIO_SUPABASE_URL =
 NUVIO_SUPABASE_ANON_KEY =
-// Blank: the servers and key built into the shared core.
-NUVIO_XRAYDB_URL =
-NUVIO_XRAYDB_KEY =
 
 #include? "Secrets.xcconfig"

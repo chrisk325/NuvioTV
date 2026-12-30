@@ -66,8 +66,6 @@ jobs:
       # Same extra secrets as the Android workflows (android-release.yml / pr-full-debug-build.yml).
       LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
       ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
-      XRAYDB_URL: ${{ secrets.XRAYDB_URL }}
-      XRAYDB_KEY: ${{ secrets.XRAYDB_KEY }}
     steps:
       - name: Check out
         uses: actions/checkout@v6

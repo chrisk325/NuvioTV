@@ -2,9 +2,9 @@ package com.nuvio.shared
 
 import com.nuvio.shared.model.MetaCastMember
 import com.nuvio.shared.tmdb.TmdbService
+import com.nuvio.shared.xray.SceneButton
 import com.nuvio.shared.xray.SceneCastFinder
 import com.nuvio.shared.xray.SceneCastState
-import com.nuvio.shared.xray.SceneFrame
 import com.nuvio.shared.xray.SceneFrameAnswer
 import com.nuvio.shared.xray.SceneFrames
 import com.nuvio.shared.xray.SceneIds
@@ -19,118 +19,189 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SceneCastTest {
-    private val requests = mutableListOf<Pair<String, String>>()
+    private val asked = mutableListOf<Pair<String, JsonObject>>()
+    private val states = mutableListOf<SceneCastState>()
+    private val framesAsked = mutableListOf<Pair<Long, Int>>()
+    private var closed = false
 
     private val people = object : ScenePeople {
-        override suspend fun ids() = SceneIds(imdbId = "tt1", tmdbId = 7, tvdbId = 9)
+        override suspend fun ids() = SceneIds(imdbId = "tt1520211", tmdbId = 1402, tvdbId = 153021)
         override suspend fun cast(ids: SceneIds) = listOf(
-            MetaCastMember("Zoë Kravitz", "Selina", "zoe.jpg", 1), MetaCastMember("Robert Pattinson", "Bruce", "rob.jpg", 2))
+            MetaCastMember("Scott Wilson", "Hershel Greene", "https://tmdb/wilson.jpg", 6804),
+            MetaCastMember("Lauren Cohan", "Maggie Greene", "https://tmdb/cohan.jpg", 1))
         override suspend fun find(name: String): MetaCastMember? = null
     }
 
-    private class Stills(val picture: String?) : SceneFrames {
-        val asked = mutableListOf<Long>()
-        var closed = false
-        override fun near(positionMs: Long, answer: SceneFrameAnswer) { asked += positionMs; answer.give(picture) }
+    /** The picture asked for is really from half a second earlier, except the one on screen. */
+    private val frames = object : SceneFrames {
+        override fun at(positionMs: Long, widthPx: Int, answer: SceneFrameAnswer) {
+            framesAsked += positionMs to widthPx
+            when (positionMs) {
+                300_000L -> answer.give("PAUSED", 300_000L)
+                304_000L -> answer.give(null, positionMs)
+                else -> answer.give("NEAR", positionMs - 500L)
+            }
+        }
         override fun close() { closed = true }
     }
 
-    private fun TestScope.finder(isMovie: Boolean = true, answer: (host: String, path: String, count: Int) -> Pair<Int, String>): SceneCastFinder {
+    private fun TestScope.finder(vararg answers: Pair<Int, String>, isMovie: Boolean = false): SceneCastFinder {
+        val left = answers.toMutableList()
         val http = HttpClient(MockEngine { request ->
-            val path = request.url.encodedPath
-            requests += "${request.url.host}$path" to (request.body as TextContent).text
-            val (status, body) = answer(request.url.host, path.substringAfterLast('/'), requests.size)
+            asked += request.url.toString() to Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            val (status, body) = left.removeAt(0)
             respond(body, HttpStatusCode.fromValue(status))
         }) { install(HttpTimeout) }
-        val client = XrayClient(http, XrayClient.servers("https://a.test/api/, https://b.test/api", "KEY"), StandardTestDispatcher(testScheduler))
-        return SceneCastFinder(isMovie, 1, 2, emptyList(), client, people, this)
+        val client = XrayClient(http, XrayClient.servers("https://one.test/api/, https://two.test/api", "KEY"))
+        return SceneCastFinder(isMovie, 3, 4, emptyList(), client, people, this)
     }
 
-    private suspend fun TestScope.run(finder: SceneCastFinder, frames: Stills, exact: Boolean = true): List<SceneCastState> {
-        val states = mutableListOf<SceneCastState>()
-        finder.start(60_000, 100_000, SceneFrame("PIC", exact), frames) { states += it }
-        // The client answers on its own threads.
-        withContext(Dispatchers.Default) { withTimeout(10_000) { while (!frames.closed) delay(5) } }
-        return states
+    private suspend fun SceneCastFinder.find(pressed: SceneButton? = null) = find(300_000L, 1_865_000L, frames, pressed) { states += it }
+
+    private fun JsonObject.seconds() = this["pictures"]?.jsonArray?.map { it.jsonObject["at"]?.jsonPrimitive?.content?.toDouble() }
+
+    @Test
+    fun startingAVideoSendsOnlyWhatItIs() = runTest {
+        finder(200 to """{"heading": "", "cards": []}""").getReady(1_865_000L)
+        val (url, question) = asked.single()
+        assertEquals("https://one.test/api/KEY/look", url)
+        assertEquals("""{"Imdb":"tt1520211","Tvdb":"153021","Tmdb":"1402"}""", question["ids"].toString())
+        assertEquals("3", question["season"].toString())
+        assertEquals("4", question["episode"].toString())
+        assertEquals("en", question["language"]?.jsonPrimitive?.content)
+        assertEquals(1865.0, question["length"]?.jsonPrimitive?.content?.toDouble())
+        assertFalse("at" in question || "pictures" in question)
     }
 
     @Test
-    fun namesThePeopleInTheScene() = runTest {
-        val finder = finder { _, path, _ ->
-            200 to if (path == "cast") """{"title":"T","people":[{"name":"Robert Pattinson","role":"x","photo":""}],"spots":[[100,58,["Robert Pattinson"],2]]}"""
-            else """{"people":[{"name":"Zoe Kravitz"},{"name":"Someone","sure":false},{"name":"New Face","role":"Guard","photo":""}],"faces":2,"more":false}"""
-        }
-        val frames = Stills("NEAR")
-        val states = run(finder, frames)
-        assertTrue(states.first().searching && states.first().cast.size == 2)
-        assertTrue(states.any { s -> s.inScene.map { it.name } == listOf("Robert Pattinson") }, "a spot others found shows first")
+    fun aFilmHasNoShowIdsAndNoEpisode() = runTest {
+        finder(200 to "{}", isMovie = true).getReady(1_000L)
+        assertEquals("""{"Imdb":"tt1520211","Tmdb":"1402"}""", asked.single().second["ids"].toString())
+        assertFalse("season" in asked.single().second)
+    }
+
+    @Test
+    fun doesWhatNextSaysUntilThereIsNone() = runTest {
+        finder(
+            200 to """{"heading": "Looking…", "cards": [], "next": {"pictures": [300.0], "width": 1600}}""",
+            200 to """{"heading": "In this scene", "credit": "Cast: TMDB, TVmaze", "cards": [$WILSON],
+                "next": {"pictures": [296.0, 304.0], "width": 1280, "wait": 2}}""",
+            200 to """{"heading": "In this scene", "credit": "Cast: TMDB, TVmaze", "cards": [$WILSON, $DOUBT, $DOUBT]}"""
+        ).find()
+        assertEquals(listOf(300_000L to 1600, 296_000L to 1280, 304_000L to 1280), framesAsked)
+        assertNull(asked[0].second.seconds())
+        assertEquals("300.0", asked[0].second["at"].toString())
+        assertEquals(listOf<Double?>(300.0), asked[1].second.seconds())
+        // Each with the second it really shows, and one that could not be taken without an image.
+        assertEquals(listOf<Double?>(300.0, 295.5, 304.0), asked[2].second.seconds())
+        val sent = asked[2].second.getValue("pictures").jsonArray.map { it.jsonObject }
+        assertEquals("PAUSED", sent[0].getValue("image").jsonPrimitive.content)
+        assertFalse("image" in sent[2])
+
+        assertTrue(states[0].searching && states[0].cast.size == 2)
         val last = states.last()
         assertFalse(last.searching)
-        assertEquals(listOf("Zoë Kravitz", "New Face"), last.inScene.map { it.name })
-        assertEquals("zoe.jpg", last.inScene[0].photo)
-        assertEquals("Guard" to null, last.inScene[1].let { it.character to it.photo })
-        assertEquals(listOf(56_000L, 64_000L), frames.asked)
-        assertTrue(frames.closed)
-        assertEquals("a.test/api/KEY/cast", requests[0].first)
-        assertFalse("season" in requests[0].second || "Tvdb" in requests[0].second, "a film has neither")
-        assertEquals("""{"title":"T","image":"PIC","at":60.0,"length":100}""", requests[1].second)
-        assertEquals("""{"title":"T","image":"NEAR","length":100}""", requests[2].second)
+        assertEquals(1, states.count { !it.searching })
+        assertEquals("Cast: TMDB, TVmaze", last.credit)
+        // Photo and role from TMDB, found by its number.
+        assertEquals("https://tmdb/wilson.jpg" to "Hershel Greene", last.inScene[0].person.let { it.photo to it.character })
+        assertEquals("That's not them", last.inScene[0].buttons.single().name)
     }
 
     @Test
-    fun movesToTheBackupServer() = runTest {
-        val finder = finder(isMovie = false) { host, path, _ ->
-            if (host == "a.test") 503 to "" else 200 to if (path == "cast") """{"title":"B"}""" else """{"people":[],"faces":0}"""
-        }
-        val last = run(finder, Stills(null), exact = false).last()
-        assertTrue(last.inScene.isEmpty() && last.cast.size == 2 && !last.searching)
-        assertEquals(listOf("a.test/api/KEY/cast", "b.test/api/KEY/cast", "b.test/api/KEY/look"), requests.map { it.first })
-        assertEquals("""{"ids":{"Imdb":"tt1","Tvdb":"9","Tmdb":"7"},"season":1,"episode":2,"length":100}""", requests[1].second)
-        assertFalse("\"at\"" in requests[2].second, "only an exact picture has a place")
+    fun aDoubtfulFaceKeepsItsPictureAndWhoItCouldBe() = runTest {
+        finder(200 to """{"cards": [$DOUBT, $DOUBT]}""").find()
+        val (first, second) = states.last().inScene
+        assertEquals("https://one.test/api/KEY/look?face=faded", first.person.photo)
+        assertEquals("https://one.test/api/KEY/look?face=clear", first.doubt?.face)
+        assertEquals("Could be", first.doubt?.heading)
+        assertEquals(listOf("Sarah Wayne Callies", "Lauren Cohan"), first.doubt?.options?.map { it.name })
+        assertTrue(first.key != second.key)
     }
 
     @Test
-    fun keepsTheCastWhenNobodyAnswers() = runTest {
-        val states = run(finder { _, _, _ -> 500 to "" }, Stills("NEAR"))
-        assertEquals(listOf(true, false), states.map { it.searching })
+    fun theOtherServerAnswersWhenOneIsGone() = runTest {
+        val finder = finder(500 to "", 200 to """{"cards": [$WILSON]}""", 200 to "{}")
+        finder.find()
+        assertEquals(listOf("https://one.test/api/KEY/look", "https://two.test/api/KEY/look"), asked.map { it.first })
+        assertEquals("Scott Wilson", states.last().inScene.single().person.name)
+        // It stays in use.
+        finder.find()
+        assertEquals("https://two.test/api/KEY/look", asked.last().first)
+    }
+
+    @Test
+    fun waitsWhenBothAreBusy() = runTest {
+        finder(503 to "", 429 to "", 200 to """{"cards": [$WILSON]}""").find()
+        assertEquals("https://one.test/api/KEY/look", asked.last().first)
+        assertEquals(1, states.last().inScene.size)
+    }
+
+    @Test
+    fun aWrongQuestionIsNotAskedTwice() = runTest {
+        finder(400 to """{"error": "wrong question"}""").find()
+        assertEquals(1, asked.size)
+        assertFalse(states.last().searching)
         assertEquals(2, states.last().cast.size)
     }
 
     @Test
-    fun sendsAgainWhileTheServerLearns() = runTest {
-        val finder = finder { _, path, count ->
-            200 to when {
-                path == "cast" -> """{"title":"T"}"""
-                count == 2 -> """{"people":[],"faces":1,"more":true}"""
-                else -> """{"people":[{"name":"Robert Pattinson"}],"faces":1,"more":true}"""
-            }
-        }
-        assertEquals(listOf("Robert Pattinson"), run(finder, Stills(null)).last().inScene.map { it.name })
-        assertEquals(3, requests.size)
+    fun noLongerSaysItIsLookingOnceItGaveUp() = runTest {
+        finder(200 to """{"heading": "Looking…", "next": {"pictures": [300.0]}}""", 500 to "", 500 to "").find()
+        assertFalse(states.last().searching)
+        assertNull(states.last().heading)
     }
 
     @Test
-    fun cartoonsAskForNoFaces() = runTest {
-        run(finder { _, _, _ -> 200 to """{"title":"T","voices":true}""" }, Stills("NEAR"))
-        assertEquals(1, requests.size)
+    fun aPressedButtonAsksAgainWithTheSamePictures() = runTest {
+        val finder = finder(
+            200 to """{"cards": [], "next": {"pictures": [300.0], "width": 1600}}""",
+            200 to """{"cards": [$WILSON]}""",
+            200 to """{"heading": "There's a face, but I don't know whose.", "cards": []}"""
+        )
+        finder.find()
+        val button = states.last().inScene.single().buttons.single()
+        states.clear()
+        finder.find(pressed = button)
+        assertEquals("5f0c", asked[2].second["report"]?.jsonPrimitive?.content)
+        assertEquals(listOf<Double?>(300.0), asked[2].second.seconds())
+        assertEquals(1, framesAsked.size)
+        // The cards stay until the new answer replaces them.
+        assertEquals(1, states.first().inScene.size)
+        assertTrue(states.last().inScene.isEmpty())
+        assertEquals("There's a face, but I don't know whose.", states.last().heading)
     }
 
     @Test
-    fun builtInServersUnlessReplaced() {
-        assertEquals(2, XrayClient.servers("", "").size)
-        assertTrue(XrayClient.servers("", "").all { it.startsWith("https://") && "/api/" in it })
-        assertEquals(listOf("https://x/api/K"), XrayClient.servers("https://x/api/K", "K"))
+    fun letsGoOfThePicturesInTheEnd() = runTest {
+        finder(200 to """{"cards": [$WILSON]}""").start(300_000L, 1_865_000L, frames, null) { states += it }
+        // The client answers on its own threads.
+        withContext(Dispatchers.Default) { withTimeout(10_000) { while (!closed) delay(5) } }
+        assertEquals(1, states.last().inScene.size)
+    }
+
+    @Test
+    fun addressesGetTheKeyOnce() {
+        assertEquals(listOf("https://one/api/K", "https://two/api/K"), XrayClient.servers("https://one/api/, https://two/api/K", "K"))
+        val builtIn = XrayClient.servers(XrayClient.URLS, XrayClient.KEY)
+        assertEquals(2, builtIn.size)
+        assertTrue(builtIn.all { it.startsWith("https://") && it.endsWith("/api/${XrayClient.KEY}") })
     }
 
     @Test
@@ -159,5 +230,16 @@ class SceneCastTest {
         val intro = tmdb.personIntro(1, 7, "")!!
         assertEquals(listOf("Big", "Small"), intro.knownFor.map { it.title })
         assertEquals("1988-09-22", intro.birthday)
+    }
+
+    private companion object {
+        const val WILSON = """{"picture": "https://tvmaze/wilson.jpg", "name": "Scott Wilson", "line": "Hershel",
+            "ids": {"Tmdb": "6804"}, "box": [652, 151, 57, 146],
+            "buttons": [{"name": "That's not them", "send": {"report": "5f0c"}}]}"""
+        const val DOUBT = """{"picture": "/look?face=faded", "name": "Sarah Wayne Callies?", "line": "Lori Grimes",
+            "buttons": [{"name": "None of them", "send": {"report": "77aa"}}],
+            "open": {"heading": "Could be", "picture": "/look?face=clear", "cards": [
+                {"picture": "https://tvmaze/callies.jpg", "name": "Sarah Wayne Callies", "line": "Lori Grimes"},
+                {"picture": "https://tvmaze/cohan.jpg", "name": "Lauren Cohan", "line": "Maggie Greene"}]}}"""
     }
 }

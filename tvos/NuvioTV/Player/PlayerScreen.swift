@@ -566,7 +566,13 @@ struct PlayerScreen: View {
 
     private func pressWhileHidden() {
         guard !model.isStarting else { return }
-        if scenesShown, castSelection.press(model.sceneCast) { return }
+        if scenesShown {
+            switch castSelection.press(model.sceneCast) {
+            case .unused: break
+            case .used: return
+            case .button(let button): return model.pressSceneCast(button)
+            }
+        }
         showControls()
     }
 
@@ -582,9 +588,16 @@ struct PlayerScreen: View {
     private func moveWhileHidden(_ direction: MoveCommandDirection) {
         guard !model.isStarting, !hasError else { return }
         if scenesShown {
-            // Left and right go along the people in the scene; anything else brings the controls back.
-            if direction == .left || direction == .right, castSelection.move(forward: direction == .right, model.sceneCast) { return }
-            return showControls()
+            // Left and right go along the people in the scene, up and down through what their card
+            // offers; anything else brings the controls back.
+            let used: Bool
+            switch direction {
+            case .left, .right: used = castSelection.move(forward: direction == .right, model.sceneCast)
+            case .up, .down: used = castSelection.step(down: direction == .down, model.sceneCast)
+            default: used = false
+            }
+            if !used { showControls() }
+            return
         }
         if isLive {
             // Up / down change the channel; left / right only bring up the controls, or skip within

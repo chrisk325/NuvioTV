@@ -6,8 +6,7 @@ set -euo pipefail
 if [[ $# -gt 0 ]]; then files=("$@"); else files=(local.properties local.dev.properties); fi
 out="$(cd "$(dirname "$0")/.." && pwd)/Config/Secrets.xcconfig"
 keys=(TMDB_API_KEY TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID SIMKL_APP_NAME MDBLIST_CLIENT_ID
-      ANILIST_CLIENT_ID PREMIUMIZE_CLIENT_ID INTRODB_API_URL TRAILER_API_URL SUPABASE_URL SUPABASE_ANON_KEY
-      XRAYDB_URL XRAYDB_KEY)
+      ANILIST_CLIENT_ID PREMIUMIZE_CLIENT_ID INTRODB_API_URL TRAILER_API_URL SUPABASE_URL SUPABASE_ANON_KEY)
 # Value of a key in a Java .properties file, unescaped the way java.util.Properties does it
 # (Android Studio writes "https\://…"; Gradle's Properties.load drops the backslashes).
 read_prop() {
@@ -28,10 +27,6 @@ read_prop() {
     case "$key" in
       # Android reads these as NUVIO_SUPABASE_URL / NUVIO_SUPABASE_ANON_KEY.
       SUPABASE_URL|SUPABASE_ANON_KEY) value="$(read_prop "NUVIO_${key}")" ;;
-    esac
-    case "$key" in
-      # As in the Android build, the environment (CI secrets) comes first.
-      XRAYDB_URL|XRAYDB_KEY) value="${!key:-}" ;;
     esac
     [[ -n "$value" ]] || value="$(read_prop "$key")"
     # "//" starts a comment in .xcconfig files; split it so URLs survive.

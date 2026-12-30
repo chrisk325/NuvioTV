@@ -104,7 +104,7 @@ class AppSettings(private val store: KeyValueStore) {
 
     /**
      * The pause screen shows who is in the paused scene (Android pause_scene_cast_enabled), which
-     * sends that picture to the XrayDB server. Only while [pauseOverlay] is on.
+     * tells the XrayDB server what starts and sends it pictures of the scene. Only while [pauseOverlay] is on.
      */
     var pauseSceneCast: Boolean
         get() = bool("player.pauseSceneCast", true)

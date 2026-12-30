@@ -8,15 +8,14 @@ import VideoToolbox
 /// HDR comes out tone mapped.
 public final class AetherStillReader: Sendable {
     private let extractor: FrameExtractor
-    static let size = CGSize(width: 1600, height: 1600)
 
     public init(url: URL, headers: [String: String]) {
         extractor = FrameExtractor(url: url, httpHeaders: headers)
     }
 
-    /// The frame showing at [seconds].
-    public func still(at seconds: Double) async -> CGImage? {
-        await extractor.snapshot(at: max(0, seconds), maxSize: Self.size)
+    /// The frame showing at [seconds], at most [width] wide.
+    public func still(at seconds: Double, width: Int) async -> CGImage? {
+        await extractor.snapshot(at: max(0, seconds), maxSize: CGSize(width: width, height: width))
     }
 
     public func close() async { await extractor.shutdown() }
@@ -56,22 +55,32 @@ public enum PlayerItemStill {
 }
 
 extension AetherPlayer {
-    /// The paused picture, and whether it is exactly that one. [reader] opens the stream again; where
-    /// that is refused, the segments already here are used, then the system player's own frame (the
-    /// only way for Dolby Vision without an HDR10 layer).
-    public func pausedStill(reader: AetherStillReader) async -> (image: CGImage, exact: Bool)? {
-        guard let engine else { return nil }
-        if let image = await reader.still(at: engine.clock.sourceTime) { return (image, true) }
-        if Task.isCancelled { return nil }
-        if let image = await cachedStill(at: engine.clock.currentTime) { return (image, false) }
-        if let item = engine.currentAVPlayerItem, let image = await PlayerItemStill.grab(from: item, seeks: false) {
-            return (image, true)
-        }
-        return nil
-    }
+    /// How far from the second asked for a picture may be.
+    private static let reach = 3.0
+    /// From how close to the pause a picture is the one on screen.
+    private static let onScreenReach = 0.2
 
-    /// A picture from near [seconds] out of what is already downloaded, without another connection.
-    public func cachedStill(at seconds: Double) async -> CGImage? {
-        await engine?.scrubThumbnail(atSeconds: max(0, seconds), maxWidth: Int(AetherStillReader.size.width))
+    /// The picture at [seconds] and the second it really shows. The segments already here come first:
+    /// they need no other connection. Then [reader], which opens the stream again (nil when that is
+    /// not wanted), and for the paused picture ([onScreen]) the system player's own frame, the only
+    /// way for Dolby Vision without an HDR10 layer.
+    public func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)? {
+        guard let engine else { return nil }
+        let wanted = max(0, seconds)
+        // The file's own time, for sources that don't start at zero.
+        let offset = engine.clock.sourceTime - engine.clock.currentTime
+        let held = await engine.scrubPreviewFrame(atSeconds: wanted, refined: true, maxWidth: width) { false }
+        if let held, abs(held.actualSeconds - wanted) <= (onScreen ? Self.onScreenReach : Self.reach) {
+            return (held.image, held.actualSeconds)
+        }
+        if Task.isCancelled { return nil }
+        if let image = await reader?.still(at: wanted + offset, width: width) { return (image, wanted) }
+        if Task.isCancelled { return nil }
+        if onScreen, let item = engine.currentAVPlayerItem, let image = await PlayerItemStill.grab(from: item, seeks: false) {
+            return (image, wanted)
+        }
+        // Better than none: it goes along with its own second.
+        if let held, abs(held.actualSeconds - wanted) <= Self.reach { return (held.image, held.actualSeconds) }
+        return nil
     }
 }

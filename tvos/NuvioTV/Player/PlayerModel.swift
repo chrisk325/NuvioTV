@@ -679,6 +679,8 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
 
     func stopSceneCast() { sceneLookup.stop() }
 
+    func pressSceneCast(_ button: SceneButton) { sceneLookup.press(button) }
+
     /// The pause screen's stills, looked up once per title; its backdrop when there are none.
     func loadScenes() {
         guard scenes == nil, let core, let request, !request.isLive, core.settings.pauseScenes else { return }
@@ -786,6 +788,9 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
         updateDerivedState()
         trackStart(snapshot)
         if duration > 0 { saveProgress() }
+        if let request, let core, isActive {
+            sceneLookup.watch(request, core: core, isPlaying: !paused && !buffering && position > 0, duration: duration)
+        }
         if let request, request.tracksProgress, duration > 0, skipLoadedFor != request.id, let core {
             skipLoadedFor = request.id
             Task { @MainActor in
