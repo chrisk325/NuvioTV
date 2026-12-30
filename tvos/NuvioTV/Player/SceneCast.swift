@@ -4,7 +4,7 @@ import NuvioAether
 import NuvioShared
 import UIKit
 
-/// Finds who is in the paused scene for the pause screen (Android PlayerRuntimeControllerSceneCast):
+/// Finds who is in the paused scene, for the cards over the controls and on the pause screen (Android PlayerRuntimeControllerSceneCast):
 /// gets the server ready when a title plays, and on a pause has the shared core ask about the scene
 /// with pictures from the engine that plays.
 @MainActor
@@ -43,8 +43,6 @@ final class SceneCastLookup {
 
     /// Lets a pause or a seek settle, so the picture and its position belong together.
     private static let settle = 0.4
-    /// The shortest pauses cost the server nothing; the names can still be there when the pause screen comes up.
-    private static let askDelay = 1.0
     /// How long a video plays before the server is told, so that opening the wrong one asks nothing.
     private static let prepareDelay = 2.0
 
@@ -82,8 +80,6 @@ final class SceneCastLookup {
                   let url = URL(string: request.url) else { return }
             let now = spot()
             self.scene = Scene(request: request.id, second: Self.second(now.position))
-            await Self.sleep(Self.askDelay)
-            guard !Task.isCancelled else { return }
             // The same rule as the seek preview, which opens the stream a second time too.
             let mayReopen = core.settings.seekPreviews && request.usenetSource == nil
             let pause = Pause(finder: finder, at: Int64(now.position * 1000), length: Int64(now.duration * 1000)) {
@@ -271,6 +267,7 @@ enum SceneTile: Identifiable {
 }
 
 /// The pause screen takes its presses from the player, so this is moved by them rather than by focus.
+/// The cards over the controls share it, and the pause screen goes on where they were left.
 struct SceneCastSelection {
     /// What a press on the remote's centre did.
     enum Press {

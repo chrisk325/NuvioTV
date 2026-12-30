@@ -59,6 +59,8 @@ struct PlayerScreen: View {
     /// The pause screen is up.
     @State private var scenesShown = false
     @State private var castSelection = SceneCastSelection()
+    /// The remote is on the people in the scene, over the controls.
+    @State private var onCast = false
     /// The skip button has been up for a while without being used.
     @State private var skipExpired = false
     @State private var scrub: Double?
@@ -83,6 +85,14 @@ struct PlayerScreen: View {
     private var showsSkip: Bool {
         model.activeSkipSegment != nil && menu == nil && tray == nil && !scenesShown && !model.isStarting && !hasError
             && (controlsVisible || !skipExpired)
+    }
+    /// At its end a video stands still too: that is no pause.
+    private var hasEnded: Bool { model.duration > 0 && model.position >= model.duration - 1 }
+    /// Who is in the scene, over the controls as soon as the video is paused.
+    private var showsCast: Bool {
+        guard let cast = model.sceneCast, !cast.isEmpty else { return false }
+        return showsControls && model.isPaused && !model.isBuffering && !hasEnded && !isLive
+            && menu == nil && tray == nil && scrub == nil && !showsNext
     }
     private var showsNext: Bool { model.showNextPrompt && menu == nil && tray == nil && !scenesShown && !hasError && !model.isStarting }
 
@@ -110,8 +120,24 @@ struct PlayerScreen: View {
             .onExitCommand(perform: leave)
     }
 
-    private var watched: some View {
+    /// The cards of who is in the scene.
+    private var casting: some View {
         animated
+            .onChange(of: model.sceneCast == nil) { _, gone in
+                // Each scene opens on the first person in it.
+                if gone { castSelection = SceneCastSelection() }
+            }
+            .onChange(of: focus) { _, focus in
+                if focus == .sceneCast { onCast = true }
+            }
+            .onChange(of: showsCast) { _, shows in
+                // They went away under the remote.
+                if !shows, onCast { leaveCast(to: .timeline) }
+            }
+    }
+
+    private var watched: some View {
+        casting
             .onChange(of: model.isStarting) { _, starting in
                 if !starting && !hasError { showControls() }
             }
@@ -157,6 +183,7 @@ struct PlayerScreen: View {
             .animation(.linear(duration: model.isStarting ? 0.25 : 0.2), value: model.isStarting)
             .animation(Motion.playerFade, value: showsControls)
             .animation(Motion.skipFade, value: showsSkip)
+            .animation(.easeInOut(duration: showsCast ? 0.5 : 0.25), value: showsCast)
             .animation(.easeOut(duration: 0.26), value: showsNext)
             .animation(.easeInOut(duration: scenesShown ? 0.9 : 0.3), value: scenesShown)
             .animation(Motion.playerFade, value: model.autoSkipNotice)
@@ -200,6 +227,23 @@ struct PlayerScreen: View {
                 floating.padding(.bottom, 110).padding(.horizontal, CinemaPlayer.side)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .ignoresSafeArea()
+            }
+
+            if showsCast, let cast = model.sceneCast {
+                PauseSceneCast(state: cast, selection: castSelection, isFocused: onCast)
+                    .allowsHitTesting(false)
+                    .overlay {
+                        // Takes the presses for all of them.
+                        Button(action: pressCast) { Color.clear }
+                            .buttonStyle(InvisibleButtonStyle())
+                            .focused($focus, equals: .sceneCast)
+                            .onMoveCommand(perform: moveOnCast)
+                    }
+                    .padding(.trailing, CinemaPlayer.side)
+                    .padding(.bottom, 294)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
             }
 
             if let menu, showsControls {
@@ -273,6 +317,8 @@ struct PlayerScreen: View {
             floating.padding(.bottom, 30)
             HStack(alignment: .bottom, spacing: 40) {
                 CinemaTitle(model: model, request: current)
+                    // A long title ends before the cards.
+                    .frame(maxWidth: showsCast ? 1920 - 2 * CinemaPlayer.side - PauseSceneCast.width - 48 : nil, alignment: .leading)
                     .opacity(scrub == nil ? 1 : 0)
                     .animation(.linear(duration: 0.2), value: scrub == nil)
                 Spacer(minLength: 0)
@@ -293,7 +339,8 @@ struct PlayerScreen: View {
                 .frame(height: tray == nil ? 486 : 840)
                 .allowsHitTesting(false)
         }
-        .disabled(menu != nil)
+        // On the cards every direction is theirs.
+        .disabled(menu != nil || onCast)
         .ignoresSafeArea()
     }
 
@@ -304,7 +351,8 @@ struct PlayerScreen: View {
                     .focused($focus, equals: .control(button))
                     .onMoveCommand { direction in
                         if direction == .down { move(to: .timeline) }
-                        if direction == .up, showsNext { move(to: .next) } else if direction == .up, showsSkip { move(to: .skip) }
+                        guard direction == .up else { return }
+                        if showsCast { enterCast() } else if showsNext { move(to: .next) } else if showsSkip { move(to: .skip) }
                     }
             }
         }
@@ -363,13 +411,14 @@ struct PlayerScreen: View {
     /// The skip button and the next episode, above the controls or alone at the bottom.
     private var floating: some View {
         HStack(alignment: .bottom) {
-            if showsSkip, showsNext { skipButton }
+            // It steps aside for what stands on the right.
+            if showsSkip, showsNext || showsCast { skipButton }
             Spacer(minLength: 0)
             if showsNext {
                 CinemaNextCard(model: model, autoPlays: app.settings.autoPlayNextEpisode, focus: $focus)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 420)),
                                             removal: .opacity.combined(with: .offset(x: 420))))
-            } else if showsSkip {
+            } else if showsSkip, !showsCast {
                 skipButton
             }
         }
@@ -459,6 +508,7 @@ struct PlayerScreen: View {
         tray = nil
         scenesShown = false
         controlsVisible = false
+        onCast = false
         scrub = nil
         restTask?.cancel()
         focus = .errorBack
@@ -491,6 +541,7 @@ struct PlayerScreen: View {
 
     private func showControls() {
         scenesShown = false
+        onCast = false
         controlsVisible = true
         move(to: .timeline)
         rest()
@@ -499,6 +550,7 @@ struct PlayerScreen: View {
     private func hideControls() {
         hideTask?.cancel()
         controlsVisible = false
+        onCast = false
         tray = nil
         person = nil
         preview.close()
@@ -506,18 +558,16 @@ struct PlayerScreen: View {
     }
 
     /// How long the paused player is left alone before the pause screen comes up.
-    private static let pauseScreenDelay = 3.0
+    private static let pauseScreenDelay = 10.0
 
     /// Whether something is open or going on that the pause screen would cover.
     private var holdsPauseScreen: Bool {
-        // At its end a video stands still too.
-        let ended = model.duration > 0 && model.position >= model.duration - 1
-        return ended || menu != nil || tray != nil || person != nil || scrub != nil
+        hasEnded || menu != nil || tray != nil || person != nil || scrub != nil
             || model.fallbackMessage != nil || model.isStarting || hasError
     }
 
     /// The remote was used: the controls stay for five more seconds; paused, they give way to the
-    /// pause screen after three.
+    /// pause screen after ten.
     private func rest() {
         hideTask?.cancel()
         restTask?.cancel()
@@ -533,8 +583,6 @@ struct PlayerScreen: View {
                     guard !Task.isCancelled, model.isPaused else { return }
                     alone = holdsPauseScreen ? 0 : alone + 0.25
                 }
-                // Each pause screen opens on the first person in the scene.
-                castSelection = SceneCastSelection()
                 scenesShown = true
                 hideControls()
             }
@@ -569,6 +617,8 @@ struct PlayerScreen: View {
             rest()
         } else if scenesShown {
             showControls()
+        } else if onCast {
+            leaveCast(to: .timeline)
         } else if showsNext && !controlsVisible {
             model.nextPromptDismissed = true
         } else if showsControls && !model.isPaused {
@@ -582,15 +632,56 @@ struct PlayerScreen: View {
 
     private func pressWhileHidden() {
         guard !model.isStarting else { return }
-        if scenesShown {
-            switch castSelection.press(model.sceneCast) {
-            case .unused: break
-            case .used: return
-            case .button(let button): return model.pressSceneCast(button)
-            case .pick(let card, let person): return model.pickSceneCast(card, person)
-            }
-        }
+        if scenesShown, usedByCast() { return }
         showControls()
+    }
+
+    /// A press on the people in the scene; false when it does nothing there.
+    private func usedByCast() -> Bool {
+        switch castSelection.press(model.sceneCast) {
+        case .unused: return false
+        case .used: break
+        case .button(let button): model.pressSceneCast(button)
+        case .pick(let card, let person): model.pickSceneCast(card, person)
+        }
+        return true
+    }
+
+    /// Left and right go along the people in the scene, up and down through what their card offers;
+    /// false when there is nothing that way.
+    private func movedOnCast(_ direction: MoveCommandDirection) -> Bool {
+        switch direction {
+        case .left, .right: return castSelection.move(forward: direction == .right, model.sceneCast)
+        case .up, .down: return castSelection.step(down: direction == .down, model.sceneCast)
+        default: return false
+        }
+    }
+
+    // Over the controls the cards do what they do on the pause screen; down goes back to the buttons.
+
+    private func enterCast() {
+        onCast = true
+        move(to: .sceneCast)
+    }
+
+    private func leaveCast(to target: PlayerFocus) {
+        onCast = false
+        if showsControls { move(to: target) }
+    }
+
+    private func pressCast() {
+        if usedByCast() { return rest() }
+        // The cards go away with the pause.
+        leaveCast(to: .timeline)
+        model.togglePause()
+    }
+
+    private func moveOnCast(_ direction: MoveCommandDirection) {
+        if !movedOnCast(direction) {
+            if direction == .down { leaveCast(to: .control(buttons[0])) }
+            if direction == .up, showsSkip { leaveCast(to: .skip) }
+        }
+        rest()
     }
 
     private func pressTimeline() {
@@ -605,15 +696,8 @@ struct PlayerScreen: View {
     private func moveWhileHidden(_ direction: MoveCommandDirection) {
         guard !model.isStarting, !hasError else { return }
         if scenesShown {
-            // Left and right go along the people in the scene, up and down through what their card
-            // offers; anything else brings the controls back.
-            let used: Bool
-            switch direction {
-            case .left, .right: used = castSelection.move(forward: direction == .right, model.sceneCast)
-            case .up, .down: used = castSelection.step(down: direction == .down, model.sceneCast)
-            default: used = false
-            }
-            if !used { showControls() }
+            // What the people in the scene have no use for brings the controls back.
+            if !movedOnCast(direction) { showControls() }
             return
         }
         if isLive {

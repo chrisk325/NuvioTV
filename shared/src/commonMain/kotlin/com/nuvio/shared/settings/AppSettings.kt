@@ -92,7 +92,7 @@ class AppSettings(private val store: KeyValueStore) {
         get() = bool("aether.toneMap", false)
         set(value) = put("aether.toneMap", value)
 
-    /** Paused for three seconds: the pause screen with what is being watched (Android pause_overlay_enabled). */
+    /** Paused for ten seconds: the pause screen with what is being watched (Android pause_overlay_enabled). */
     var pauseOverlay: Boolean
         get() = bool("player.pauseOverlay", true)
         set(value) = put("player.pauseOverlay", value)
@@ -103,7 +103,7 @@ class AppSettings(private val store: KeyValueStore) {
         set(value) = put("player.pauseScenes", value)
 
     /**
-     * The pause screen shows who is in the paused scene (Android pause_scene_cast_enabled), which
+     * The player's controls and the pause screen show who is in the paused scene (Android pause_scene_cast_enabled), which
      * tells the XrayDB server what starts and sends it pictures of the scene. Only while [pauseOverlay] is on.
      */
     var pauseSceneCast: Boolean

@@ -29,6 +29,8 @@ enum PlayerTray: String, CaseIterable, Hashable {
 enum PlayerFocus: Hashable {
     /// Holds focus while the controls are hidden.
     case catcher
+    /// Who is in the paused scene, over the controls.
+    case sceneCast
     case timeline
     case control(PlayerControl)
     case tray(PlayerTray)

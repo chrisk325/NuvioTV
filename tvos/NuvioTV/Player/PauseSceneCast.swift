@@ -9,6 +9,8 @@ struct PauseSceneCast: View {
 
     let state: SceneCastState
     let selection: SceneCastSelection
+    /// Whether the remote is on the cards; always so on the pause screen.
+    var isFocused = true
 
     var body: some View {
         let tiles = selection.tiles(state)
@@ -26,22 +28,23 @@ struct PauseSceneCast: View {
                     Spacer(minLength: 0)
                     // Up from the cards leads here.
                     if let button = selection.member(state)?.buttons.first {
-                        SceneCardButton(text: button.name, isSelected: selection.isOnButton(state))
+                        SceneCardButton(text: button.name, isSelected: isFocused && selection.isOnButton(state))
                             .id(button.name)
                             .transition(.opacity)
                     }
                 }
                 .frame(height: 52)
+                .sceneShade()
                 // Why there is only the cast to show.
                 if state.inScene.isEmpty, !state.searching, let reason = state.heading {
-                    Text(reason).font(.system(size: 26, weight: .medium)).opacity(0.7).lineLimit(2)
+                    Text(reason).font(.system(size: 26, weight: .medium)).opacity(0.7).lineLimit(2).sceneShade()
                 }
             }
             .padding(.leading, 8)
             if let shown = selection.shown(state) { card(shown) }
             row(tiles, selected: selected)
             if showsScene, let credit = state.credit {
-                Text(credit).font(.system(size: 20, weight: .medium)).opacity(0.55).lineLimit(1).padding(.leading, 8)
+                Text(credit).font(.system(size: 20, weight: .medium)).opacity(0.55).lineLimit(1).padding(.leading, 8).sceneShade()
             }
         }
         .frame(width: Self.width, alignment: .leading)
@@ -60,7 +63,7 @@ struct PauseSceneCast: View {
         let doubt = option == nil ? shown.doubt : nil
         return ZStack {
             if let doubt {
-                SceneDoubtCard(doubt: doubt, option: selection.selectedRow(state)).id(shown.key).transition(.opacity)
+                SceneDoubtCard(doubt: doubt, option: isFocused ? selection.selectedRow(state) : -1).id(shown.key).transition(.opacity)
             } else {
                 ScenePersonCard(person: option ?? shown.person, titleTmdbId: state.titleTmdbId).transition(.opacity)
             }
@@ -85,7 +88,7 @@ struct PauseSceneCast: View {
                     ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
                         SceneCastTile(title: title(tile), subtitle: subtitle(tile), photo: tile.person?.person.photo,
                                       unknown: tile.person?.person.photo == nil ? tile.person?.doubt : nil,
-                                      isToggle: tile.person == nil, isSelected: index == selected)
+                                      isToggle: tile.person == nil, isSelected: isFocused && index == selected)
                             .id(tile.id)
                             .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
@@ -118,6 +121,11 @@ struct PauseSceneCast: View {
         let count = selection.wholeCast ? state.inScene.count : state.cast.count
         return count == 1 ? "1 person" : "\(count) people"
     }
+}
+
+private extension View {
+    /// Keeps words without glass behind them readable over a bright picture.
+    func sceneShade() -> some View { shadow(color: .black.opacity(0.7), radius: 8, y: 1) }
 }
 
 /// One person at length: photo, role, birthday and what else they are known for.

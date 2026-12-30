@@ -46,11 +46,15 @@ class SceneCastTest {
     private val cutOuts = mutableListOf<Pair<String, SceneFaceBox>>()
     private var closed = false
 
+    private var castsAsked = 0
     private val people = object : ScenePeople {
         override suspend fun ids() = SceneIds(imdbId = "tt1520211", tmdbId = 1402, tvdbId = 153021)
-        override suspend fun cast(ids: SceneIds) = listOf(
-            MetaCastMember("Scott Wilson", "Hershel Greene", "https://tmdb/wilson.jpg", 6804),
-            MetaCastMember("Lauren Cohan", "Maggie Greene", "https://tmdb/cohan.jpg", 1))
+        override suspend fun cast(ids: SceneIds): List<MetaCastMember> {
+            castsAsked += 1
+            return listOf(
+                MetaCastMember("Scott Wilson", "Hershel Greene", "https://tmdb/wilson.jpg", 6804),
+                MetaCastMember("Lauren Cohan", "Maggie Greene", "https://tmdb/cohan.jpg", 1))
+        }
         override suspend fun find(name: String): MetaCastMember? = null
     }
 
@@ -99,6 +103,16 @@ class SceneCastTest {
         // Numbers, not text: the server leaves anything else out.
         assertFalse(question.getValue("length").jsonPrimitive.isString)
         assertFalse("at" in question || "pictures" in question)
+    }
+
+    @Test
+    fun theCastIsReadyBeforeAnybodyPauses() = runTest {
+        val finder = finder(200 to "{}", 200 to "{}")
+        finder.getReady(1_865_000L)
+        assertEquals(1, castsAsked)
+        finder.find()
+        assertEquals(1, castsAsked)
+        assertEquals(2, states.first().cast.size)
     }
 
     @Test
