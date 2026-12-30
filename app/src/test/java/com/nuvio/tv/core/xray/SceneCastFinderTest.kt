@@ -18,6 +18,7 @@ class SceneCastFinderTest {
     private val asked = mutableListOf<Pair<String, JsonObject>>()
     private val states = mutableListOf<SceneCastState>()
     private val framesAsked = mutableListOf<Pair<Long, Int>>()
+    private val cutOuts = mutableListOf<Pair<List<Byte>, List<Int>>>()
 
     private val people = object : ScenePeople {
         override suspend fun ids(title: SceneTitle) = AioIds(imdbId = "tt1520211", tmdbId = 1402, tvdbId = 153021)
@@ -45,7 +46,10 @@ class SceneCastFinderTest {
             left.removeAt(0)
         }
         val title = SceneTitle(isMovie = false, id = "tt1520211", season = 3, episode = 4)
-        return SceneCastFinder(title, language = "en", client = client, people = people)
+        return SceneCastFinder(title, language = "en", client = client, people = people) { jpeg, box ->
+            cutOuts += jpeg.toList() to box
+            byteArrayOf(9)
+        }
     }
 
     private suspend fun SceneCastFinder.find(pressed: SceneButton? = null) =
@@ -145,9 +149,42 @@ class SceneCastFinderTest {
         assertEquals("5f0c", asked[2].second["report"]?.jsonPrimitive?.content)
         assertEquals(listOf("300.0"), asked[2].second.seconds())
         assertEquals(1, framesAsked.size)
-        // The cards stay until the new answer replaces them.
-        assertEquals(1, states.first().inScene.size)
+        // The face stays, at once and after the answer, with the others it could be.
+        assertEquals(listOf(listOf<Byte>(1, 2, 3) to listOf(652, 151, 57, 146)), cutOuts)
+        for (state in listOf(states.first(), states.last())) {
+            val card = state.inScene.single()
+            assertEquals(listOf("Lauren Cohan"), card.doubt?.options?.map { it.name })
+            assertEquals(listOf<Byte>(9), card.doubt?.cutOut?.toList())
+        }
+        assertNull(states.last().heading)
+    }
+
+    @Test
+    fun aRejectedNameDoesNotComeBackForThatFace() = runTest {
+        val finder = finder(
+            200 to """{"cards": [$WILSON]}""",
+            200 to """{"cards": [$WILSON]}""",
+        )
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
+        assertEquals(listOf("Lauren Cohan"), states.last().inScene.single().doubt?.options?.map { it.name })
+    }
+
+    @Test
+    fun somebodyWhoseFaceIsNotInThePictureJustLeaves() = runTest {
+        val nearby = WILSON.replace("\"box\": [652, 151, 57, 146],", "")
+        val finder = finder(200 to """{"cards": [$nearby]}""", 200 to """{"cards": []}""")
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
         assertTrue(states.last().inScene.isEmpty())
+        assertTrue(cutOuts.isEmpty())
+    }
+
+    @Test
+    fun theFaceIsCutOutWithSomeRoomAndInsideThePicture() {
+        assertEquals(Triple(425, 300, 300), faceSquare(1000, 1000, listOf(525, 350, 100, 200)))
+        assertEquals(Triple(0, 0, 150), faceSquare(1000, 1000, listOf(0, 0, 50, 100)))
+        assertEquals(Triple(152, 0, 720), faceSquare(1280, 720, listOf(200, 100, 400, 900)))
     }
 
     @Test

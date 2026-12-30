@@ -39,6 +39,8 @@ internal data class XrayCard(
     val picture: String? = null,
     val line: String? = null,
     val tmdbId: Int? = null,
+    /** Where the face is in the paused picture: left, top, width and height, in thousandths of it. */
+    val box: List<Int>? = null,
     val open: XrayOpenCard? = null,
     val buttons: List<SceneButton> = emptyList(),
 )
@@ -193,6 +195,7 @@ private fun JsonObject.cards(server: String): List<XrayCard> = array("cards").ma
         picture = card.picture(server),
         line = card.text("line"),
         tmdbId = (card["ids"] as? JsonObject)?.text("Tmdb")?.toIntOrNull(),
+        box = card.array("box").mapNotNull { (it as? JsonPrimitive)?.doubleOrNull?.toInt() }.takeIf { it.size == 4 },
         open = (card["open"] as? JsonObject)?.let {
             XrayOpenCard(heading = it.text("heading"), picture = it.picture(server), cards = it.cards(server))
         },

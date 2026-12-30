@@ -123,7 +123,7 @@ internal class SceneCastSelection {
         val tiles = tiles(state)
         if (tiles.isEmpty()) return false
         val person = tiles[selectedIndex(state)].person
-        val options = person?.doubt?.shownOptions.orEmpty()
+        val options = person?.doubt?.options.orEmpty()
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (tiles.size < 2) return false
@@ -171,7 +171,7 @@ internal class SceneCastSelection {
     /** The one of a doubtful face's people with the white edge, or [ON_BUTTON]. */
     fun selectedRow(state: SceneCastState): Int {
         val person = tiles(state).getOrNull(selectedIndex(state))?.person ?: return 0
-        val last = person.doubt?.shownOptions.orEmpty().lastIndex.coerceAtLeast(0)
+        val last = person.doubt?.options.orEmpty().lastIndex.coerceAtLeast(0)
         return row.coerceIn(if (person.buttons.isEmpty()) 0 else ON_BUTTON, last)
     }
 
@@ -187,7 +187,7 @@ internal class SceneCastSelection {
 
     /** The person a doubtful face could be who is introduced at length, after OK on them. */
     fun openedOption(state: SceneCastState): MetaCastMember? =
-        if (optionOpen) shown(state)?.doubt?.shownOptions?.getOrNull(selectedRow(state)) else null
+        if (optionOpen) shown(state)?.doubt?.options?.getOrNull(selectedRow(state)) else null
 
     fun people(state: SceneCastState): List<ScenePerson?> = tiles(state).map { it.person }
 
@@ -206,8 +206,8 @@ internal class SceneCastSelection {
     }
 }
 
-/** As many as fit beside the face. */
-private val SceneDoubt.shownOptions: List<MetaCastMember> get() = options.take(3)
+/** How many names fit beside the face; with more they move along with the remote. */
+private const val DOUBT_OPTIONS_SHOWN = 3
 
 /**
  * Who is in the paused scene, on glass cards beside the title's details. The person the remote is on
@@ -283,7 +283,11 @@ internal fun PauseSceneCast(
                             selected = index == selected,
                             backdrop = backdrop
                         ) {
-                            PersonPhoto(tile.person.photo, Modifier.fillMaxSize())
+                            if (tile.doubt != null && tile.person.photo == null) {
+                                UnknownFace(tile.doubt)
+                            } else {
+                                PersonPhoto(tile.person.photo, Modifier.fillMaxSize())
+                            }
                         }
                     } else {
                         CastTile(
@@ -347,7 +351,8 @@ private fun SceneCastCard(
 /** A face from the scene, large, beside the people it could be: faces are compared, not names. */
 @Composable
 private fun DoubtCard(doubt: SceneDoubt, option: Int) {
-    val options = doubt.shownOptions
+    val options = doubt.options
+    val first = (option - 1).coerceIn(0, (options.size - DOUBT_OPTIONS_SHOWN).coerceAtLeast(0))
     val photoSize = if (options.size > 2) 32.dp else 42.dp
     Row(
         modifier = Modifier
@@ -356,7 +361,7 @@ private fun DoubtCard(doubt: SceneDoubt, option: Int) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         PersonPhoto(
-            url = doubt.face,
+            url = doubt.face ?: doubt.cutOut,
             alignment = Alignment.Center,
             modifier = Modifier
                 .size(144.dp)
@@ -364,20 +369,26 @@ private fun DoubtCard(doubt: SceneDoubt, option: Int) {
         )
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CardText(
-                text = doubt.heading ?: stringResource(R.string.scene_cast_could_be),
-                size = 14,
-                weight = FontWeight.SemiBold,
-                alpha = 0.8f,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-            options.forEachIndexed { index, person ->
+            Row(modifier = Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                CardText(
+                    text = doubt.heading ?: stringResource(R.string.scene_cast_could_be),
+                    size = 14,
+                    weight = FontWeight.SemiBold,
+                    alpha = 0.8f,
+                    modifier = Modifier.weight(1f)
+                )
+                // Says that there are more below.
+                if (options.size > DOUBT_OPTIONS_SHOWN) {
+                    CardText("${option.coerceAtLeast(0) + 1}/${options.size}", size = 11, alpha = 0.55f)
+                }
+            }
+            options.drop(first).take(DOUBT_OPTIONS_SHOWN).forEachIndexed { place, person ->
                 val shape = RoundedCornerShape(13.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(
-                            if (index == option) {
+                            if (first + place == option) {
                                 Modifier
                                     .background(Color.White.copy(alpha = 0.12f), shape)
                                     .border(2.dp, Color.White, shape)
@@ -402,6 +413,16 @@ private fun DoubtCard(doubt: SceneDoubt, option: Int) {
                 }
             }
         }
+    }
+}
+
+/** A face the app cut out itself: darkened, with a "?" over it, as the server draws its own. */
+@Composable
+private fun UnknownFace(doubt: SceneDoubt) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        PersonPhoto(doubt.face ?: doubt.cutOut, Modifier.fillMaxSize(), Alignment.Center)
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
+        CardText("?", size = 30, weight = FontWeight.Bold)
     }
 }
 
@@ -498,7 +519,8 @@ private fun CastTile(
 
 @Composable
 private fun PersonPhoto(
-    url: String?,
+    /** An address, or a picture itself. */
+    url: Any?,
     modifier: Modifier,
     // Faces are in the upper part of a portrait.
     alignment: Alignment = Alignment.TopCenter
@@ -510,7 +532,7 @@ private fun PersonPhoto(
             tint = Color.White.copy(alpha = 0.55f),
             modifier = Modifier.size(28.dp)
         )
-        if (!url.isNullOrBlank()) {
+        if (url != null && url != "") {
             AsyncImage(
                 model = url,
                 contentDescription = null,
