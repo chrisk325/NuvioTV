@@ -1659,7 +1659,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                             tryShowParentalGuide()
                             emitScrobbleStart()
                         } else {
-                            if (userPausedManually) schedulePauseOverlay() else cancelPauseOverlay()
+                            // The system's media controls pause without the remote's button.
+                            if (userPausedManually || !playWhenReady) schedulePauseOverlay() else cancelPauseOverlay()
                             if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
                                 stopProgressUpdates()
                             }
@@ -1700,6 +1701,8 @@ internal fun PlayerRuntimeController.initializePlayer(
                         hasRenderedFirstFrame = true
                         if (liveTvPlayback) reportLiveTvStart()
                         if (isFirstFrame) recordPlayedRelease()
+                        // Rebuilt while paused, such as after a while in the background.
+                        if (isFirstFrame && userPausedManually) schedulePauseOverlay()
                         mediaSourceFactory.unlockStartupPrefetch()
                         if (isFirstFrame && _uiState.value.postPlayDismissedForCurrentEpisode) {
                             _uiState.update { it.copy(postPlayDismissedForCurrentEpisode = false) }

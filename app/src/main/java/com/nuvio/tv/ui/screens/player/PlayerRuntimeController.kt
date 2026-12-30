@@ -716,7 +716,9 @@ class PlayerRuntimeController(
     internal var delayMpvResumeSeekUntilVideoTrack: Boolean = false
     internal var mpvDelayStartAfterAfrSwitch: Boolean = false
     internal var pauseOverlayJob: Job? = null
-    internal val pauseOverlayDelayMs = 10_000L
+    internal val pauseOverlayDelayMs = 3_000L
+    /** How long the paused player has been left alone; every key starts it over. */
+    internal var pauseOverlayIdleMs = 0L
     internal var pauseScenesJob: Job? = null
     internal var pauseScenesRequested: Boolean = false
     internal var sceneCastJob: Job? = null

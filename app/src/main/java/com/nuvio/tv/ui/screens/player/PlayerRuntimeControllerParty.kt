@@ -228,6 +228,8 @@ private fun PlayerRuntimeController.applyPartyPaused(paused: Boolean, force: Boo
             stopProgressUpdates()
             stopWatchProgressSaving()
             emitPauseScrobbleForCurrentProgress()
+            // ExoPlayer says so itself.
+            schedulePauseOverlay()
         }
     } else {
         userPausedManually = false
