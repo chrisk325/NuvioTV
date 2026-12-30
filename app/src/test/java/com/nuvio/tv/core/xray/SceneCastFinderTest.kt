@@ -5,6 +5,7 @@ import com.nuvio.tv.domain.model.MetaCastMember
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -66,6 +67,8 @@ class SceneCastFinderTest {
         assertEquals("3", question["season"].toString())
         assertEquals("4", question["episode"].toString())
         assertEquals(1865.0, question["length"]?.jsonPrimitive?.content?.toDouble())
+        // Numbers, not text: the server leaves anything else out.
+        assertFalse(question.getValue("length").jsonPrimitive.isString)
         assertFalse("at" in question)
         assertFalse("pictures" in question)
     }
@@ -81,6 +84,7 @@ class SceneCastFinderTest {
 
         assertEquals(listOf(300_000L to 1600, 296_000L to 1280, 304_000L to 1280), framesAsked)
         assertNull(asked[0].second.seconds())
+        assertTrue(asked.all { it.second.getValue("at").toString() == "300.0" })
         assertEquals(listOf("300.0"), asked[1].second.seconds())
         // Each with the second it really shows, and one that could not be taken without an image.
         assertEquals(listOf("300.0", "295.5", "304.0"), asked[2].second.seconds())
@@ -168,6 +172,51 @@ class SceneCastFinderTest {
         finder.find()
         finder.find(pressed = states.last().inScene.single().buttons.single())
         assertEquals(listOf("Lauren Cohan"), states.last().inScene.single().doubt?.options?.map { it.name })
+    }
+
+    /** The face is not Scott Wilson, and then the server thinks of the two in [DOUBT]. */
+    private suspend fun findWithANewGuess(vararg later: Pair<Int, String>): Pair<SceneCastFinder, ScenePerson> {
+        val doubt = DOUBT.replaceFirst("\"line\"", "\"box\": [652, 151, 57, 146], \"line\"")
+        val finder = finder(200 to """{"cards": [$WILSON]}""", 200 to """{"cards": [$doubt]}""", *later)
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
+        return finder to states.last().inScene.single()
+    }
+
+    @Test
+    fun pickingOneOfTheServersOwnReportsNothing() = runTest {
+        val (finder, card) = findWithANewGuess()
+        assertNull(finder.pick(card, MetaCastMember("Lauren Cohan")))
+    }
+
+    @Test
+    fun pickingSomebodyElseReportsTheGuess() = runTest {
+        val (finder, card) = findWithANewGuess(200 to """{"cards": []}""")
+        val report = finder.pick(card, MetaCastMember("Emily Kinney"))
+        finder.find(pressed = report)
+        assertEquals("77aa", asked.last().second["report"]?.jsonPrimitive?.content)
+        // The names stay where they were.
+        assertEquals(card.doubt?.options, states.last().inScene.single().doubt?.options)
+        assertNull(finder.pick(card, MetaCastMember("Emily Kinney")))
+    }
+
+    @Test
+    fun aReportThatDidNotArriveGoesAlongLater() = runTest {
+        val finder = finder(
+            200 to """{"cards": [$WILSON]}""",
+            500 to "", 500 to "",
+            200 to """{"cards": []}""", 200 to """{"cards": []}""",
+        )
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
+        finder.find(pressed = SceneButton("None of them", JsonObject(mapOf("report" to JsonPrimitive("77aa")))))
+        assertEquals(listOf("5f0c", "77aa"), asked.takeLast(2).map { it.second["report"]?.jsonPrimitive?.content })
+    }
+
+    @Test
+    fun aVideoTheServerCannotPlaceIsNotAskedAbout() = runTest {
+        finder().prepare(45_000L)
+        assertTrue(asked.isEmpty())
     }
 
     @Test

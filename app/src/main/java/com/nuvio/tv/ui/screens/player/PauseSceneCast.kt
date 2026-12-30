@@ -118,7 +118,9 @@ internal class SceneCastSelection {
         isRepeat: Boolean,
         state: SceneCastState,
         isRtl: Boolean,
-        onButton: (SceneButton) -> Unit
+        onButton: (SceneButton) -> Unit,
+        /** Somebody picked among those a face could be. */
+        onPick: (ScenePerson, MetaCastMember) -> Unit
     ): Boolean {
         val tiles = tiles(state)
         if (tiles.isEmpty()) return false
@@ -150,7 +152,11 @@ internal class SceneCastSelection {
                         leaveCard()
                         onButton(it)
                     }
-                    options.isNotEmpty() -> if (!isRepeat) optionOpen = !optionOpen
+                    options.isNotEmpty() -> if (!isRepeat) {
+                        optionOpen = !optionOpen
+                        val picked = options.getOrNull(selectedRow(state))
+                        if (optionOpen && person != null && picked != null) onPick(person, picked)
+                    }
                     person != null -> return false
                     !isRepeat -> {
                         wholeCast = !wholeCast

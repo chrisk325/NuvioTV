@@ -965,7 +965,8 @@ fun PlayerScreen(
                             isRepeat = keyEvent.nativeKeyEvent.repeatCount > 0,
                             state = uiState.sceneCast,
                             isRtl = isRtl,
-                            onButton = viewModel.controller::pressSceneCastButton
+                            onButton = viewModel.controller::pressSceneCastButton,
+                            onPick = viewModel.controller::pickSceneCast
                         )
                         if (usedByCards) {
                             return@onKeyEvent true
