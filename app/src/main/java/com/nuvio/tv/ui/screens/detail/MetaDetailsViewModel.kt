@@ -206,6 +206,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var trailerFetchJob: Job? = null
     private var themeMusicJob: Job? = null
     private var themeMusicRequested = false
+    private var pageLeft = false
 
     /** True from the start of the theme lookup until the theme has had its turn; a trailer with sound waits for it. */
     private val themeMusicBusy = MutableStateFlow(false)
@@ -486,6 +487,7 @@ class MetaDetailsViewModel @Inject constructor(
             is MetaDetailsEvent.OnShowMessage -> showMessage(event.message, event.isError)
             MetaDetailsEvent.OnClearMessage -> clearMessage()
             MetaDetailsEvent.OnLifecyclePause -> handleLifecyclePause()
+            MetaDetailsEvent.OnLifecycleResume -> handleLifecycleResume()
         }
     }
 
@@ -3341,7 +3343,7 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
-    /** Looks the theme up once per visit; a title opened with its trailer already audible has none. */
+    /** Looks the theme up once each time the page is shown; a title opened with its trailer already audible has none. */
     private fun fetchThemeMusic(meta: Meta) {
         if (themeMusicRequested || (trailerHandoffActive && !_uiState.value.isTrailerMuted)) return
         themeMusicRequested = true
@@ -3391,7 +3393,7 @@ class MetaDetailsViewModel @Inject constructor(
         if (meta == null) stopThemeMusic() else startThemeMusic(meta)
     }
 
-    /** Ends the theme for this visit, because something else took over. */
+    /** Ends the theme until the page is left and returned to, because something else took over. */
     fun stopThemeMusic() {
         themeMusicRequested = true
         themeMusicJob?.cancel()
@@ -3450,7 +3452,25 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /** Coming back to the page, from a stream or from outside the app, plays its theme again. */
+    private fun handleLifecycleResume() {
+        if (!pageLeft) return
+        pageLeft = false
+        val state = _uiState.value
+        if ((state.isTrailerPlaying || state.isBackgroundTrailerPlaying) && !state.isTrailerMuted) return
+        val meta = state.meta ?: _knownDetails.value.takeUnless { isServerItem }
+        if (meta == null) {
+            // Asked for once the details are here.
+            themeMusicRequested = false
+            return
+        }
+        themeMusicRequested = true
+        themeMusicBusy.value = true
+        startThemeMusic(meta)
+    }
+
     private fun handleLifecyclePause() {
+        pageLeft = true
         stopThemeMusic()
         idleTimerJob?.cancel()
         isPlayButtonFocused = false

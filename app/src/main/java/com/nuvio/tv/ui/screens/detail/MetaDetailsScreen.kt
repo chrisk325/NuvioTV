@@ -649,6 +649,7 @@ internal fun MetaDetailsScreen(
                     viewModel.onEvent(MetaDetailsEvent.OnLifecyclePause)
                 }
                 Lifecycle.Event.ON_RESUME -> {
+                    viewModel.onEvent(MetaDetailsEvent.OnLifecycleResume)
                     if (playOnLoad && playOnLoadHandoffDispatched.value) {
                         playOnLoadReturnObserved.value = true
                     }

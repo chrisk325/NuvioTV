@@ -139,4 +139,5 @@ sealed class MetaDetailsEvent {
     data class OnShowMessage(val message: String, val isError: Boolean) : MetaDetailsEvent()
     data object OnClearMessage : MetaDetailsEvent()
     data object OnLifecyclePause : MetaDetailsEvent()
+    data object OnLifecycleResume : MetaDetailsEvent()
 }
