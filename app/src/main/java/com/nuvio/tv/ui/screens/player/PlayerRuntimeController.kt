@@ -724,6 +724,10 @@ class PlayerRuntimeController(
     internal var sceneCastFinderTitle: com.nuvio.tv.core.xray.SceneTitle? = null
     /** The title and second whose people the pause screen has, so that they are not looked up twice. */
     internal var sceneCastFoundFor: Pair<com.nuvio.tv.core.xray.SceneTitle?, Long>? = null
+    /** Where the scene on the cards is paused, and how long the video is. */
+    internal var sceneCastPausedAt: Pair<Long, Long>? = null
+    /** The title the server was told about when it started. */
+    internal var sceneCastPreparedFor: Triple<String?, Int?, Int?>? = null
     internal val seekProgressSyncDebounceMs = 700L
     internal val audioDelayUs = AtomicLong(0L)
     internal val subtitleDelayUs = AtomicLong(0L)
@@ -918,6 +922,7 @@ class PlayerRuntimeController(
         observeDeviceLocalReleaseDecoderOnBackground()
         observePlayerStatsHud()
         observeStreamDelayTrackSelection()
+        prepareSceneCastWhenPlaying()
     }
 
     // The stream delay hint can be scoped to a language: re-apply it whenever the selected tracks change.

@@ -960,7 +960,14 @@ fun PlayerScreen(
 
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     if (uiState.showPauseOverlay) {
-                        if (sceneCastSelection.onKey(keyEvent.nativeKeyEvent.keyCode, uiState.sceneCast, isRtl)) {
+                        val usedByCards = sceneCastSelection.onKey(
+                            keyCode = keyEvent.nativeKeyEvent.keyCode,
+                            isRepeat = keyEvent.nativeKeyEvent.repeatCount > 0,
+                            state = uiState.sceneCast,
+                            isRtl = isRtl,
+                            onButton = viewModel.controller::pressSceneCastButton
+                        )
+                        if (usedByCards) {
                             return@onKeyEvent true
                         }
                         when (keyEvent.nativeKeyEvent.keyCode) {

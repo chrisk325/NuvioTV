@@ -1,12 +1,16 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.core.aiometadata.AioIds
+import com.nuvio.tv.core.xray.SceneButton
 import com.nuvio.tv.core.xray.SceneCastFinder
 import com.nuvio.tv.core.xray.SceneCastState
 import com.nuvio.tv.core.xray.SceneTitle
 import com.nuvio.tv.core.xray.isSceneCastServerAvailable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -18,6 +22,28 @@ private const val SCENE_FRAME_SETTLE_MS = 400L
  * the names are still there by the time the pause screen comes up.
  */
 private const val SCENE_ASK_DELAY_MS = 3_000L
+
+/** How long a video plays before the server is told, so that opening the wrong one asks nothing. */
+private const val SCENE_PREPARE_DELAY_MS = 2_000L
+
+/** Lets the server get ready for what is playing, once for each film or episode. */
+internal fun PlayerRuntimeController.prepareSceneCastWhenPlaying() {
+    if (!isSceneCastServerAvailable) return
+    scope.launch {
+        _uiState
+            .map { it.isPlaying && !it.isLive && it.pauseOverlayEnabled && it.pauseSceneCastEnabled }
+            .distinctUntilChanged()
+            .collectLatest { playing ->
+                if (!playing) return@collectLatest
+                delay(SCENE_PREPARE_DELAY_MS)
+                val title = Triple(contentId, currentSeason, currentEpisode)
+                val lengthMs = currentPlaybackDurationMs()
+                if (sceneCastPreparedFor == title || lengthMs <= 0L) return@collectLatest
+                currentSceneCastFinder()?.prepare(lengthMs)
+                sceneCastPreparedFor = title
+            }
+    }
+}
 
 /**
  * Finds out who is in the paused scene, for the cards on the pause screen. Called whenever the pause
@@ -42,24 +68,44 @@ internal fun PlayerRuntimeController.findSceneCast() {
         sceneCastFoundFor = null
         _uiState.update { it.copy(sceneCast = SceneCastState()) }
         if (finder == null) return@launch
+        delay(SCENE_ASK_DELAY_MS)
+        sceneCastPausedAt = atMs to lengthMs
+        askSceneCast(finder, atMs, lengthMs, pressed = null)
+        sceneCastFoundFor = scene
+    }
+}
 
-        val frames = PlayerSceneFrames(
-            videoSurface = if (isUsingMpvEngine()) mpvView else exoPlayerView?.videoSurfaceView,
-            // The same rule as for the seek preview, which opens the stream a second time too.
-            streamUrl = currentStreamUrl.takeIf {
-                it.isNotBlank() && _uiState.value.seekPreviewEnabled && !isTorrentStream
-            },
-            headers = currentHeaders
-        )
-        try {
-            val onScreen = if (isSceneCastServerAvailable) frames.onScreen() else null
-            delay(SCENE_ASK_DELAY_MS)
-            val paused = onScreen ?: if (isSceneCastServerAvailable) frames.near(atMs) else null
-            finder.find(atMs, lengthMs, paused, frames) { cast -> _uiState.update { it.copy(sceneCast = cast) } }
-            sceneCastFoundFor = scene
-        } finally {
-            frames.close()
-        }
+/** A button on one of the cards, such as "That's not them": the same scene is asked about again. */
+internal fun PlayerRuntimeController.pressSceneCastButton(button: SceneButton) {
+    val finder = sceneCastFinder ?: return
+    val (atMs, lengthMs) = sceneCastPausedAt ?: return
+    val scene = sceneCastFinderTitle to atMs / 1000L
+    sceneCastJob?.cancel()
+    sceneCastJob = scope.launch {
+        askSceneCast(finder, atMs, lengthMs, button)
+        sceneCastFoundFor = scene
+    }
+}
+
+private suspend fun PlayerRuntimeController.askSceneCast(
+    finder: SceneCastFinder,
+    atMs: Long,
+    lengthMs: Long,
+    pressed: SceneButton?
+) {
+    val frames = PlayerSceneFrames(
+        videoSurface = if (isUsingMpvEngine()) mpvView else exoPlayerView?.videoSurfaceView,
+        // The same rule as for the seek preview, which opens the stream a second time too.
+        streamUrl = currentStreamUrl.takeIf {
+            it.isNotBlank() && _uiState.value.seekPreviewEnabled && !isTorrentStream
+        },
+        headers = currentHeaders,
+        pausedAtMs = atMs
+    )
+    try {
+        finder.find(atMs, lengthMs, frames, pressed) { cast -> _uiState.update { it.copy(sceneCast = cast) } }
+    } finally {
+        frames.close()
     }
 }
 

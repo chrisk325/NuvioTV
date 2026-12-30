@@ -4,11 +4,14 @@
     <string name="scene_cast_searching">Looking who is in this scene…</string>
     <string name="scene_cast_whole_cast">Whole cast</string>
     <string name="scene_cast_people_count">%1$d people</string>
+    <string name="scene_cast_whos_that">Who\'s that?</string>
+    <string name="scene_cast_not_sure">Not sure</string>
+    <string name="scene_cast_could_be">Could be</string>
     <string name="scene_cast_born">Born %1$s</string>
     <string name="scene_cast_born_age">Born %1$s (age %2$d)</string>
     <string name="scene_cast_born_died">%1$s – %2$s</string>
     <string name="playback_scene_cast">Actors In The Scene</string>
-    <string name="playback_scene_cast_sub">Show who is in the paused scene on the pause screen. After a few seconds of pause, pictures of the scene go to the app\'s XrayDB server, which compares the faces with the cast and does not keep them.</string>
+    <string name="playback_scene_cast_sub">Show who is in the paused scene on the pause screen. The app\'s XrayDB server is told which film or episode starts, and after a few seconds of pause it gets pictures of the scene, compares the faces with the cast and does not keep them.</string>
     <string name="licenses_attributions_xraydb_title">XrayDB</string>
     <string name="licenses_attributions_xraydb_body">Nuvio uses an XrayDB server to tell which actors are in a paused scene. Cast: TMDB, TVmaze. This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</string>
 </resources>
