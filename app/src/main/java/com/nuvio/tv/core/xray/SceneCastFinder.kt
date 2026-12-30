@@ -9,6 +9,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlin.math.abs
 
 /** Who the pause screen shows. */
 data class SceneCastState(
@@ -36,13 +37,18 @@ data class ScenePerson(
     /** Set for a face the server is not sure about; [person] then only has its picture with the "?". */
     val doubt: SceneDoubt? = null,
     val buttons: List<SceneButton> = emptyList(),
+    /** Where the face is in the paused picture, in thousandths; null for somebody seen a moment before or after. */
+    val box: List<Int>? = null,
 )
 
-/** A [face] from the scene and who it could be, the likeliest first. */
+/** A face from the scene and who it could be, the likeliest first. */
 data class SceneDoubt(
     val heading: String?,
-    val face: String,
+    /** The address of its picture, or null when it is in [cutOut]. */
+    val face: String?,
     val options: List<MetaCastMember>,
+    /** The face as a JPEG, cut out of the paused picture by the app. */
+    val cutOut: ByteArray? = null,
 )
 
 /** What is playing: for an episode, [id] and [known] belong to its show. */
@@ -94,11 +100,36 @@ internal class SceneCastFinder(
     private val language: String = xrayLanguage(),
     private val client: XrayClient = XrayClient.default,
     private val people: ScenePeople = AioScenePeople,
+    private val cutOut: suspend (jpeg: ByteArray, box: List<Int>) -> ByteArray? = ::cutOutFace,
 ) {
     /** One paused moment and the pictures taken for it, which go along with every question about it. */
     private class Pause(val atMs: Long) {
         val pictures = mutableListOf<XrayPicture>()
         var shown = SceneCastState()
+
+        /** The server's latest cards, before what the viewer said about them. */
+        var cards: List<XrayCard> = emptyList()
+        val wrongFaces = mutableListOf<WrongFace>()
+
+        /** Whom the viewer does not see here: they are not named again without a face to show for it. */
+        val wrongNames = mutableSetOf<String>()
+
+        /** The picture the boxes of the cards are about: the server takes the closest to the pause. */
+        fun mainPicture(): ByteArray? =
+            pictures.filter { it.jpeg != null }.minByOrNull { abs(it.second - atMs / 1000.0) }?.jpeg
+    }
+
+    /** A face that is not who the server said. It keeps its place in the row, with who it could be instead. */
+    private class WrongFace(
+        val box: List<Int>,
+        val index: Int,
+        /** Who it is not. */
+        val names: MutableSet<String>,
+        val face: String?,
+        val cutOut: ByteArray?,
+    ) {
+        fun isAt(other: List<Int>?): Boolean =
+            other != null && box.indices.all { abs(box[it] - other[it]) <= SameBoxReach }
     }
 
     private var ids: AioIds? = null
@@ -136,17 +167,22 @@ internal class SceneCastFinder(
             show(pause.shown)
             return
         }
-        show(pause.shown.copy(searching = true))
+        // What the viewer said shows at once; the server only leaves the name out.
+        pressed?.let { reject(pause, it) }
+        show(pause.shown.copy(searching = true, inScene = arrange(pause)))
         quietly {
             for (round in 1..MaxRounds) {
                 val answer = askPatiently(video, atMs / 1000.0, pause.pictures, pressed?.send)
                 val next = answer.next
+                pause.cards = answer.cards
+                val inScene = arrange(pause)
                 show(
                     pause.shown.copy(
                         searching = next != null,
-                        inScene = introduce(answer.cards),
-                        heading = answer.heading,
-                        credit = answer.credit,
+                        inScene = inScene,
+                        // Without cards of its own, the heading says that nobody was found.
+                        heading = answer.heading.takeIf { answer.cards.isNotEmpty() || inScene.isEmpty() },
+                        credit = answer.credit ?: pause.shown.credit,
                     ),
                 )
                 if (next == null) {
@@ -250,6 +286,62 @@ internal class SceneCastFinder(
         }
     }
 
+    /** Remembers that the card with this button is wrong: about its face, or about somebody being there. */
+    private suspend fun reject(pause: Pause, pressed: SceneButton) {
+        val index = pause.shown.inScene.indexOfFirst { pressed in it.buttons }
+        val card = pause.shown.inScene.getOrNull(index) ?: return
+        val names = (card.doubt?.options ?: listOf(card.person)).map { AioPeople.nameKey(it.name) }
+        val box = card.box
+        // Nor should the same name come back as somebody seen a moment before or after.
+        if (card.doubt == null) pause.wrongNames += names
+        if (box == null) return
+        val known = pause.wrongFaces.firstOrNull { it.isAt(box) }
+        if (known != null) {
+            known.names += names
+            return
+        }
+        var picture: ByteArray? = null
+        quietly { picture = pause.mainPicture()?.let { cutOut(it, box) } }
+        pause.wrongFaces += WrongFace(box, index, names.toMutableSet(), card.doubt?.face, picture)
+    }
+
+    /** The server's cards, with those the viewer said are wrong turned into who it could be instead. */
+    private suspend fun arrange(pause: Pause): List<ScenePerson> {
+        val (wrong, others) = introduce(pause.cards).partition { card -> pause.wrongFaces.any { it.isAt(card.box) } }
+        val right = others.filterNot { it.box == null && AioPeople.nameKey(it.person.name) in pause.wrongNames }
+        val result = right.toMutableList()
+        for (face in pause.wrongFaces.sortedBy { it.index }) {
+            val guess = wrong.firstOrNull { face.isAt(it.box) }
+            val options = whoItCouldBe(face, guess, right)
+            if (options.isEmpty()) continue
+            result.add(
+                face.index.coerceAtMost(result.size),
+                ScenePerson(
+                    key = "wrong:${face.box.joinToString("-")}",
+                    person = MetaCastMember(name = "", photo = guess?.takeIf { it.doubt != null }?.person?.photo),
+                    doubt = SceneDoubt(
+                        heading = guess?.doubt?.heading,
+                        face = guess?.doubt?.face ?: face.face.takeIf { face.cutOut == null },
+                        options = options,
+                        cutOut = face.cutOut,
+                    ),
+                    box = face.box,
+                ),
+            )
+        }
+        return result
+    }
+
+    /** The server's next guess first, then who else is in the scene, then the rest of the cast. */
+    private fun whoItCouldBe(face: WrongFace, guess: ScenePerson?, right: List<ScenePerson>): List<MetaCastMember> {
+        // Nobody is in the picture twice.
+        val taken = right.filter { it.doubt == null && it.box != null }.map { AioPeople.nameKey(it.person.name) }
+        val nearby = right.filter { it.doubt == null && it.box == null }.map { it.person }
+        return (guess?.let { it.doubt?.options ?: listOf(it.person) }.orEmpty() + nearby + cast)
+            .distinctBy { AioPeople.nameKey(it.name) }
+            .filter { person -> AioPeople.nameKey(person.name).let { it !in face.names && it !in taken } }
+    }
+
     private suspend fun introduce(cards: List<XrayCard>): List<ScenePerson> {
         val keys = mutableMapOf<String, Int>()
         return cards.map { card ->
@@ -265,6 +357,7 @@ internal class SceneCastFinder(
                 person = if (doubt != null) MetaCastMember(name = card.name, photo = card.picture) else introduce(card),
                 doubt = doubt,
                 buttons = card.buttons,
+                box = card.box,
             )
         }
     }
@@ -290,6 +383,8 @@ internal class SceneCastFinder(
         const val MaxPictures = 5
         const val BusyAttempts = 3
         const val BusyWaitMs = 5_000L
+        /** The same face, in thousandths of the picture. */
+        const val SameBoxReach = 15
     }
 }
 
