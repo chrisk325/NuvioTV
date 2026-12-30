@@ -76,7 +76,7 @@ internal class XrayException(val status: Int) : Exception("XrayDB answered $stat
 
 /**
  * The XrayDB servers (github.com/xraydb/xraydb, version 1.3) that tell which actors are in a paused
- * picture. Their addresses and key are baked into the build (`XRAYDB_URL`, `XRAYDB_KEY`); without any
+ * picture. Their addresses and key are baked into the build, in build.gradle.kts; without any
  * it is off.
  */
 internal class XrayClient(
