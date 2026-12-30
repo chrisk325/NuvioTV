@@ -5,22 +5,45 @@ import com.nuvio.tv.core.aiometadata.AioIds
 import com.nuvio.tv.core.aiometadata.AioPeople
 import com.nuvio.tv.domain.model.MetaCastMember
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlin.math.abs
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /** Who the pause screen shows. */
 data class SceneCastState(
     /** The server is still being asked. */
     val searching: Boolean = false,
     /** The people in the paused scene; empty until they are found, or when nobody was. */
-    val inScene: List<MetaCastMember> = emptyList(),
+    val inScene: List<ScenePerson> = emptyList(),
     /** Everybody in the film or episode. */
-    val cast: List<MetaCastMember> = emptyList(),
+    val cast: List<ScenePerson> = emptyList(),
     /** TMDB's id of what is playing, so that it is left out of what its actors are known for. */
     val titleTmdbId: Int? = null,
+    /** What the server says above [inScene], or to the viewer when that is empty. */
+    val heading: String? = null,
+    /** Where the names in the scene are from; shown with them. */
+    val credit: String? = null,
 ) {
     val isEmpty: Boolean get() = inScene.isEmpty() && cast.isEmpty()
 }
+
+/** Somebody on a card. */
+data class ScenePerson(
+    /** Tells the cards of one list apart. */
+    val key: String,
+    val person: MetaCastMember,
+    /** Set for a face the server is not sure about; [person] then only has its picture with the "?". */
+    val doubt: SceneDoubt? = null,
+    val buttons: List<SceneButton> = emptyList(),
+)
+
+/** A [face] from the scene and who it could be, the likeliest first. */
+data class SceneDoubt(
+    val heading: String?,
+    val face: String,
+    val options: List<MetaCastMember>,
+)
 
 /** What is playing: for an episode, [id] and [known] belong to its show. */
 internal data class SceneTitle(
@@ -36,13 +59,13 @@ internal data class SceneTitle(
 /** A picture of the video itself, without the player's controls or its pause screen. */
 internal class SceneFrame(
     val jpeg: ByteArray,
-    /** It is exactly the picture that is on screen, not the closest one the stream could be opened at. */
-    val exact: Boolean,
+    /** Where in the video it really is: a stream is opened at the closest picture it can start from. */
+    val atMs: Long,
 )
 
 internal fun interface SceneFrames {
-    /** A picture from around [positionMs], or null when this stream should not be opened a second time. */
-    suspend fun near(positionMs: Long): SceneFrame?
+    /** The picture at or close to [positionMs], or null when there is no way to take it. */
+    suspend fun at(positionMs: Long, widthPx: Int): SceneFrame?
 }
 
 /** Where names, faces and roles come from: AIOMetadata, in the viewer's language. */
@@ -62,91 +85,162 @@ internal object AioScenePeople : ScenePeople {
 }
 
 /**
- * Finds out who is in a paused scene. XrayDB matches the faces in the picture with the cast; everything
- * shown about the people it names comes from AIOMetadata. Kept for as long as one title plays, so a
- * later pause does not ask for its cast again.
+ * Finds out who is in a paused scene. The XrayDB server compares the faces with the cast and decides
+ * which pictures it needs for that; everything shown about the people it names comes from AIOMetadata.
+ * Kept for as long as one title plays, so a later pause does not ask for its cast again.
  */
 internal class SceneCastFinder(
     private val title: SceneTitle,
+    private val language: String = xrayLanguage(),
     private val client: XrayClient = XrayClient.default,
     private val people: ScenePeople = AioScenePeople,
 ) {
+    /** One paused moment and the pictures taken for it, which go along with every question about it. */
+    private class Pause(val atMs: Long) {
+        val pictures = mutableListOf<XrayPicture>()
+        var shown = SceneCastState()
+    }
+
     private var ids: AioIds? = null
     private var cast: List<MetaCastMember> = emptyList()
-    private var xray: XrayCast? = null
+    private var pause: Pause? = null
     /** The server in use; the next one takes over when it is gone or busy. */
     private var server = 0
     private val byName = mutableMapOf<String, MetaCastMember>()
 
-    /** The cast from AIOMetadata, which needs no server and no picture. */
-    suspend fun cast(): SceneCastState {
-        val titleIds = this.ids ?: people.ids(title).also { this.ids = it }
-        if (cast.isEmpty()) cast = people.cast(title, titleIds).ifEmpty { title.cast.distinctBy { it.tmdbId ?: it.name } }
-        return SceneCastState(cast = cast, titleTmdbId = titleIds.tmdbId)
+    /** Tells the server what is playing, so that it knows the cast by the time somebody pauses. */
+    suspend fun prepare(lengthMs: Long) {
+        val video = video(lengthMs) ?: return
+        quietly { ask(video) }
     }
 
     /**
      * Names the people in the scene paused at [atMs], telling [onState] whenever there is more to
-     * show. [paused] is the picture on screen, null when there is none.
+     * show. [pressed] is a button of a card from this very scene: its cards stay until there are new ones.
      */
     suspend fun find(
         atMs: Long,
         lengthMs: Long,
-        paused: SceneFrame?,
         frames: SceneFrames,
+        pressed: SceneButton? = null,
         onState: (SceneCastState) -> Unit,
     ) {
-        var state = cast()
-        val titleIds = this.ids ?: return
-        val question = XrayTitle(
+        val pause = this.pause?.takeIf { pressed != null && it.atMs == atMs }
+            ?: Pause(atMs).also { it.shown = cast(); this.pause = it }
+        fun show(state: SceneCastState) {
+            pause.shown = state
+            onState(state)
+        }
+        val video = video(lengthMs)
+        if (video == null) {
+            show(pause.shown)
+            return
+        }
+        show(pause.shown.copy(searching = true))
+        quietly {
+            for (round in 1..MaxRounds) {
+                val answer = askPatiently(video, atMs / 1000.0, pause.pictures, pressed?.send)
+                val next = answer.next
+                show(
+                    pause.shown.copy(
+                        searching = next != null,
+                        inScene = introduce(answer.cards),
+                        heading = answer.heading,
+                        credit = answer.credit,
+                    ),
+                )
+                if (next == null) {
+                    answer.hint?.let { InAppLogger.info(LogTag, "server hint: $it") }
+                    break
+                }
+                takePictures(next, pause, frames)
+            }
+        }
+        show(pause.shown.copy(searching = false))
+    }
+
+    /** The cast from AIOMetadata, which needs no server and no picture. */
+    private suspend fun cast(): SceneCastState {
+        val titleIds = titleIds()
+        if (cast.isEmpty()) cast = people.cast(title, titleIds).ifEmpty { title.cast }.distinctBy { it.castKey }
+        return SceneCastState(
+            cast = cast.map { ScenePerson(key = "cast:${it.castKey}", person = it) },
+            titleTmdbId = titleIds.tmdbId,
+        )
+    }
+
+    private val MetaCastMember.castKey: String get() = tmdbId?.toString() ?: name
+
+    private suspend fun titleIds(): AioIds = ids ?: people.ids(title).also { ids = it }
+
+    /** Null when there is no server, or it could not know what this is. */
+    private suspend fun video(lengthMs: Long): XrayVideo? {
+        if (client.serverCount == 0) return null
+        val titleIds = titleIds()
+        return XrayVideo(
             imdbId = titleIds.imdbId,
             tvdbId = titleIds.tvdbId?.toString()?.takeUnless { title.isMovie },
             tmdbId = titleIds.tmdbId?.toString(),
             season = title.season?.takeUnless { title.isMovie },
             episode = title.episode?.takeUnless { title.isMovie },
-        )
-        if (client.serverCount == 0 || !question.isKnown) {
-            onState(state)
-            return
+            lengthSeconds = lengthMs / 1000.0,
+            language = language,
+        ).takeIf { it.isKnown }
+    }
+
+    /** Takes the pictures the server asks for, during the wait it asks for. */
+    private suspend fun takePictures(next: XrayNext, pause: Pause, frames: SceneFrames) = coroutineScope {
+        launch { delay(if (next.pictures.isEmpty()) next.waitMs.coerceAtLeast(MinWaitMs) else next.waitMs) }
+        for (second in next.pictures) {
+            if (pause.pictures.size >= MaxPictures) break
+            val frame = frames.at((second * 1000).toLong(), next.width)
+            pause.pictures += XrayPicture(frame?.let { it.atMs / 1000.0 } ?: second, frame?.jpeg)
         }
-        state = state.copy(searching = true)
-        onState(state)
-        val lengthSeconds = (lengthMs / 1000).toInt()
-        val found = LinkedHashMap<String, MetaCastMember>()
-        try {
-            val known = xrayCast(question, lengthSeconds)
-            if (!known.onlyVoices) {
-                // Somebody may have paused here before: their names can be up while the faces are compared.
-                val early = known.peopleNear(atMs / 1000.0).map { introduce(it) }
-                if (early.isNotEmpty()) {
-                    state = state.copy(inScene = early)
-                    onState(state)
-                }
-                if (paused != null) {
-                    look(question, paused, atMs.takeIf { paused.exact }, lengthSeconds) { answer ->
-                        found.addSure(answer)
-                        if (found.isNotEmpty() || !answer.more) {
-                            state = state.copy(inScene = found.values.toList())
-                            onState(state)
-                        }
-                    }
-                }
-                // One picture names only who faces the camera just then; a moment earlier and later adds
-                // the others in the scene.
-                for (offsetMs in NearbyOffsetsMs) {
-                    val nearMs = atMs + offsetMs
-                    if (nearMs < 0L || nearMs > lengthMs) continue
-                    val nearby = frames.near(nearMs) ?: break
-                    look(question, nearby, null, lengthSeconds) { answer ->
-                        val before = found.size
-                        found.addSure(answer)
-                        if (found.size > before) {
-                            state = state.copy(inScene = found.values.toList())
-                            onState(state)
-                        }
-                    }
-                }
+    }
+
+    /** Both servers can have too much to do for a moment. */
+    private suspend fun askPatiently(
+        video: XrayVideo,
+        atSeconds: Double,
+        pictures: List<XrayPicture>,
+        send: JsonObject?,
+    ): XrayAnswer {
+        repeat(BusyAttempts - 1) {
+            try {
+                return ask(video, atSeconds, pictures, send)
+            } catch (error: XrayException) {
+                if (!error.isBusy) throw error
             }
+            delay(BusyWaitMs)
+        }
+        return ask(video, atSeconds, pictures, send)
+    }
+
+    /** Asks the server in use, and the others when that one does not answer or is busy. */
+    private suspend fun ask(
+        video: XrayVideo,
+        atSeconds: Double? = null,
+        pictures: List<XrayPicture> = emptyList(),
+        send: JsonObject? = null,
+    ): XrayAnswer {
+        var failure: Throwable? = null
+        repeat(client.serverCount) {
+            try {
+                return client.look(server, video, atSeconds, pictures, send)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if ((error as? XrayException)?.isWrongQuestion == true) throw error
+                failure = error
+                server = (server + 1) % client.serverCount
+            }
+        }
+        throw failure ?: IllegalStateException("no XrayDB server")
+    }
+
+    private suspend fun quietly(block: suspend () -> Unit) {
+        try {
+            block()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -154,109 +248,50 @@ internal class SceneCastFinder(
             val status = (error as? XrayException)?.status
             InAppLogger.warn(LogTag, "lookup failed: ${error::class.simpleName}${status?.let { " $it" }.orEmpty()}")
         }
-        onState(state.copy(searching = false))
     }
 
-    private suspend fun MutableMap<String, MetaCastMember>.addSure(answer: XrayLook) {
-        for (person in answer.people) {
-            val key = AioPeople.nameKey(person.name)
-            if (person.sure && key !in this) this[key] = introduce(person)
-        }
-    }
-
-    /** The title as the server in use knows it, from the next server when that one does not answer. */
-    private suspend fun xrayCast(question: XrayTitle, lengthSeconds: Int): XrayCast {
-        xray?.let { return it }
-        while (true) {
-            try {
-                return client.cast(server, question, lengthSeconds).also { xray = it }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (!useNextServer(error)) throw error
+    private suspend fun introduce(cards: List<XrayCard>): List<ScenePerson> {
+        val keys = mutableMapOf<String, Int>()
+        return cards.map { card ->
+            val doubt = card.open?.takeIf { it.cards.isNotEmpty() }?.let { open ->
+                open.picture?.let { face -> SceneDoubt(open.heading, face, open.cards.map { introduce(it) }) }
             }
+            val name = (if (doubt != null) "doubt:" else "scene:") + card.name
+            // Two faces can both look like the same person.
+            val count = (keys[name] ?: 0) + 1
+            keys[name] = count
+            ScenePerson(
+                key = if (count == 1) name else "$name#$count",
+                person = if (doubt != null) MetaCastMember(name = card.name, photo = card.picture) else introduce(card),
+                doubt = doubt,
+                buttons = card.buttons,
+            )
         }
     }
 
-    /** False when [error] is not the server's trouble, or no other server is left to ask. */
-    private fun useNextServer(error: Throwable): Boolean {
-        if (error is XrayException && !error.isServerTrouble) return false
-        // A title only means something to the server that gave it.
-        xray = null
-        if (server + 1 >= client.serverCount) {
-            // The next pause starts with the first one again.
-            server = 0
-            return false
-        }
-        server += 1
-        return true
-    }
-
-    /** Sends one picture, again while the server is learning this cast's faces. */
-    private suspend fun look(
-        question: XrayTitle,
-        frame: SceneFrame,
-        atMs: Long?,
-        lengthSeconds: Int,
-        onAnswer: suspend (XrayLook) -> Unit,
-    ) {
-        for (attempt in 1..LookAttempts) {
-            val known = xrayCast(question, lengthSeconds)
-            val waitMs = try {
-                val answer = client.look(known, frame.jpeg, atMs?.let { it / 1000.0 }, lengthSeconds)
-                onAnswer(answer)
-                if (!answer.more || answer.people.count { it.sure } >= answer.faces) return
-                LearningWaitMs
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (attempt == LookAttempts) throw error
-                val status = error as? XrayException
-                when {
-                    status?.isUnknownTitle == true -> {
-                        xray = null
-                        0L
-                    }
-                    status?.isTooOften == true -> TooOftenWaitMs
-                    useNextServer(error) -> 0L
-                    else -> throw error
-                }
-            }
-            if (attempt < LookAttempts) delay(waitMs)
-        }
-    }
-
-    private suspend fun introduce(person: XrayPerson): MetaCastMember = byName.getOrPut(AioPeople.nameKey(person.name)) {
-        val known = cast.firstOrNull { AioPeople.sameName(it.name, person.name) } ?: people.find(person.name)
+    private suspend fun introduce(card: XrayCard): MetaCastMember = byName.getOrPut(AioPeople.nameKey(card.name)) {
+        val known = cast.firstOrNull { it.tmdbId != null && it.tmdbId == card.tmdbId }
+            ?: cast.firstOrNull { AioPeople.sameName(it.name, card.name) }
+            ?: if (card.tmdbId == null) people.find(card.name) else null
         MetaCastMember(
-            name = known?.name ?: person.name,
-            character = known?.character?.takeIf { it.isNotBlank() } ?: person.role,
-            photo = known?.photo ?: person.photo,
-            tmdbId = known?.tmdbId,
+            name = known?.name ?: card.name,
+            character = known?.character?.takeIf { it.isNotBlank() } ?: card.line,
+            photo = known?.photo ?: card.picture,
+            tmdbId = known?.tmdbId ?: card.tmdbId,
         )
     }
 
     private companion object {
         const val LogTag = "Player/SceneCast"
-        const val LookAttempts = 4
-        const val LearningWaitMs = 2_000L
-        const val TooOftenWaitMs = 5_000L
-        val NearbyOffsetsMs = listOf(-4_000L, 4_000L)
+        /** The server ends it much earlier; this is for one that never does. */
+        const val MaxRounds = 20
+        const val MinWaitMs = 1_000L
+        /** The server takes no more in one question. */
+        const val MaxPictures = 5
+        const val BusyAttempts = 3
+        const val BusyWaitMs = 5_000L
     }
 }
 
 /** Whether there is a server to ask at all. */
 internal val isSceneCastServerAvailable: Boolean get() = XrayClient.default.serverCount > 0
-
-/** Whom others found within [SpotReachSeconds] of [second], the closest first. */
-internal fun XrayCast.peopleNear(second: Double): List<XrayPerson> {
-    val byName = people.associateBy { it.name }
-    return spots
-        .filter { abs(it.second - second) <= SpotReachSeconds }
-        .sortedBy { abs(it.second - second) }
-        .flatMap { it.names }
-        .distinct()
-        .mapNotNull { byName[it] }
-}
-
-private const val SpotReachSeconds = 5.0

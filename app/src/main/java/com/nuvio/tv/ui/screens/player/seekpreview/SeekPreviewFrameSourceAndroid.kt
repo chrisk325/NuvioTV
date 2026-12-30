@@ -167,6 +167,8 @@ private class ExoSeekPreviewFrameSource(
 ) : SeekPreviewFrameSource {
     private var grabber: ExoFrameGrabber? = null
 
+    override val lastFramePositionMs: Long? get() = grabber?.lastFramePositionMs
+
     override fun frameAt(positionMs: Long, maxWidthPx: Int): ImageBitmap? {
         val targetMs = positionMs.coerceAtLeast(0L)
         val activeGrabber = grabber
@@ -224,6 +226,14 @@ private class ExoFrameGrabber(
 
     @Volatile
     private var lastFrame: Bitmap? = null
+
+    @Volatile
+    private var renderedPositionMs: Long? = null
+
+    /** Where [lastFrame] is in the video: the closest key frame, not exactly where it was asked for. */
+    @Volatile
+    var lastFramePositionMs: Long? = null
+        private set
     private val firstFrame = CompletableFuture<Bitmap>()
     private val player: ExoPlayer
 
@@ -297,6 +307,7 @@ private class ExoFrameGrabber(
 
     private fun deliver(bitmap: Bitmap) {
         lastFrame = bitmap
+        lastFramePositionMs = renderedPositionMs
         pending.getAndSet(null)?.complete(bitmap)
     }
 
@@ -445,6 +456,7 @@ private class ExoFrameGrabber(
         ) {
             if (frameRenderedSinceReset) return
             frameRenderedSinceReset = true
+            renderedPositionMs = presentationTimeUs / 1000
             super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
         }
 

@@ -168,14 +168,9 @@ val sentryProject = providers.environmentVariable("SENTRY_PROJECT").orNull?.trim
     ?: resolveProperty(devProperties, localProperties, "SENTRY_PROJECT").takeIf { it.isNotBlank() }
 
 // The XrayDB servers behind "In this scene" on the pause screen, the first one that answers is used,
-// and the key they ask for. The environment or local.properties can replace either.
-val xrayDbUrl = providers.environmentVariable("XRAYDB_URL").orNull?.trim()?.takeIf { it.isNotBlank() }
-    ?: resolveProperty(
-        devProperties, localProperties, "XRAYDB_URL",
-        "https://xray.slokker.cc/api,https://xray-backup.slokker.cc/api"
-    )
-val xrayDbKey = providers.environmentVariable("XRAYDB_KEY").orNull?.trim()?.takeIf { it.isNotBlank() }
-    ?: resolveProperty(devProperties, localProperties, "XRAYDB_KEY", "tKOcoUI2qNRRZ522gcvHwxypVgJKOtL4")
+// and the key they ask for.
+val xrayDbUrl = "https://xray.slokker.cc/api,https://xray-backup.slokker.cc/api"
+val xrayDbKey = "tKOcoUI2qNRRZ522gcvHwxypVgJKOtL4"
 
 val sentryMappingUploadEnabled = sentryAuthToken != null && sentryOrg != null && sentryProject != null
 

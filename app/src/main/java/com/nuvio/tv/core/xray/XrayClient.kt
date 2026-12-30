@@ -15,60 +15,69 @@ import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
 
 /** What is playing, as XrayDB wants it: for an episode, the ids of the show. */
-internal data class XrayTitle(
+internal data class XrayVideo(
     val imdbId: String? = null,
     val tvdbId: String? = null,
     val tmdbId: String? = null,
     val season: Int? = null,
     val episode: Int? = null,
+    val lengthSeconds: Double,
+    /** Two letters: what the names of the buttons and the sentences for the viewer come in. */
+    val language: String,
 ) {
     val isKnown: Boolean get() = imdbId != null || tvdbId != null || tmdbId != null
 }
 
-internal data class XrayPerson(
+/** A picture of the video, and the [second] it really shows. Without a [jpeg] it could not be taken. */
+internal class XrayPicture(val second: Double, val jpeg: ByteArray?)
+
+/** Something to press on a card: the same question again, with [send] in it. */
+data class SceneButton(val name: String, val send: JsonObject)
+
+internal data class XrayCard(
     val name: String,
-    val role: String? = null,
-    val photo: String? = null,
-    /** False when the server is only guessing. The cast list has no such field. */
-    val sure: Boolean = true,
+    val picture: String? = null,
+    val line: String? = null,
+    val tmdbId: Int? = null,
+    val open: XrayOpenCard? = null,
+    val buttons: List<SceneButton> = emptyList(),
 )
 
-/** Where somebody paused before: the names found around [second]. */
-internal data class XraySpot(val second: Double, val names: List<String>)
+/** What a card has to open. For a face the server is not sure about: that face, and who it could be. */
+internal data class XrayOpenCard(val heading: String?, val picture: String?, val cards: List<XrayCard>)
 
-internal data class XrayCast(
-    /** The server's handle for this title; every picture goes with it. Other servers do not know it. */
-    val title: String,
-    val people: List<XrayPerson>,
-    val spots: List<XraySpot>,
-    /** A cartoon: its cast is only heard, so there are no faces to find. */
-    val onlyVoices: Boolean = false,
-    /** Which of the client's servers gave it. */
-    val server: Int = 0,
+/** What the server wants before it is asked again. */
+internal data class XrayNext(
+    /** The seconds of the video to take pictures of. */
+    val pictures: List<Double>,
+    val width: Int,
+    val waitMs: Long,
 )
 
-internal data class XrayLook(
-    val people: List<XrayPerson>,
-    /** How many faces are in the picture, named or not. */
-    val faces: Int,
-    /** The server is still learning the faces of this cast: the same picture is worth sending again. */
-    val more: Boolean,
+internal data class XrayAnswer(
+    /** A line above the cards, or a sentence for the viewer when there are none. */
+    val heading: String? = null,
+    val cards: List<XrayCard> = emptyList(),
+    /** Where the cast is from, which has to be shown with it. */
+    val credit: String? = null,
+    /** Null when the server is done. */
+    val next: XrayNext? = null,
+    /** What this app could do better. Not for the viewer. */
+    val hint: String? = null,
 )
 
 internal class XrayException(val status: Int) : Exception("XrayDB answered $status") {
-    /** The server no longer knows the title handle, so the cast has to be asked for again. */
-    val isUnknownTitle: Boolean get() = status == 404
+    /** Another server would say the same. */
+    val isWrongQuestion: Boolean get() = status == 400
 
-    /** Too many questions from this home: worth another try in a moment. */
-    val isTooOften: Boolean get() = status == 429
-
-    /** The server is gone or has too much to do: another one may answer. */
-    val isServerTrouble: Boolean get() = status >= 500
+    /** Too many questions, from this home or altogether: worth another try in a moment. */
+    val isBusy: Boolean get() = status == 429 || status == 503
 }
 
 /**
- * The XrayDB servers (github.com/xraydb/xraydb) that tell which actors are in a paused picture. Their
- * addresses and key are baked into the build (`XRAYDB_URL`, `XRAYDB_KEY`); without any it is off.
+ * The XrayDB servers (github.com/xraydb/xraydb, version 1.3) that tell which actors are in a paused
+ * picture. Their addresses and key are baked into the build, in build.gradle.kts; without any
+ * it is off.
  */
 internal class XrayClient(
     private val servers: List<String>,
@@ -76,53 +85,24 @@ internal class XrayClient(
 ) {
     val serverCount: Int get() = servers.size
 
-    suspend fun cast(server: Int, title: XrayTitle, lengthSeconds: Int): XrayCast {
-        val answer = ask(
-            server,
-            "cast",
-            buildJsonObject {
-                put(
-                    "ids",
-                    buildJsonObject {
-                        title.imdbId?.let { put("Imdb", it) }
-                        title.tvdbId?.let { put("Tvdb", it) }
-                        title.tmdbId?.let { put("Tmdb", it) }
-                    },
-                )
-                if (title.season != null && title.episode != null) {
-                    put("season", title.season)
-                    put("episode", title.episode)
-                }
-                put("length", lengthSeconds)
-            },
-        )
-        return parseXrayCast(answer).copy(server = server)
-    }
-
     /**
-     * Who is in [jpeg]. [atSeconds] puts what the server finds onto the shared list for everybody who
-     * pauses there later, so it is only given when it is exactly where the picture was taken.
+     * Who is at [atSeconds]. Without it the server only gets ready for this video. [pictures] are all
+     * that were taken there so far, [send] is what a pressed button had.
      */
-    suspend fun look(cast: XrayCast, jpeg: ByteArray, atSeconds: Double?, lengthSeconds: Int): XrayLook {
-        val answer = ask(
-            cast.server,
-            "look",
-            buildJsonObject {
-                put("title", cast.title)
-                put("image", Base64.encode(jpeg))
-                atSeconds?.let { put("at", it) }
-                put("length", lengthSeconds)
-            },
-        )
-        return parseXrayLook(answer)
-    }
-
-    private suspend fun ask(server: Int, path: String, body: JsonObject): JsonObject {
-        val url = "${servers[server]}/$path"
-        val (status, text) = withTimeoutOrNull(AnswerTimeoutMs) { post(url, body.toString()) }
+    suspend fun look(
+        server: Int,
+        video: XrayVideo,
+        atSeconds: Double? = null,
+        pictures: List<XrayPicture> = emptyList(),
+        send: JsonObject? = null,
+    ): XrayAnswer {
+        val address = servers[server]
+        val body = xrayQuestion(video, atSeconds, pictures, send).toString()
+        val (status, text) = withTimeoutOrNull(AnswerTimeoutMs) { post("$address/look", body) }
             ?: error("XrayDB did not answer in time")
         if (status !in 200..299) throw XrayException(status)
-        return json.parseToJsonElement(text) as? JsonObject ?: error("Unexpected XrayDB answer")
+        val answer = json.parseToJsonElement(text) as? JsonObject ?: error("Unexpected XrayDB answer")
+        return parseXrayAnswer(answer, address)
     }
 
     companion object {
@@ -150,39 +130,86 @@ internal fun xrayServers(urls: String, key: String): List<String> =
     urls.split(',')
         .map { it.trim().trimEnd('/') }
         .filter { it.isNotEmpty() }
-        .map { url -> if (key.isBlank() || url.endsWith("/$key")) url else "$url/${key.trim()}" }
+        .map { url -> if (key.isBlank() || url.endsWith("/${key.trim()}")) url else "$url/${key.trim()}" }
 
-internal fun parseXrayCast(answer: JsonObject): XrayCast = XrayCast(
-    title = answer.text("title") ?: error("XrayDB gave no title"),
-    people = answer.people(),
-    spots = (answer["spots"] as? JsonArray).orEmpty().mapNotNull(::parseSpot),
-    onlyVoices = answer.text("voices") == "true",
-)
-
-internal fun parseXrayLook(answer: JsonObject): XrayLook = XrayLook(
-    people = answer.people(),
-    faces = answer.text("faces")?.toIntOrNull() ?: 0,
-    more = answer.text("more") == "true",
-)
-
-/** `[length, second, [names], homes]` */
-private fun parseSpot(element: JsonElement): XraySpot? {
-    val parts = element as? JsonArray ?: return null
-    val second = (parts.getOrNull(1) as? JsonPrimitive)?.doubleOrNull ?: return null
-    val names = (parts.getOrNull(2) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-    return XraySpot(second, names).takeIf { names.isNotEmpty() }
-}
-
-private fun JsonObject.people(): List<XrayPerson> =
-    (this["people"] as? JsonArray).orEmpty().mapNotNull { element ->
-        val person = element as? JsonObject ?: return@mapNotNull null
-        XrayPerson(
-            name = person.text("name") ?: return@mapNotNull null,
-            role = person.text("role"),
-            photo = person.text("photo"),
-            sure = person.text("sure") != "false",
+internal fun xrayQuestion(
+    video: XrayVideo,
+    atSeconds: Double?,
+    pictures: List<XrayPicture>,
+    send: JsonObject?,
+): JsonObject = buildJsonObject {
+    put(
+        "ids",
+        buildJsonObject {
+            video.imdbId?.let { put("Imdb", it) }
+            video.tvdbId?.let { put("Tvdb", it) }
+            video.tmdbId?.let { put("Tmdb", it) }
+        },
+    )
+    if (video.season != null && video.episode != null) {
+        put("season", video.season)
+        put("episode", video.episode)
+    }
+    put("length", video.lengthSeconds)
+    put("language", video.language)
+    atSeconds?.let { put("at", it) }
+    if (pictures.isNotEmpty()) {
+        put(
+            "pictures",
+            JsonArray(
+                pictures.map { picture ->
+                    buildJsonObject {
+                        put("at", picture.second)
+                        picture.jpeg?.let { put("image", Base64.encode(it)) }
+                    }
+                },
+            ),
         )
     }
+    send?.forEach { (name, value) -> put(name, value) }
+}
+
+/** [server] is the address that gave the answer: some of its pictures are only there. */
+internal fun parseXrayAnswer(answer: JsonObject, server: String): XrayAnswer = XrayAnswer(
+    heading = answer.text("heading"),
+    cards = answer.cards(server),
+    credit = answer.text("credit"),
+    next = (answer["next"] as? JsonObject)?.let { next ->
+        XrayNext(
+            pictures = next.array("pictures").mapNotNull { (it as? JsonPrimitive)?.doubleOrNull },
+            width = next.number("width")?.toInt()?.coerceIn(320, 3840) ?: DefaultPictureWidth,
+            waitMs = ((next.number("wait") ?: 0.0) * 1000).toLong().coerceIn(0L, 60_000L),
+        )
+    },
+    hint = answer.text("hint"),
+)
+
+private const val DefaultPictureWidth = 1600
+
+private fun JsonObject.cards(server: String): List<XrayCard> = array("cards").mapNotNull { element ->
+    val card = element as? JsonObject ?: return@mapNotNull null
+    XrayCard(
+        name = card.text("name") ?: return@mapNotNull null,
+        picture = card.picture(server),
+        line = card.text("line"),
+        tmdbId = (card["ids"] as? JsonObject)?.text("Tmdb")?.toIntOrNull(),
+        open = (card["open"] as? JsonObject)?.let {
+            XrayOpenCard(heading = it.text("heading"), picture = it.picture(server), cards = it.cards(server))
+        },
+        buttons = card.array("buttons").mapNotNull { button ->
+            val name = (button as? JsonObject)?.text("name") ?: return@mapNotNull null
+            SceneButton(name, button["send"] as? JsonObject ?: return@mapNotNull null)
+        },
+    )
+}
+
+/** The cut-out of a face is on the server itself, for ten minutes. */
+private fun JsonObject.picture(server: String): String? =
+    text("picture")?.let { if (it.startsWith("/")) server + it else it }
+
+private fun JsonObject.array(name: String): List<JsonElement> = (this[name] as? JsonArray).orEmpty()
+
+private fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.doubleOrNull
 
 private fun JsonObject.text(name: String): String? =
     (this[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
