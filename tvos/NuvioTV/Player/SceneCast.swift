@@ -185,6 +185,28 @@ final class SceneStills: NSObject, SceneFrames, @unchecked Sendable {
         }
     }
 
+    func face(jpegBase64: String, box: SceneFaceBox, answer: SceneFaceAnswer) {
+        Task.detached(priority: .userInitiated) {
+            answer.give(jpegBase64: Self.cutOut(jpegBase64, box))
+        }
+    }
+
+    /// The face with a little around it, as a square.
+    private static func cutOut(_ jpegBase64: String, _ box: SceneFaceBox) -> String? {
+        guard let data = Data(base64Encoded: jpegBase64), let picture = UIImage(data: data)?.cgImage else { return nil }
+        let square = box.square(pictureWidth: Int32(picture.width), pictureHeight: Int32(picture.height))
+        let side = Int(square.side)
+        guard let face = picture.cropping(to: CGRect(x: Int(square.left), y: Int(square.top), width: side, height: side)) else { return nil }
+        let size = CGSize(width: 400, height: 400)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { _ in
+            UIImage(cgImage: face).draw(in: CGRect(origin: .zero, size: size))
+        }.base64EncodedString()
+    }
+
     func close() {
         let reader = self.reader
         Task { await reader.close() }
@@ -242,11 +264,6 @@ enum SceneTile: Identifiable {
     }
 }
 
-extension SceneDoubt {
-    /// As many as fit beside the face.
-    var shownOptions: [MetaCastMember] { Array(options.prefix(3)) }
-}
-
 /// The pause screen takes its presses from the player, so this is moved by them rather than by focus.
 struct SceneCastSelection {
     /// What a press on the remote's centre did.
@@ -294,7 +311,7 @@ struct SceneCastSelection {
     /// The one of a doubtful face's people with the white edge, or [onButton].
     func selectedRow(_ state: SceneCastState?) -> Int {
         guard let member = self.member(state) else { return 0 }
-        let last = max(0, (member.doubt?.shownOptions.count ?? 0) - 1)
+        let last = max(0, (member.doubt?.options.count ?? 0) - 1)
         return min(max(row, member.buttons.isEmpty ? 0 : Self.onButton), last)
     }
 
@@ -302,7 +319,7 @@ struct SceneCastSelection {
 
     /// The person a doubtful face could be who is introduced at length, after a press on them.
     func openedOption(_ state: SceneCastState?) -> MetaCastMember? {
-        guard optionOpen, let options = shown(state)?.doubt?.shownOptions else { return nil }
+        guard optionOpen, let options = shown(state)?.doubt?.options else { return nil }
         let row = selectedRow(state)
         return options.indices.contains(row) ? options[row] : nil
     }
@@ -325,7 +342,7 @@ struct SceneCastSelection {
     /// Up / down through what the large card offers; false when it offers nothing that way.
     mutating func step(down: Bool, _ state: SceneCastState?) -> Bool {
         guard let member = self.member(state) else { return false }
-        let options = member.doubt?.shownOptions.count ?? 0
+        let options = member.doubt?.options.count ?? 0
         if down {
             guard options > 0 || isOnButton(state) else { return false }
             row = min(selectedRow(state) + 1, max(0, options - 1))
@@ -353,7 +370,7 @@ struct SceneCastSelection {
             leaveCard()
             return .button(button)
         }
-        guard member.doubt?.shownOptions.isEmpty == false else { return .unused }
+        guard member.doubt?.options.isEmpty == false else { return .unused }
         optionOpen.toggle()
         return .used
     }

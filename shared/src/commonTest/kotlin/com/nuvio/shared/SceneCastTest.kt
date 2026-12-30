@@ -5,6 +5,9 @@ import com.nuvio.shared.tmdb.TmdbService
 import com.nuvio.shared.xray.SceneButton
 import com.nuvio.shared.xray.SceneCastFinder
 import com.nuvio.shared.xray.SceneCastState
+import com.nuvio.shared.xray.SceneFaceAnswer
+import com.nuvio.shared.xray.SceneFaceBox
+import com.nuvio.shared.xray.SceneFaceSquare
 import com.nuvio.shared.xray.SceneFrameAnswer
 import com.nuvio.shared.xray.SceneFrames
 import com.nuvio.shared.xray.SceneIds
@@ -38,6 +41,7 @@ class SceneCastTest {
     private val asked = mutableListOf<Pair<String, JsonObject>>()
     private val states = mutableListOf<SceneCastState>()
     private val framesAsked = mutableListOf<Pair<Long, Int>>()
+    private val cutOuts = mutableListOf<Pair<String, SceneFaceBox>>()
     private var closed = false
 
     private val people = object : ScenePeople {
@@ -57,6 +61,10 @@ class SceneCastTest {
                 304_000L -> answer.give(null, positionMs)
                 else -> answer.give("NEAR", positionMs - 500L)
             }
+        }
+        override fun face(jpegBase64: String, box: SceneFaceBox, answer: SceneFaceAnswer) {
+            cutOuts += jpegBase64 to box
+            answer.give("FACE")
         }
         override fun close() { closed = true }
     }
@@ -182,10 +190,51 @@ class SceneCastTest {
         assertEquals("5f0c", asked[2].second["report"]?.jsonPrimitive?.content)
         assertEquals(listOf<Double?>(300.0), asked[2].second.seconds())
         assertEquals(1, framesAsked.size)
-        // The cards stay until the new answer replaces them.
-        assertEquals(1, states.first().inScene.size)
+        // The face stays, at once and after the answer, with the others it could be.
+        assertEquals(listOf("PAUSED" to SceneFaceBox(652, 151, 57, 146)), cutOuts)
+        for (state in listOf(states.first(), states.last())) {
+            val card = state.inScene.single()
+            assertEquals(listOf("Lauren Cohan"), card.doubt?.options?.map { it.name })
+            assertEquals("FACE", card.doubt?.cutOut)
+        }
+        assertNull(states.last().heading)
+    }
+
+    @Test
+    fun aRejectedNameDoesNotComeBackForThatFace() = runTest {
+        // Placed a little differently the second time.
+        val finder = finder(200 to """{"cards": [$WILSON]}""", 200 to """{"cards": [${WILSON.replace("652", "660")}]}""")
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
+        assertEquals(listOf("Lauren Cohan"), states.last().inScene.single().doubt?.options?.map { it.name })
+    }
+
+    @Test
+    fun theServersNextGuessComesFirst() = runTest {
+        val guess = DOUBT.replace("\"line\": \"Lori Grimes\",\n            \"buttons\"", "\"box\": [652, 151, 57, 146], \"buttons\"")
+        val finder = finder(200 to """{"cards": [$WILSON]}""", 200 to """{"cards": [$guess]}""")
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
+        val card = states.last().inScene.single()
+        assertEquals(listOf("Sarah Wayne Callies", "Lauren Cohan"), card.doubt?.options?.map { it.name })
+        assertEquals("https://one.test/api/KEY/look?face=clear", card.doubt?.face)
+    }
+
+    @Test
+    fun somebodyWhoseFaceIsNotInThePictureJustLeaves() = runTest {
+        val nearby = WILSON.replace("\"box\": [652, 151, 57, 146],", "")
+        val finder = finder(200 to """{"cards": [$nearby]}""", 200 to """{"cards": [$nearby]}""")
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
         assertTrue(states.last().inScene.isEmpty())
-        assertEquals("There's a face, but I don't know whose.", states.last().heading)
+        assertTrue(cutOuts.isEmpty())
+    }
+
+    @Test
+    fun theFaceIsCutOutWithSomeRoomAndInsideThePicture() {
+        assertEquals(SceneFaceSquare(425, 300, 300), SceneFaceBox(525, 350, 100, 200).square(1000, 1000))
+        assertEquals(SceneFaceSquare(0, 0, 150), SceneFaceBox(0, 0, 50, 100).square(1000, 1000))
+        assertEquals(SceneFaceSquare(152, 0, 720), SceneFaceBox(200, 100, 400, 900).square(1280, 720))
     }
 
     @Test

@@ -84,6 +84,7 @@ struct PauseSceneCast: View {
                 HStack(spacing: 18) {
                     ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
                         SceneCastTile(title: title(tile), subtitle: subtitle(tile), photo: tile.person?.person.photo,
+                                      unknown: tile.person?.person.photo == nil ? tile.person?.doubt : nil,
                                       isToggle: tile.person == nil, isSelected: index == selected)
                             .id(tile.id)
                             .transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -200,18 +201,31 @@ private struct SceneDoubtCard: View {
     let doubt: SceneDoubt
     let option: Int
 
+    /// How many names fit beside the face; with more they move along with the remote.
+    private static let shown = 3
+
     var body: some View {
-        let options = doubt.shownOptions
+        let options = doubt.options
+        let first = min(max(0, option - 1), max(0, options.count - Self.shown))
+        let visible = Array(options.enumerated()).dropFirst(first).prefix(Self.shown)
         let photo: CGFloat = options.count > 2 ? 56 : 84
         HStack(spacing: 20) {
-            ScenePhoto(url: doubt.face, width: 288, height: 288, isPortrait: false)
+            SceneFace(doubt: doubt, side: 288)
                 .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(doubt.heading ?? "Could be")
-                    .font(.system(size: 28, weight: .semibold))
-                    .opacity(0.8)
-                    .padding(.leading, 12)
-                ForEach(Array(options.enumerated()), id: \.offset) { index, person in
+                HStack {
+                    Text(doubt.heading ?? "Could be").font(.system(size: 28, weight: .semibold)).opacity(0.8)
+                    Spacer(minLength: 0)
+                    // Says that there are more below.
+                    if options.count > Self.shown {
+                        Text("\(max(0, option) + 1)/\(options.count)")
+                            .font(.system(size: 22, weight: .medium))
+                            .monospacedDigit()
+                            .opacity(0.55)
+                    }
+                }
+                .padding(.horizontal, 12)
+                ForEach(Array(visible), id: \.offset) { index, person in
                     row(person, photo: photo, isSelected: index == option)
                 }
             }
@@ -265,6 +279,8 @@ private struct SceneCastTile: View {
     let title: String
     let subtitle: String
     let photo: String?
+    /// A face without a picture of its own from the server.
+    let unknown: SceneDoubt?
     let isToggle: Bool
     let isSelected: Bool
 
@@ -277,6 +293,11 @@ private struct SceneCastTile: View {
                         .font(.system(size: 44))
                         .frame(width: 116, height: 116)
                         .background(Color.white.opacity(0.14))
+                } else if let unknown {
+                    // Darkened, with a "?" over it, as the server draws its own.
+                    SceneFace(doubt: unknown, side: 116)
+                        .overlay(Color.black.opacity(0.5))
+                        .overlay { Text("?").font(.system(size: 60, weight: .bold)) }
                 } else {
                     ScenePhoto(url: photo, width: 116, height: 116)
                 }
@@ -302,6 +323,25 @@ private struct SceneCastTile: View {
         .animation(Motion.card(isSelected), value: isSelected)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// A face from the scene: the server's picture of it, or the one the app cut out itself.
+private struct SceneFace: View {
+    let doubt: SceneDoubt
+    let side: CGFloat
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            ScenePhoto(url: doubt.face, width: side, height: side, isPortrait: false)
+            if doubt.face == nil, let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fill).frame(width: side, height: side).clipped()
+            }
+        }
+        .task(id: doubt.cutOut) {
+            image = doubt.cutOut.flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) }
+        }
     }
 }
 
