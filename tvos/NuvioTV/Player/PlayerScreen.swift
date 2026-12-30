@@ -571,6 +571,7 @@ struct PlayerScreen: View {
             case .unused: break
             case .used: return
             case .button(let button): return model.pressSceneCast(button)
+            case .pick(let card, let person): return model.pickSceneCast(card, person)
             }
         }
         showControls()

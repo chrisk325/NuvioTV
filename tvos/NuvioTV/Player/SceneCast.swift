@@ -102,6 +102,12 @@ final class SceneCastLookup {
         ask(pause, pressed: button)
     }
 
+    /// Somebody was picked for a face; the server is told when that is nobody it had thought of.
+    func pick(_ card: ScenePerson, _ person: MetaCastMember) {
+        guard let button = pause?.finder.pick(card: card, person: person) else { return }
+        press(button)
+    }
+
     private func ask(_ pause: Pause, pressed: SceneButton?) {
         asked += 1
         let question = asked
@@ -271,6 +277,8 @@ struct SceneCastSelection {
         case unused
         case used
         case button(SceneButton)
+        /// Somebody among those the face on this card could be.
+        case pick(ScenePerson, MetaCastMember)
     }
 
     private static let onButton = -1
@@ -370,8 +378,9 @@ struct SceneCastSelection {
             leaveCard()
             return .button(button)
         }
-        guard member.doubt?.options.isEmpty == false else { return .unused }
+        guard let options = member.doubt?.options, !options.isEmpty else { return .unused }
         optionOpen.toggle()
-        return .used
+        let picked = selectedRow(state)
+        return optionOpen && options.indices.contains(picked) ? .pick(member, options[picked]) : .used
     }
 }

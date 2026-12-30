@@ -158,6 +158,8 @@ class SceneCastFinder internal constructor(
         val wrongFaces = mutableListOf<WrongFace>()
         /** Whom the viewer does not see here: they are not named again without a face to show for it. */
         val wrongNames = mutableSetOf<String>()
+        /** What pressed buttons send, until the server has it. */
+        val unsent = mutableListOf<JsonObject>()
 
         /** The picture the boxes of the cards are about: the server takes the closest to the pause. */
         fun mainPicture(): String? =
@@ -170,9 +172,15 @@ class SceneCastFinder internal constructor(
         val index: Int,
         /** Who it is not. */
         val names: MutableSet<String>,
-        val face: String?,
-        val cutOut: String?
-    )
+        val face: String?
+    ) {
+        /** The face as the app cut it out. */
+        var cutOut: String? = null
+        /** What the server says about this face now, if anything. */
+        var guess: ScenePerson? = null
+        /** Who the card offered when somebody was picked: the list does not move under the pick. */
+        var offered: List<MetaCastMember>? = null
+    }
 
     private var ids: SceneIds? = null
     private var cast: List<MetaCastMember> = emptyList()
@@ -215,14 +223,19 @@ class SceneCastFinder internal constructor(
         }
         val video = video(lengthMs) ?: return show(pause.shown)
         // What the viewer said shows at once; the server only leaves the name out.
-        pressed?.let { reject(pause, it, frames) }
+        pressed?.let {
+            pause.unsent += it.send
+            reject(pause, it, frames)
+        }
         show(pause.shown.copy(searching = true, inScene = arrange(pause)))
         var done = false
         quietly {
             for (round in 1..MAX_ROUNDS) {
-                val answer = askPatiently(video, atMs / 1000.0, pause.pictures, pressed?.send)
+                val send = pause.unsent.firstOrNull()
+                val answer = askPatiently(video, atMs / 1000.0, pause.pictures, send)
+                if (send != null) pause.unsent -= send
                 val next = answer.next
-                done = next == null
+                done = next == null && pause.unsent.isEmpty()
                 pause.cards = answer.cards
                 val inScene = arrange(pause)
                 show(pause.shown.copy(
@@ -232,8 +245,8 @@ class SceneCastFinder internal constructor(
                     heading = answer.heading.takeIf { answer.cards.isNotEmpty() || inScene.isEmpty() },
                     credit = answer.credit ?: pause.shown.credit
                 ))
-                if (next == null) break
-                takePictures(next, pause, frames)
+                if (done) break
+                if (next != null) takePictures(next, pause, frames)
             }
         }
         // Cut short: what the server said was about looking, not about what it found.
@@ -263,7 +276,7 @@ class SceneCastFinder internal constructor(
             episode = episode.takeUnless { isMovie },
             lengthSeconds = lengthMs / 1000.0,
             language = language
-        ).takeIf { it.isKnown }
+        ).takeIf { it.isKnown && it.lengthSeconds in LENGTHS_KNOWN }
     }
 
     /** Takes the pictures the server asks for, during the wait it asks for. */
@@ -320,6 +333,20 @@ class SceneCastFinder internal constructor(
         }
     }
 
+    /**
+     * Somebody was picked on [card]. When the server's own guess for that face does not have them among
+     * its people, the guess is wrong: then this is what tells the server, to be pressed like any button.
+     */
+    fun pick(card: ScenePerson, person: MetaCastMember): SceneButton? {
+        val box = card.box ?: return null
+        // On an ordinary doubtful face everybody to pick is one of the server's own.
+        val face = pause?.wrongFaces?.firstOrNull { it.box.isAt(box) } ?: return null
+        face.offered = card.doubt?.options
+        val guess = face.guess ?: return null
+        val given = guess.doubt?.options ?: listOf(guess.person)
+        return if (given.any { it.key == person.key }) null else guess.buttons.firstOrNull()
+    }
+
     /** Remembers that the card with this button is wrong: about its face, or about somebody being there. */
     private suspend fun reject(pause: Pause, pressed: SceneButton, frames: SceneFrames) {
         val index = pause.shown.inScene.indexOfFirst { pressed in it.buttons }
@@ -333,12 +360,12 @@ class SceneCastFinder internal constructor(
             known.names += names
             return
         }
-        val cutOut = pause.mainPicture()?.let { picture ->
-            val answer = SceneFaceAnswer()
-            frames.face(picture, box, answer)
-            withTimeoutOrNull(CUT_OUT_TIMEOUT_MS) { answer.face.await() }
-        }
-        pause.wrongFaces += WrongFace(box, index, names.toMutableSet(), card.doubt?.face, cutOut)
+        val face = WrongFace(box, index, names.toMutableSet(), card.doubt?.face)
+        pause.wrongFaces += face
+        val picture = pause.mainPicture() ?: return
+        val answer = SceneFaceAnswer()
+        frames.face(picture, box, answer)
+        face.cutOut = withTimeoutOrNull(CUT_OUT_TIMEOUT_MS) { answer.face.await() }
     }
 
     /** The server's cards, with those the viewer said are wrong turned into who it could be instead. */
@@ -348,7 +375,8 @@ class SceneCastFinder internal constructor(
         val result = right.toMutableList()
         for (face in pause.wrongFaces.sortedBy { it.index }) {
             val guess = wrong.firstOrNull { face.box.isAt(it.box) }
-            val options = whoItCouldBe(face, guess, right)
+            face.guess = guess
+            val options = face.offered ?: whoItCouldBe(face, guess, right)
             if (options.isEmpty()) continue
             result.add(face.index.coerceAtMost(result.size), ScenePerson(
                 key = "wrong:${face.box.left}-${face.box.top}-${face.box.width}-${face.box.height}",
@@ -417,6 +445,8 @@ class SceneCastFinder internal constructor(
         /** The server ends it much earlier; this is for one that never does. */
         const val MAX_ROUNDS = 20
         const val MIN_WAIT_MS = 1_000L
+        /** The server leaves out any other length, and without one nothing gets onto its list. */
+        val LENGTHS_KNOWN = 60.0..86_400.0
         /** The server takes no more in one question. */
         const val MAX_PICTURES = 5
         const val PICTURE_TIMEOUT_MS = 20_000L

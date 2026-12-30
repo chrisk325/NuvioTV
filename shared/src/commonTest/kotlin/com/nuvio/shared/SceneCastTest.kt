@@ -12,6 +12,7 @@ import com.nuvio.shared.xray.SceneFrameAnswer
 import com.nuvio.shared.xray.SceneFrames
 import com.nuvio.shared.xray.SceneIds
 import com.nuvio.shared.xray.ScenePeople
+import com.nuvio.shared.xray.ScenePerson
 import com.nuvio.shared.xray.XrayClient
 import com.nuvio.shared.xray.personNameKey
 import io.ktor.client.HttpClient
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -94,12 +96,14 @@ class SceneCastTest {
         assertEquals("4", question["episode"].toString())
         assertEquals("en", question["language"]?.jsonPrimitive?.content)
         assertEquals(1865.0, question["length"]?.jsonPrimitive?.content?.toDouble())
+        // Numbers, not text: the server leaves anything else out.
+        assertFalse(question.getValue("length").jsonPrimitive.isString)
         assertFalse("at" in question || "pictures" in question)
     }
 
     @Test
     fun aFilmHasNoShowIdsAndNoEpisode() = runTest {
-        finder(200 to "{}", isMovie = true).getReady(1_000L)
+        finder(200 to "{}", isMovie = true).getReady(6_000_000L)
         assertEquals("""{"Imdb":"tt1520211","Tmdb":"1402"}""", asked.single().second["ids"].toString())
         assertFalse("season" in asked.single().second)
     }
@@ -209,13 +213,50 @@ class SceneCastTest {
         assertEquals(listOf("Lauren Cohan"), states.last().inScene.single().doubt?.options?.map { it.name })
     }
 
-    @Test
-    fun theServersNextGuessComesFirst() = runTest {
-        val guess = DOUBT.replace("\"line\": \"Lori Grimes\",\n            \"buttons\"", "\"box\": [652, 151, 57, 146], \"buttons\"")
-        val finder = finder(200 to """{"cards": [$WILSON]}""", 200 to """{"cards": [$guess]}""")
+    /** The face is not Scott Wilson, and then the server thinks of the two in [DOUBT]. */
+    private suspend fun TestScope.findWithANewGuess(vararg later: Pair<Int, String>): Pair<SceneCastFinder, ScenePerson> {
+        val doubt = DOUBT.replaceFirst("\"line\"", "\"box\": [652, 151, 57, 146], \"line\"")
+        val finder = finder(200 to """{"cards": [$WILSON]}""", 200 to """{"cards": [$doubt]}""", *later)
         finder.find()
         finder.find(pressed = states.last().inScene.single().buttons.single())
-        val card = states.last().inScene.single()
+        return finder to states.last().inScene.single()
+    }
+
+    @Test
+    fun pickingOneOfTheServersOwnReportsNothing() = runTest {
+        val (finder, card) = findWithANewGuess()
+        assertNull(finder.pick(card, MetaCastMember("Lauren Cohan")))
+    }
+
+    @Test
+    fun pickingSomebodyElseReportsTheGuess() = runTest {
+        val (finder, card) = findWithANewGuess(200 to """{"cards": []}""")
+        finder.find(pressed = finder.pick(card, MetaCastMember("Emily Kinney"))!!)
+        assertEquals("77aa", asked.last().second["report"]?.jsonPrimitive?.content)
+        // The names stay where they were.
+        assertEquals(card.doubt?.options, states.last().inScene.single().doubt?.options)
+        assertNull(finder.pick(card, MetaCastMember("Emily Kinney")))
+    }
+
+    @Test
+    fun aReportThatDidNotArriveGoesAlongLater() = runTest {
+        val finder = finder(200 to """{"cards": [$WILSON]}""", 500 to "", 500 to "", 200 to """{"cards": []}""", 200 to """{"cards": []}""")
+        finder.find()
+        finder.find(pressed = states.last().inScene.single().buttons.single())
+        finder.find(pressed = SceneButton("None of them", JsonObject(mapOf("report" to JsonPrimitive("77aa")))))
+        assertEquals(listOf("5f0c", "77aa"), asked.takeLast(2).map { it.second["report"]?.jsonPrimitive?.content })
+        assertFalse(states.last().searching)
+    }
+
+    @Test
+    fun aVideoTheServerCannotPlaceIsNotAskedAbout() = runTest {
+        finder().getReady(45_000L)
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun theServersNextGuessComesFirst() = runTest {
+        val (_, card) = findWithANewGuess()
         assertEquals(listOf("Sarah Wayne Callies", "Lauren Cohan"), card.doubt?.options?.map { it.name })
         assertEquals("https://one.test/api/KEY/look?face=clear", card.doubt?.face)
     }

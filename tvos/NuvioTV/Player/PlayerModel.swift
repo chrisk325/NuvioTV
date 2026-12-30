@@ -681,6 +681,8 @@ final class PlayerModel: ObservableObject, MPVControllerDelegate {
 
     func pressSceneCast(_ button: SceneButton) { sceneLookup.press(button) }
 
+    func pickSceneCast(_ card: ScenePerson, _ person: MetaCastMember) { sceneLookup.pick(card, person) }
+
     /// The pause screen's stills, looked up once per title; its backdrop when there are none.
     func loadScenes() {
         guard scenes == nil, let core, let request, !request.isLive, core.settings.pauseScenes else { return }
