@@ -284,9 +284,7 @@ fun PlayerScreen(
     val context = LocalContext.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val sceneCastSelection = remember { SceneCastSelection() }
-    LaunchedEffect(uiState.showPauseOverlay) {
-        if (uiState.showPauseOverlay) sceneCastSelection.reset()
-    }
+    LaunchedEffect(uiState.sceneCastScene) { sceneCastSelection.reset() }
     val containerFocusRequester = remember { FocusRequester() }
     val liveTvPlayer = com.nuvio.tv.ui.reshaped.livetv.rememberLiveTvPlayer(viewModel.controller, containerFocusRequester)
     val playPauseFocusRequester = remember { FocusRequester() }
@@ -1636,7 +1634,9 @@ fun PlayerScreen(
 
         PlayerRecomposeScope {
             // Skip sits on the right, and steps aside to the left while the next-episode card is there.
-            val skipOnRight = cinemaStyle && uiState.postPlayMode !is PostPlayMode.AutoPlay
+            // The cards of who is in the scene stand on the right of the picture, in any language.
+            val skipOnRight = cinemaStyle && uiState.postPlayMode !is PostPlayMode.AutoPlay &&
+                (isRtl || !uiState.showsSceneCastInControls)
             val skipButtonBottomPadding by animateDpAsState(
                 targetValue = when {
                     !uiState.showControls -> if (cinemaStyle) 55.dp else 30.dp
@@ -1753,6 +1753,8 @@ fun PlayerScreen(
         )
 
         val showClockOverlay = uiState.showControls &&
+            // The cards of the Cinema controls reach up to where the clock is.
+            !(cinemaStyle && uiState.showsSceneCastInControls) &&
             uiState.osdClockEnabled &&
             uiState.error == null &&
             !uiState.showLoadingOverlay &&
@@ -1801,6 +1803,7 @@ fun PlayerScreen(
                 fullUiState = if (cinemaStyle) uiState else null,
                 playerBadges = playerBadges,
                 viewModel = viewModel,
+                sceneCastSelection = sceneCastSelection,
                 seekPreview = seekPreview,
                 subtitleReportingActive = playerControlsVisible,
                 onSubtitleClearanceChanged = {
@@ -3233,6 +3236,7 @@ private fun PlayerControlsOverlay(
     onHideControls: () -> Unit,
     onBack: () -> Unit,
     reportCodeVisible: Boolean,
+    sceneCastSelection: SceneCastSelection,
     skipButtonVisible: Boolean = false,
     subtitleReportingActive: Boolean = true,
     onSubtitleClearanceChanged: (Float) -> Unit = {},
@@ -3373,6 +3377,8 @@ private fun PlayerControlsOverlay(
                 scrubberFocus = progressBarFocusRequester,
                 playPauseFocus = playPauseFocusRequester,
                 pillFocus = progressBarUpFocusRequester,
+                sceneCastSelection = sceneCastSelection,
+                sceneCastModifier = Modifier.align(AbsoluteAlignment.BottomRight),
                 modifier = controlsPlacement,
                 seekPreview = seekPreview
             )

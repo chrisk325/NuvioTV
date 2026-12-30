@@ -716,16 +716,20 @@ class PlayerRuntimeController(
     internal var delayMpvResumeSeekUntilVideoTrack: Boolean = false
     internal var mpvDelayStartAfterAfrSwitch: Boolean = false
     internal var pauseOverlayJob: Job? = null
-    internal val pauseOverlayDelayMs = 3_000L
+    internal val pauseOverlayDelayMs = 10_000L
     /** How long the paused player has been left alone; every key starts it over. */
     internal var pauseOverlayIdleMs = 0L
     internal var pauseScenesJob: Job? = null
     internal var pauseScenesRequested: Boolean = false
     internal var sceneCastJob: Job? = null
+    /** Waits for the pause or the seek to settle before [sceneCastJob] is started for it. */
+    internal var sceneCastSettleJob: Job? = null
     internal var sceneCastFinder: com.nuvio.tv.core.xray.SceneCastFinder? = null
     internal var sceneCastFinderTitle: com.nuvio.tv.core.xray.SceneTitle? = null
-    /** The title and second whose people the pause screen has, so that they are not looked up twice. */
+    /** The title and second whose people the cards have, so that they are not looked up twice. */
     internal var sceneCastFoundFor: Pair<com.nuvio.tv.core.xray.SceneTitle?, Long>? = null
+    /** The title and second [sceneCastJob] is about. */
+    internal var sceneCastLookingFor: Pair<com.nuvio.tv.core.xray.SceneTitle?, Long>? = null
     /** Where the scene on the cards is paused, and how long the video is. */
     internal var sceneCastPausedAt: Pair<Long, Long>? = null
     /** The title the server was told about when it started. */

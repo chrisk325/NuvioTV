@@ -98,8 +98,10 @@ data class PlayerUiState(
     /** Stills of the title's scenes the Cinema pause screen drifts through; loaded on the first pause. */
     val pauseScenes: List<String> = emptyList(),
     val pauseSceneCastEnabled: Boolean = true,
-    /** Who is in the paused scene, for the cards on the pause screen. */
+    /** Who is in the paused scene, for the cards over the Cinema controls and on the pause screen. */
     val sceneCast: SceneCastState = SceneCastState(),
+    /** Goes up when [sceneCast] gives way to that of another scene. */
+    val sceneCastScene: Int = 0,
     val osdClockEnabled: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val transparentLetterbox: Boolean = false,

@@ -80,7 +80,8 @@ private class SceneTile(val person: ScenePerson?)
 
 /**
  * Which card the remote is on. The pause screen takes its keys from the player, as it always has, so
- * this is moved by [onKey] rather than by the focus system.
+ * this is moved by [onKey] rather than by the focus system. The cards over the controls share it, and
+ * the pause screen goes on where they were left.
  */
 @Stable
 internal class SceneCastSelection {
@@ -95,7 +96,7 @@ internal class SceneCastSelection {
     /** Whether the person in [row] is introduced instead of the doubtful face. */
     private var optionOpen by mutableStateOf(false)
 
-    /** Each pause screen opens on the first person in the scene. */
+    /** Each scene opens on the first person in it. */
     fun reset() {
         index = 0
         wholeCast = false
@@ -226,10 +227,13 @@ internal fun PauseSceneCast(
     selection: SceneCastSelection,
     /** What the glass bends; null where there is nothing to bend or the device is too weak for it. */
     backdrop: LayerBackdrop?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+    /** Whether the remote is on the cards; always so on the pause screen. */
+    focused: Boolean = true
 ) {
     AnimatedVisibility(
-        visible = !state.isEmpty,
+        visible = visible && !state.isEmpty,
         enter = fadeIn(tween(500)),
         exit = fadeOut(tween(250)),
         modifier = modifier
@@ -262,7 +266,7 @@ internal fun PauseSceneCast(
                     )
                     // Up from the cards leads here.
                     people.getOrNull(selected)?.buttons?.firstOrNull()?.let {
-                        CardButton(it.name, selected = selection.isOnButton(state))
+                        CardButton(it.name, selected = focused && selection.isOnButton(state))
                     }
                 }
                 // Why there is only the cast to show.
@@ -271,7 +275,7 @@ internal fun PauseSceneCast(
             SceneCastCard(
                 doubt = shown.doubt.takeIf { selection.openedOption(state) == null },
                 person = selection.openedOption(state) ?: shown.person,
-                option = selection.selectedRow(state),
+                option = if (focused) selection.selectedRow(state) else -1,
                 titleTmdbId = state.titleTmdbId,
                 backdrop = backdrop
             )
@@ -286,7 +290,7 @@ internal fun PauseSceneCast(
                         CastTile(
                             title = if (isDoubt) stringResource(R.string.scene_cast_whos_that) else tile.person.name,
                             subtitle = if (isDoubt) stringResource(R.string.scene_cast_not_sure) else tile.person.character,
-                            selected = index == selected,
+                            selected = focused && index == selected,
                             backdrop = backdrop
                         ) {
                             if (tile.doubt != null && tile.person.photo == null) {
@@ -304,7 +308,7 @@ internal fun PauseSceneCast(
                                 R.string.scene_cast_people_count,
                                 if (selection.wholeCast) state.inScene.size else state.cast.size
                             ),
-                            selected = index == selected,
+                            selected = focused && index == selected,
                             backdrop = backdrop
                         ) {
                             Box(

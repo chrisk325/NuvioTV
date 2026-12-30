@@ -54,8 +54,10 @@ internal fun PlayerTrays(
     first: FocusRequester,
     timeline: FocusRequester,
     resume: (WatchProgress) -> Unit,
+    onOpenChange: (Boolean) -> Unit,
     modifier: Modifier
 ) {
+    val latestOpenChange by rememberUpdatedState(onOpenChange)
     var open by remember(state.currentVideoId) { mutableStateOf<Tray?>(null) }
     var person by remember(state.currentVideoId) { mutableStateOf<MetaCastMember?>(null) }
     val castBack = remember { FocusRequester() }
@@ -74,6 +76,7 @@ internal fun PlayerTrays(
     }
     DisposableEffect(open != null) {
         model.controller.browsingPlayerTray = open != null
+        latestOpenChange(open != null)
         onDispose { model.controller.browsingPlayerTray = false }
     }
     Column(modifier.fillMaxWidth()) {
