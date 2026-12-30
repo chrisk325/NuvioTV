@@ -31,9 +31,14 @@ class SceneCastSelectionTest {
     )
     private val selection = SceneCastSelection()
     private val pressed = mutableListOf<SceneButton>()
+    private val picked = mutableListOf<MetaCastMember>()
 
     private fun press(keyCode: Int, isRepeat: Boolean = false) =
-        selection.onKey(keyCode, isRepeat, state, isRtl = false) { pressed += it }
+        selection.onKey(
+            keyCode, isRepeat, state, isRtl = false,
+            onButton = { pressed += it },
+            onPick = { _, person -> picked += person }
+        )
 
     @Test
     fun `ok on a person of the scene still resumes, down still closes`() {
@@ -66,6 +71,7 @@ class SceneCastSelectionTest {
         assertEquals(maggie, selection.openedOption(state))
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertNull(selection.openedOption(state))
+        assertEquals(listOf(maggie), picked)
         repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
         assertTrue(selection.isOnButton(state))
         press(KeyEvent.KEYCODE_DPAD_CENTER)

@@ -114,6 +114,9 @@ internal class SceneCastFinder(
         /** Whom the viewer does not see here: they are not named again without a face to show for it. */
         val wrongNames = mutableSetOf<String>()
 
+        /** What pressed buttons send, until the server has it. */
+        val unsent = mutableListOf<JsonObject>()
+
         /** The picture the boxes of the cards are about: the server takes the closest to the pause. */
         fun mainPicture(): ByteArray? =
             pictures.filter { it.jpeg != null }.minByOrNull { abs(it.second - atMs / 1000.0) }?.jpeg
@@ -126,8 +129,16 @@ internal class SceneCastFinder(
         /** Who it is not. */
         val names: MutableSet<String>,
         val face: String?,
-        val cutOut: ByteArray?,
     ) {
+        /** The face as the app cut it out. */
+        var cutOut: ByteArray? = null
+
+        /** What the server says about this face now, if anything. */
+        var guess: ScenePerson? = null
+
+        /** Who the card offered when somebody was picked: the list does not move under the pick. */
+        var offered: List<MetaCastMember>? = null
+
         fun isAt(other: List<Int>?): Boolean =
             other != null && box.indices.all { abs(box[it] - other[it]) <= SameBoxReach }
     }
@@ -168,11 +179,16 @@ internal class SceneCastFinder(
             return
         }
         // What the viewer said shows at once; the server only leaves the name out.
-        pressed?.let { reject(pause, it) }
+        pressed?.let {
+            pause.unsent += it.send
+            reject(pause, it)
+        }
         show(pause.shown.copy(searching = true, inScene = arrange(pause)))
         quietly {
             for (round in 1..MaxRounds) {
-                val answer = askPatiently(video, atMs / 1000.0, pause.pictures, pressed?.send)
+                val send = pause.unsent.firstOrNull()
+                val answer = askPatiently(video, atMs / 1000.0, pause.pictures, send)
+                if (send != null) pause.unsent -= send
                 val next = answer.next
                 pause.cards = answer.cards
                 val inScene = arrange(pause)
@@ -186,6 +202,7 @@ internal class SceneCastFinder(
                     ),
                 )
                 if (next == null) {
+                    if (pause.unsent.isNotEmpty()) continue
                     answer.hint?.let { InAppLogger.info(LogTag, "server hint: $it") }
                     break
                 }
@@ -221,7 +238,7 @@ internal class SceneCastFinder(
             episode = title.episode?.takeUnless { title.isMovie },
             lengthSeconds = lengthMs / 1000.0,
             language = language,
-        ).takeIf { it.isKnown }
+        ).takeIf { it.isKnown && it.lengthSeconds in LengthsKnown }
     }
 
     /** Takes the pictures the server asks for, during the wait it asks for. */
@@ -286,6 +303,20 @@ internal class SceneCastFinder(
         }
     }
 
+    /**
+     * Somebody was picked on [card]. When the server's own guess for that face does not have them among
+     * its people, the guess is wrong: then this is what tells the server, to be pressed like any button.
+     */
+    fun pick(card: ScenePerson, person: MetaCastMember): SceneButton? {
+        // On an ordinary doubtful face everybody to pick is one of the server's own.
+        val face = pause?.wrongFaces?.firstOrNull { it.isAt(card.box) } ?: return null
+        face.offered = card.doubt?.options
+        val guess = face.guess ?: return null
+        val given = guess.doubt?.options ?: listOf(guess.person)
+        if (given.any { AioPeople.sameName(it.name, person.name) }) return null
+        return guess.buttons.firstOrNull()
+    }
+
     /** Remembers that the card with this button is wrong: about its face, or about somebody being there. */
     private suspend fun reject(pause: Pause, pressed: SceneButton) {
         val index = pause.shown.inScene.indexOfFirst { pressed in it.buttons }
@@ -300,9 +331,9 @@ internal class SceneCastFinder(
             known.names += names
             return
         }
-        var picture: ByteArray? = null
-        quietly { picture = pause.mainPicture()?.let { cutOut(it, box) } }
-        pause.wrongFaces += WrongFace(box, index, names.toMutableSet(), card.doubt?.face, picture)
+        val face = WrongFace(box, index, names.toMutableSet(), card.doubt?.face)
+        pause.wrongFaces += face
+        quietly { face.cutOut = pause.mainPicture()?.let { cutOut(it, box) } }
     }
 
     /** The server's cards, with those the viewer said are wrong turned into who it could be instead. */
@@ -312,7 +343,8 @@ internal class SceneCastFinder(
         val result = right.toMutableList()
         for (face in pause.wrongFaces.sortedBy { it.index }) {
             val guess = wrong.firstOrNull { face.isAt(it.box) }
-            val options = whoItCouldBe(face, guess, right)
+            face.guess = guess
+            val options = face.offered ?: whoItCouldBe(face, guess, right)
             if (options.isEmpty()) continue
             result.add(
                 face.index.coerceAtMost(result.size),
@@ -379,6 +411,8 @@ internal class SceneCastFinder(
         /** The server ends it much earlier; this is for one that never does. */
         const val MaxRounds = 20
         const val MinWaitMs = 1_000L
+        /** The server leaves out any other length, and without one nothing gets onto its list. */
+        val LengthsKnown = 60.0..86_400.0
         /** The server takes no more in one question. */
         const val MaxPictures = 5
         const val BusyAttempts = 3

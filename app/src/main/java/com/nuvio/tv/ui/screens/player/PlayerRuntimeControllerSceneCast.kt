@@ -4,8 +4,10 @@ import com.nuvio.tv.core.aiometadata.AioIds
 import com.nuvio.tv.core.xray.SceneButton
 import com.nuvio.tv.core.xray.SceneCastFinder
 import com.nuvio.tv.core.xray.SceneCastState
+import com.nuvio.tv.core.xray.ScenePerson
 import com.nuvio.tv.core.xray.SceneTitle
 import com.nuvio.tv.core.xray.isSceneCastServerAvailable
+import com.nuvio.tv.domain.model.MetaCastMember
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -85,6 +87,11 @@ internal fun PlayerRuntimeController.pressSceneCastButton(button: SceneButton) {
         askSceneCast(finder, atMs, lengthMs, button)
         sceneCastFoundFor = scene
     }
+}
+
+/** Somebody was picked for a face; the server is told when that is nobody it had thought of. */
+internal fun PlayerRuntimeController.pickSceneCast(card: ScenePerson, person: MetaCastMember) {
+    sceneCastFinder?.pick(card, person)?.let { pressSceneCastButton(it) }
 }
 
 private suspend fun PlayerRuntimeController.askSceneCast(
