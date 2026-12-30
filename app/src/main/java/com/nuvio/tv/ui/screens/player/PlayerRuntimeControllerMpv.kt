@@ -260,6 +260,7 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
         stopWatchProgressSaving()
         stopProgressUpdates()
         _uiState.update { it.copy(isPlaying = false) }
+        schedulePauseOverlay()
         return
     }
     _exoPlayer?.let { player ->

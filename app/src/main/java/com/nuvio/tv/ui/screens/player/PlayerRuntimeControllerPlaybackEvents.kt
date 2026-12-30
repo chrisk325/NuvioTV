@@ -1441,28 +1441,51 @@ internal fun PlayerRuntimeController.scheduleHideSubtitleDelayOverlay() {
     }
 }
 
+/** How often the pause timer looks whether the player is still left alone. */
+private const val PAUSE_OVERLAY_TICK_MS = 250L
+
+/** Paused by whatever means: the remote, the system's media controls or a watch party. */
+private fun PlayerRuntimeController.isPausedNow(): Boolean =
+    userPausedManually || if (isUsingMpvEngine()) {
+        mpvView?.isPlayingNow() == false
+    } else {
+        _exoPlayer?.playWhenReady == false
+    }
+
+/** Whether something is open or going on that the pause screen would cover. */
+private fun PlayerRuntimeController.isPauseOverlayHeldBack(): Boolean {
+    val s = _uiState.value
+    val anyPanelOpen = browsingPlayerTray || s.showSubtitleOverlay || s.showSubtitleStylePanel ||
+        s.showSpeedDialog || s.showMoreDialog || s.showDiscTitlesDialog || s.showEpisodesPanel ||
+        s.showSourcesPanel || s.showChaptersPanel || s.showAudioOverlay || s.showStreamInfoOverlay ||
+        s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel
+    return anyPanelOpen || !hasRenderedFirstFrame || !isPausedNow() || s.isPlaying || s.playbackEnded ||
+        s.error != null || s.showLoadingOverlay || s.postPlayMode is PostPlayMode.StillWatching
+}
+
+/** Brings the pause screen up once the paused player has been left alone for [pauseOverlayDelayMs]. */
 internal fun PlayerRuntimeController.schedulePauseOverlay() {
     pauseOverlayJob?.cancel()
-
-    if (!_uiState.value.pauseOverlayEnabled || !hasRenderedFirstFrame || !userPausedManually) {
-        _uiState.update { it.copy(showPauseOverlay = false) }
-        return
-    }
-
+    pauseOverlayJob = null
     _uiState.update { it.copy(showPauseOverlay = false) }
+    if (!_uiState.value.pauseOverlayEnabled || !hasRenderedFirstFrame || !isPausedNow()) return
+
     loadPauseScenes()
     findSceneCast()
+    pauseOverlayIdleMs = 0L
     pauseOverlayJob = scope.launch {
-        delay(pauseOverlayDelayMs)
-        val s = _uiState.value
-        val anyPanelOpen = browsingPlayerTray || s.showSubtitleOverlay || s.showSubtitleStylePanel ||
-            s.showSpeedDialog || s.showMoreDialog || s.showDiscTitlesDialog || s.showEpisodesPanel ||
-            s.showSourcesPanel || s.showChaptersPanel || s.showAudioOverlay || s.showStreamInfoOverlay ||
-            s.showSubtitleTimingDialog || s.showSubtitleDelayOverlay || s.showPartyPanel
-        if (!s.isPlaying && s.pauseOverlayEnabled && s.error == null && !anyPanelOpen) {
-            _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
+        // What is open now only puts it off: the wait starts over once that is closed.
+        while (pauseOverlayIdleMs < pauseOverlayDelayMs) {
+            delay(PAUSE_OVERLAY_TICK_MS)
+            pauseOverlayIdleMs = if (isPauseOverlayHeldBack()) 0L else pauseOverlayIdleMs + PAUSE_OVERLAY_TICK_MS
         }
+        _uiState.update { it.copy(showPauseOverlay = true, showControls = false) }
     }
+}
+
+/** A key was pressed: whoever moves along the controls of the paused player is still busy with them. */
+internal fun PlayerRuntimeController.restartPauseOverlayWait() {
+    pauseOverlayIdleMs = 0L
 }
 
 /**
@@ -1496,9 +1519,9 @@ internal fun PlayerRuntimeController.loadPauseScenes() {
     }
 }
 
+/** The pause is over. */
 internal fun PlayerRuntimeController.cancelPauseOverlay() {
-    // Dismissing the pause screen is not the end of the pause.
-    if (!userPausedManually) cancelSceneCast()
+    cancelSceneCast()
     pauseOverlayJob?.cancel()
     pauseOverlayJob = null
     _uiState.update { it.copy(showPauseOverlay = false) }
@@ -1506,9 +1529,10 @@ internal fun PlayerRuntimeController.cancelPauseOverlay() {
 
 fun PlayerRuntimeController.onUserInteraction() {
     if (_uiState.value.showPauseOverlay) {
-        cancelPauseOverlay()
+        // Still paused: it comes back when the controls are left alone again.
+        schedulePauseOverlay()
         showControlsTemporarily()
-    } else if (pauseOverlayJob != null && !_uiState.value.isPlaying && userPausedManually) {
+    } else if (!_uiState.value.isPlaying && isPausedNow()) {
         schedulePauseOverlay()
     }
 }
@@ -2116,7 +2140,7 @@ fun PlayerRuntimeController.onEvent(
             _uiState.update { it.copy(showDisplayModeInfo = false) }
         }
         PlayerEvent.OnDismissPauseOverlay -> {
-            cancelPauseOverlay()
+            schedulePauseOverlay()
         }
         PlayerEvent.OnSkipIntro -> {
             skipActiveInterval()

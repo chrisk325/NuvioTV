@@ -20,10 +20,10 @@ import kotlinx.coroutines.launch
 private const val SCENE_FRAME_SETTLE_MS = 400L
 
 /**
- * How long a pause lasts before anybody is asked about it. Short pauses cost the server nothing, and
- * the names are still there by the time the pause screen comes up.
+ * How long a pause lasts before anybody is asked about it. The shortest ones cost the server nothing,
+ * and the names can still be there by the time the pause screen comes up.
  */
-private const val SCENE_ASK_DELAY_MS = 3_000L
+private const val SCENE_ASK_DELAY_MS = 1_000L
 
 /** How long a video plays before the server is told, so that opening the wrong one asks nothing. */
 private const val SCENE_PREPARE_DELAY_MS = 2_000L
@@ -71,6 +71,8 @@ internal fun PlayerRuntimeController.findSceneCast() {
         _uiState.update { it.copy(sceneCast = SceneCastState()) }
         if (finder == null) return@launch
         delay(SCENE_ASK_DELAY_MS)
+        // Pictures are only for a paused video.
+        if (_uiState.value.isPlaying) return@launch
         sceneCastPausedAt = atMs to lengthMs
         askSceneCast(finder, atMs, lengthMs, pressed = null)
         sceneCastFoundFor = scene
