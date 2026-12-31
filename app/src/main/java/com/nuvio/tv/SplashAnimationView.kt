@@ -24,8 +24,9 @@ private const val TAG = "SplashAnimation"
 /** The logo is laid out on a 1920x1080 picture that is fitted to the screen. */
 private const val PICTURE_ASPECT_RATIO = 16f / 9f
 
-/** The video is the 976 px square in the middle of that picture; the rest of it is black. */
+/** The video is the 1280x976 px middle of that picture; the rest of it is black. */
 private const val VIDEO_SHARE_OF_HEIGHT = 976f / 1080f
+private const val VIDEO_ASPECT_RATIO = 1280f / 976f
 
 /** Gives up on a video that never starts or stalls, so it cannot keep the app covered. */
 private const val WATCHDOG_MS = 5_000L
@@ -189,13 +190,16 @@ internal class SplashAnimationView private constructor(
 
         val pictureHeight = min(height.toFloat(), width / PICTURE_ASPECT_RATIO)
         // splash_logo is as high as the picture.
-        measureSquare(firstFrame, pictureHeight)
-        measureSquare(video, pictureHeight * VIDEO_SHARE_OF_HEIGHT)
+        measureExactly(firstFrame, pictureHeight, pictureHeight)
+        val videoHeight = pictureHeight * VIDEO_SHARE_OF_HEIGHT
+        measureExactly(video, videoHeight * VIDEO_ASPECT_RATIO, videoHeight)
     }
 
-    private fun measureSquare(view: View, size: Float) {
-        val spec = MeasureSpec.makeMeasureSpec(size.roundToInt(), MeasureSpec.EXACTLY)
-        view.measure(spec, spec)
+    private fun measureExactly(view: View, width: Float, height: Float) {
+        view.measure(
+            MeasureSpec.makeMeasureSpec(width.roundToInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height.roundToInt(), MeasureSpec.EXACTLY)
+        )
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

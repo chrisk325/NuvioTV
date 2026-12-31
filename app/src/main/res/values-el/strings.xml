@@ -1,5 +1,5 @@
 <resources>
-  <string name="app_name">Nuvio</string>
+  <string name="app_name">KuvioTV</string>
   <string name="tv_channel_continue_watching">Συνέχεια παρακολούθησης</string>
   <string name="type_movie">Ταινία</string>
   <string name="type_movies">Ταινίες</string>
@@ -2371,7 +2371,7 @@
   <string name="cd_trailer_controls">Χειριστήρια τρέιλερ</string>
   <string name="cd_seek_bar">Γραμμή προόδου αναπαραγωγής</string>
   <string name="cd_unlink">Αποσύνδεση</string>
-  <string name="cd_nuvio_logo">NuvioTV</string>
+  <string name="cd_nuvio_logo">KuvioTV</string>
   <string name="cd_trakt_logo">Λογότυπο Trakt</string>
   <string name="cd_trakt_qr">QR ενεργοποίησης Trakt</string>
   <string name="cd_imdb">IMDb</string>
@@ -2382,7 +2382,7 @@
   <string name="cd_expand">Ανάπτυξη %1$s</string>
   <string name="cd_collapse">Σύμπτυξη %1$s</string>
   <string name="cd_qr_login">Κωδικός σύνδεσης QR</string>
-  <string name="cd_nuvio">Nuvio</string>
+  <string name="cd_nuvio">KuvioTV</string>
   <!-- Debug -->
   <string name="debug_signin_success">Η σύνδεση ολοκληρώθηκε με επιτυχία</string>
   <string name="debug_generate_description">Δημιουργήθηκε δοκιμαστικά στοιχείο %1$s #%2$d</string>
