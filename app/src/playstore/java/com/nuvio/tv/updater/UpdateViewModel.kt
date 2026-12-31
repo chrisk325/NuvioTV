@@ -24,7 +24,10 @@ data class UpdateUiState(
     val autoInstallSupported: Boolean = false,
     val autoInstallNoticeEnabled: Boolean = false,
     val optimizeDuringInstall: Boolean = false,
-    val optimizeDuringInstallSupported: Boolean = false
+    val optimizeDuringInstallSupported: Boolean = false,
+    val compileSupported: Boolean = false,
+    val isCompiled: Boolean = false,
+    val isCompiling: Boolean = false
 )
 
 @HiltViewModel
@@ -49,6 +52,8 @@ class UpdateViewModel @Inject constructor() : ViewModel() {
     fun installUpdateOrRequestPermission() = Unit
 
     fun openUnknownSourcesSettings() = Unit
+
+    fun compileInstalled() = Unit
 
     fun setAutoInstallEnabled(enabled: Boolean) = Unit
 

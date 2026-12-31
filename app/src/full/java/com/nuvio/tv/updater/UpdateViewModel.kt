@@ -5,8 +5,10 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.profileinstaller.ProfileVerifier
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.updater.model.AppUpdate
@@ -45,6 +47,10 @@ data class UpdateUiState(
     /** Updates the user installs carry dex metadata; off sends them through the system installer screen. */
     val optimizeDuringInstall: Boolean = true,
     val optimizeDuringInstallSupported: Boolean = ApkInstaller.supportsDexMetadata,
+    val compileSupported: Boolean = false,
+    /** Android has compiled this install with its profile, so nothing is left to gain. */
+    val isCompiled: Boolean = false,
+    val isCompiling: Boolean = false,
     /** Release installed automatically since the last launch, shown in the banner until dismissed. */
     val installedUpdate: AppUpdate? = null
 )
@@ -62,6 +68,15 @@ class UpdateViewModel @Inject constructor(
     private var updateCheckJob: Job? = null
 
     init {
+        if (ApkInstaller.canCompileInstalled(context)) {
+            _uiState.update { it.copy(compileSupported = true) }
+            // Answers once the profile installer has had its look, some seconds after the launch.
+            val status = ProfileVerifier.getCompilationStatusAsync()
+            status.addListener({
+                val compiled = runCatching { status.get().isCompiledWithProfile }.getOrDefault(false)
+                _uiState.update { it.copy(isCompiled = compiled) }
+            }, Runnable::run)
+        }
         viewModelScope.launch {
             val enabled = updatePreferences.updateBannerEnabled.first()
             val channel = updatePreferences.getOrInitializeUpdateChannel()
@@ -368,6 +383,25 @@ class UpdateViewModel @Inject constructor(
     fun setOptimizeDuringInstall(enabled: Boolean) {
         _uiState.update { it.copy(optimizeDuringInstall = enabled) }
         viewModelScope.launch { updatePreferences.setOptimizeDuringInstall(enabled) }
+    }
+
+    /** Installs this version over itself, for Android to compile it. The app closes once that starts. */
+    fun compileInstalled() {
+        if (_uiState.value.isCompiling) return
+        if (!ApkInstaller.canRequestPackageInstalls(context)) {
+            Toast.makeText(context, R.string.update_unknown_sources, Toast.LENGTH_LONG).show()
+            openUnknownSourcesSettings()
+            return
+        }
+        _uiState.update { it.copy(isCompiling = true) }
+        viewModelScope.launch {
+            val started = withContext(Dispatchers.IO) { runCatching { ApkInstaller.compileInstalled(context) } }
+            started.onFailure {
+                Log.w(TAG, "Could not compile the installed version", it)
+                Toast.makeText(context, R.string.advanced_optimize_failed, Toast.LENGTH_LONG).show()
+            }
+            _uiState.update { it.copy(isCompiling = false) }
+        }
     }
 
     fun setAutoInstallEnabled(enabled: Boolean) {
