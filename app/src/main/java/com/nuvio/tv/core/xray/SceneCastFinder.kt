@@ -193,6 +193,9 @@ internal class SceneCastFinder(
                 val send = pause.unsent.firstOrNull()
                 val answer = askPatiently(video, atMs / 1000.0, pause.pictures, send)
                 if (send != null) pause.unsent -= send
+                answer.hint?.let {
+                    InAppLogger.info(LogTag, "server hint: $it (at ${atMs / 1000.0} of ${video.lengthSeconds} s)")
+                }
                 val next = answer.next
                 pause.cards = answer.cards
                 val inScene = arrange(pause)
@@ -207,7 +210,6 @@ internal class SceneCastFinder(
                 )
                 if (next == null) {
                     if (pause.unsent.isNotEmpty()) continue
-                    answer.hint?.let { InAppLogger.info(LogTag, "server hint: $it") }
                     break
                 }
                 takePictures(next, pause, frames)

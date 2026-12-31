@@ -1,5 +1,7 @@
 package com.nuvio.tv.ui.screens.player
 
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
 import com.nuvio.tv.core.aiometadata.AioIds
 import com.nuvio.tv.core.xray.SceneButton
 import com.nuvio.tv.core.xray.SceneCastFinder
@@ -130,7 +132,7 @@ private suspend fun PlayerRuntimeController.askSceneCast(
     pressed: SceneButton?
 ) {
     val frames = PlayerSceneFrames(
-        videoSurface = if (isUsingMpvEngine()) mpvView else exoPlayerView?.videoSurfaceView,
+        player = scenePicture(),
         // The same rule as for the seek preview, which opens the stream a second time too.
         streamUrl = currentStreamUrl.takeIf {
             it.isNotBlank() && _uiState.value.seekPreviewEnabled && !isTorrentStream
@@ -142,6 +144,34 @@ private suspend fun PlayerRuntimeController.askSceneCast(
         finder.find(atMs, lengthMs, frames, pressed) { cast -> _uiState.update { it.copy(sceneCast = cast) } }
     } finally {
         frames.close()
+    }
+}
+
+/** The picture of the engine in use. */
+private fun PlayerRuntimeController.scenePicture(): ScenePicture =
+    if (isUsingMpvEngine()) MpvScenePicture(this) else ExoScenePicture(this)
+
+private class MpvScenePicture(private val controller: PlayerRuntimeController) : ScenePicture {
+    override val positionMs: Long? get() = controller.mpvView?.currentPositionMs()
+    override val isUp: Boolean get() = controller.mpvView?.isSeekingNow() == false
+    override suspend fun jpeg(widthPx: Int): ByteArray? = controller.mpvView?.captureVideoJpeg(widthPx)
+}
+
+private class ExoScenePicture(private val controller: PlayerRuntimeController) : ScenePicture {
+    /** The view on screen, as long as it shows the very player that is asked where it is. */
+    private val view: PlayerView? get() = controller.exoPlayerView?.takeIf { it.player != null && it.player === controller._exoPlayer }
+
+    override val positionMs: Long? get() = view?.player?.currentPosition
+
+    // The end has its last picture up as well.
+    override val isUp: Boolean
+        get() = view?.player?.playbackState.let { it == Player.STATE_READY || it == Player.STATE_ENDED }
+
+    override suspend fun jpeg(widthPx: Int): ByteArray? {
+        val view = view ?: return null
+        val layer = view.videoLayerCrop()?.attachedSurface ?: return view.videoSurfaceView?.captureVideoJpeg(widthPx)
+        // The layer has the whole frame, whatever the zoom makes of it.
+        return layer.captureVideoJpeg(widthPx, controller.videoAspectRatio)
     }
 }
 
