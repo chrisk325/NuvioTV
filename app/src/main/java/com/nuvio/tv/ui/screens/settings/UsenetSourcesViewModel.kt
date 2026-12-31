@@ -251,7 +251,7 @@ class UsenetSourcesViewModel @Inject constructor(
         val ip = DeviceIpAddress.get(context) ?: return toast(R.string.error_network_required)
         stopPhoneSetup()
         val localized = UsenetSourcesWebPage.localized(context)
-        val logo by lazy { runCatching { context.resources.openRawResource(R.drawable.app_logo_wordmark).use { it.readBytes() } }.getOrNull() }
+        val logo by lazy { runCatching { context.resources.openRawResource(R.drawable.app_logo_wordmark_graphite).use { it.readBytes() } }.getOrNull() }
         val server = UsenetSourcesConfigServer.startOnAvailablePort(
             setup = PhoneSetup(current.profileId),
             page = { UsenetSourcesWebPage.html(localized) },
