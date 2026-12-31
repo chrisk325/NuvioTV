@@ -224,7 +224,7 @@ enum UsenetPhonePage {
     static let html = """
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="referrer" content="no-referrer"><title>Nuvio – Usenet sources</title>
+<meta name="referrer" content="no-referrer"><title>KuvioTV – Usenet sources</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#000;color:#fff;line-height:1.5}

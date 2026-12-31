@@ -38,7 +38,7 @@ targets:
     info:
       path: NuvioTV/Info.plist
       properties:
-        CFBundleDisplayName: Nuvio
+        CFBundleDisplayName: KuvioTV
         # External players the stream can be handed to (Settings > Player > Video engine).
         LSApplicationQueriesSchemes: [infuse, vlc-x-callback]
         # nuviotv:// lets Infuse / VLC hand control back when playback ends (x-success / x-error).
@@ -47,7 +47,7 @@ targets:
             CFBundleURLSchemes: [nuviotv]
         UIUserInterfaceStyle: Dark
         # Usenet › Set up from phone serves a page on the local network.
-        NSLocalNetworkUsageDescription: Nuvio serves a setup page to your phone on your local network.
+        NSLocalNetworkUsageDescription: KuvioTV serves a setup page to your phone on your local network.
         UIRequiredDeviceCapabilities: [arm64]
         # Add-ons and debrid/CDN streams are frequently plain HTTP.
         NSAppTransportSecurity:

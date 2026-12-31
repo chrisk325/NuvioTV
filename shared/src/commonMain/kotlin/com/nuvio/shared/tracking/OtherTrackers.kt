@@ -51,7 +51,7 @@ class SimklService(
             "&app-version=${encodeUrlComponent(appVersion)}"
 
     private fun io.ktor.client.request.HttpRequestBuilder.baseHeaders() {
-        header("User-Agent", "NuvioTV/$appVersion")
+        header("User-Agent", "KuvioTV/$appVersion")
         header("Accept", "application/json")
     }
 

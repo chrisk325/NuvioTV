@@ -557,7 +557,7 @@ private struct AboutSettingsPane: View {
 
     var body: some View {
         GlassList {
-            Section("Nuvio for Apple TV") {
+            Section("KuvioTV for Apple TV") {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "").glassRow()
                 LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "").glassRow()
             }
@@ -582,7 +582,7 @@ private struct AboutSettingsPane: View {
             } header: {
                 Text("Network")
             } footer: {
-                Text("How Nuvio names itself to add-ons, artwork servers and stream hosts.")
+                Text("How KuvioTV names itself to add-ons, artwork servers and stream hosts.")
             }
             Section("Built with") {
                 LabeledContent("Player", value: "mpv via MPVKit · AetherEngine 7.84 (LGPL-3.0)").glassRow()
@@ -757,9 +757,9 @@ private struct HomeCatalogsSettings: View {
 }
 
 
-/// Nuvio's own User-Agent, shown as the default (the shared core's NUVIO_USER_AGENT).
+/// The app's own User-Agent, shown as the default (the shared core's NUVIO_USER_AGENT).
 enum NuvioUserAgent {
-    static let `default` = "nuviotvos/1.0.0"
+    static let `default` = "kuviotvos/1.0.0"
 }
 
 /// Settings > About > Network > User-Agent (port of the Android app's app-wide User-Agent dialog).

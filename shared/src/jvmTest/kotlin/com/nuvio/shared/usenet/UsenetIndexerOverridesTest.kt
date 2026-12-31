@@ -56,4 +56,12 @@ class UsenetIndexerOverridesTest {
         assertEquals("D/1", built.downloadUserAgent)
         assertTrue(UsenetIndexerDraft.isValidCategories("2000, 2100"))
     }
+
+    @Test
+    fun theDefaultFromBeforeTheRenameIsNotKeptAsAChoice() {
+        val old = UsenetConfiguration(searchUserAgent = "nuviotvos/1.0.0", downloadUserAgent = "Mine/1").sanitized()
+        assertEquals("", old.searchUserAgent)
+        assertEquals("kuviotvos/1.0.0", old.searchAgent)
+        assertEquals("Mine/1", old.downloadAgent)
+    }
 }

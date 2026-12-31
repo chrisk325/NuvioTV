@@ -1,4 +1,4 @@
-# Nuvio for Apple TV (tvOS)
+# KuvioTV for Apple TV (tvOS)
 
 A native SwiftUI tvOS app built on the Kotlin Multiplatform core in [`../shared`](../shared).
 

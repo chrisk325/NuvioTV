@@ -6,8 +6,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
-/** How Nuvio names itself to indexers and NZB servers when no User-Agent was chosen. */
-const val USENET_DEFAULT_USER_AGENT = "nuviotvos/1.0.0"
+/** How KuvioTV names itself to indexers and NZB servers when no User-Agent was chosen. */
+const val USENET_DEFAULT_USER_AGENT = "kuviotvos/1.0.0"
+
+/** The default before the app was renamed. Early versions saved it like one the user chose. */
+private const val FORMER_USER_AGENT = "nuviotvos/1.0.0"
 
 internal const val USER_AGENT = "User-Agent"
 
@@ -97,14 +100,17 @@ data class UsenetConfiguration(
             readAhead = readAhead.coerceIn(0, 512), maxConnections = maxConnections.coerceIn(0, 4096),
             maxMissingArticles = missing, maxConsecutiveMissing = maxConsecutiveMissing.coerceIn(1, minOf(10, missing)),
             fallbackMaxAttempts = fallbackMaxAttempts.coerceIn(1, 50),
-            searchUserAgent = searchUserAgent.takeIf(::isValidUserAgent).orEmpty(),
-            downloadUserAgent = downloadUserAgent.takeIf(::isValidUserAgent).orEmpty(),
+            searchUserAgent = chosen(searchUserAgent),
+            downloadUserAgent = chosen(downloadUserAgent),
             remuxDbUrl = remuxDbUrl.trim().trimEnd('/').takeIf(::isValidRemuxDbUrl).orEmpty()
         )
     }
 
     companion object {
         val PROFILES = listOf("low-memory", "balanced", "throughput")
+
+        private fun chosen(agent: String) =
+            agent.takeIf { isValidUserAgent(it) && it.trim() != FORMER_USER_AGENT }.orEmpty()
     }
 }
 
