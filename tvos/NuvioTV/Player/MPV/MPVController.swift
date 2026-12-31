@@ -2,6 +2,7 @@ import AVFoundation
 import CoreText
 import Foundation
 import Libmpv
+import NuvioAether
 import NuvioShared
 import UIKit
 
@@ -379,6 +380,35 @@ final class MPVController {
         return await withCheckedContinuation { continuation in
             // destroy() waits for this queue before the handle goes.
             commandQueue.async { continuation.resume(returning: Self.screenshot(handle)) }
+        }
+    }
+
+    /// Where the player is, and whether the picture of its last seek is up (also while paused); nil
+    /// when no file is open.
+    func screenPicture() async -> ScreenPicture? {
+        guard let handle else { return nil }
+        return await withCheckedContinuation { continuation in
+            commandQueue.async {
+                var seconds = 0.0
+                var seeking: Int32 = 0
+                guard mpv_get_property(handle, "time-pos", MPV_FORMAT_DOUBLE, &seconds) >= 0,
+                      mpv_get_property(handle, "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 else {
+                    return continuation.resume(returning: nil)
+                }
+                continuation.resume(returning: ScreenPicture(seconds: seconds, isUp: seeking == 0))
+            }
+        }
+    }
+
+    /// What the file's own time says at the start of the video; most files start at zero.
+    func fileStart() async -> Double {
+        guard let handle else { return 0 }
+        return await withCheckedContinuation { continuation in
+            commandQueue.async {
+                var seconds = 0.0
+                let known = mpv_get_property(handle, "demuxer-start-time", MPV_FORMAT_DOUBLE, &seconds) >= 0
+                continuation.resume(returning: known && seconds.isFinite ? seconds : 0)
+            }
         }
     }
 

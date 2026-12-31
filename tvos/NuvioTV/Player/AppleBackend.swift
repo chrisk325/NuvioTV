@@ -33,6 +33,9 @@ final class AppleBackend: PlayerBackend {
     private var speed: Float = 1
     private var wantsPlay = true
     private var isLive = false
+    /// A seek is under way: the player already tells the new position, over the old picture.
+    private var isSeeking = false
+    private var seeks = 0
     /// Audio tracks are numbered from here, subtitles from [subtitleBase].
     private static let audioBase = 1000
     private static let subtitleBase = 2000
@@ -99,6 +102,8 @@ final class AppleBackend: PlayerBackend {
         endObserver = nil
         audible = nil
         legible = nil
+        seeks += 1
+        isSeeking = false
     }
 
     func play() { setPaused(false) }
@@ -113,7 +118,17 @@ final class AppleBackend: PlayerBackend {
     func seek(to seconds: Double) {
         // To the nearest frame it can show quickly, like the other engines.
         let slack = CMTime(seconds: 1, preferredTimescale: 600)
-        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600), toleranceBefore: slack, toleranceAfter: slack)
+        seeks += 1
+        let current = seeks
+        isSeeking = true
+        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600), toleranceBefore: slack, toleranceAfter: slack) { [weak self] _ in
+            Task { @MainActor in
+                // A newer seek ends this one early.
+                guard let self, self.seeks == current else { return }
+                self.isSeeking = false
+                self.publish()
+            }
+        }
     }
 
     func seek(by seconds: Double) { seek(to: player.currentTime().seconds + seconds) }
@@ -141,8 +156,20 @@ final class AppleBackend: PlayerBackend {
         }
     }
 
+    func screenPicture() async -> ScreenPicture? {
+        guard let item = player.currentItem, item.status == .readyToPlay else { return nil }
+        let seconds = player.currentTime().seconds
+        guard seconds.isFinite else { return nil }
+        return ScreenPicture(seconds: seconds, isUp: !isSeeking && player.timeControlStatus != .waitingToPlayAtSpecifiedRate)
+    }
+
     func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)? {
-        if onScreen, let item = player.currentItem, let image = await PlayerItemStill.grab(from: item, seeks: true) { return (image, seconds) }
+        if onScreen, let item = player.currentItem,
+           let image = await PausedPicture.take(at: seconds, on: { await self.screenPicture() }, grab: {
+               await PlayerItemStill.grab(from: item, seeks: true)
+           }) {
+            return (image, seconds)
+        }
         return await reader?.still(at: seconds, width: width).map { ($0, seconds) }
     }
 

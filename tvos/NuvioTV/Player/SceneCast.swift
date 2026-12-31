@@ -75,15 +75,22 @@ final class SceneCastLookup {
         isRunning = true
         task = Task { @MainActor [weak self] in
             await Self.sleep(Self.settle)
-            while !Task.isCancelled, spot().isBuffering || !(spot().duration > 0) { await Self.sleep(0.2) }
+            // Also a seek made while paused: its picture has to be up first.
+            var screen = await backend.screenPicture()
+            while !Task.isCancelled, spot().isBuffering || !(spot().duration > 0) || screen?.isUp == false {
+                await Self.sleep(0.2)
+                screen = await backend.screenPicture()
+            }
             guard !Task.isCancelled, let self, let finder = self.finder(for: request, core: core),
                   let url = URL(string: request.url) else { return }
             let now = spot()
             self.scene = Scene(request: request.id, second: Self.second(now.position))
+            // The engine's own word: what the controls show can be a moment behind.
+            let pausedAt = screen?.seconds ?? now.position
             // The same rule as the seek preview, which opens the stream a second time too.
             let mayReopen = core.settings.seekPreviews && request.usenetSource == nil
-            let pause = Pause(finder: finder, at: Int64(now.position * 1000), length: Int64(now.duration * 1000)) {
-                SceneStills(backend: backend, url: url, headers: request.headers, mayReopen: mayReopen, pausedAt: now.position)
+            let pause = Pause(finder: finder, at: Int64(max(0, pausedAt) * 1000), length: Int64(now.duration * 1000)) {
+                SceneStills(backend: backend, url: url, headers: request.headers, mayReopen: mayReopen, pausedAt: pausedAt)
             }
             self.pause = pause
             self.ask(pause, pressed: nil)

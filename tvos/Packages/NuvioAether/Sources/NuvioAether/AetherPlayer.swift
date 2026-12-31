@@ -141,6 +141,9 @@ public final class AetherPlayer: ObservableObject {
     private var lastTracks: [AetherTrack] = []
     /// The stream is open, so its own subtitle tracks are listed.
     private var hasLoaded = false
+    /// What the file's own time says at the start of the video, for files that don't start at zero;
+    /// nil until the first picture is up.
+    private(set) var fileStart: Double?
     /// A subtitle was picked (or switched off) for this stream, by the viewer or from the settings.
     private var subtitleSettled = false
 
@@ -198,6 +201,7 @@ public final class AetherPlayer: ObservableObject {
         reportedEnd = false
         reportedFailure = false
         hasLoaded = false
+        fileStart = nil
         subtitleSettled = false
         speed = 1
         lastLoad = (url, headers, isLive, matchContent)
@@ -393,6 +397,7 @@ public final class AetherPlayer: ObservableObject {
 
     private func tick() {
         guard let engine else { return }
+        noteFileStart()
         var status = AetherStatus()
         status.position = engine.clock.currentTime
         // Live channels have no length to show (as with mpv).
@@ -405,6 +410,13 @@ public final class AetherPlayer: ObservableObject {
         status.bufferedSeconds = max(0, engine.clock.bufferedPosition - engine.clock.sourceTime)
         status.speed = speed
         delegate?.aetherDidUpdate(status)
+    }
+
+    /// Only while the picture is up: during a seek the engine's position is already the new one, and
+    /// the file's time still that of the old picture.
+    func noteFileStart() {
+        guard let engine, screenPicture?.isUp == true else { return }
+        fileStart = engine.clock.sourceTime - engine.clock.currentTime
     }
 
     private func stateChanged(_ state: PlaybackState) {

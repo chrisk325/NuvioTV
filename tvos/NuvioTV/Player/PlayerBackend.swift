@@ -40,6 +40,8 @@ protocol PlayerBackend: AnyObject {
     func setSubtitleLook(_ look: SubtitleLook)
     func setDialogueBoost(_ level: Int)
     func setAspect(_ mode: PlayerAspectMode)
+    /// Where the player is and whether its picture is that one yet; nil when it has nothing on screen.
+    func screenPicture() async -> ScreenPicture?
     /// The picture at [seconds] without controls or subtitles, and the second it really shows.
     /// [onScreen]: it is the paused one. [reader] opens the stream again for what the engine can't
     /// hand over; nil when that is not wanted.
@@ -56,8 +58,11 @@ extension MPVController: PlayerBackend {
     var canSeekLive: Bool { false }
 
     func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)? {
-        if onScreen, let image = await screenshot() { return (image, seconds) }
-        return await reader?.still(at: seconds, width: width).map { ($0, seconds) }
+        if onScreen, let image = await PausedPicture.take(at: seconds, on: { await self.screenPicture() }, grab: { await self.screenshot() }) {
+            return (image, seconds)
+        }
+        // mpv counts from zero, the reader in the file's own time.
+        return await reader?.still(at: seconds + fileStart(), width: width).map { ($0, seconds) }
     }
 }
 
@@ -146,6 +151,8 @@ final class AetherBackend: PlayerBackend, AetherPlayerDelegate {
         case .ratio4x3: player.setAspect(.ratio4x3)
         }
     }
+
+    func screenPicture() async -> ScreenPicture? { player.screenPicture }
 
     func still(at seconds: Double, onScreen: Bool, width: Int, reader: AetherStillReader?) async -> (image: CGImage, seconds: Double)? {
         await player.still(at: seconds, onScreen: onScreen, width: width, reader: reader)
