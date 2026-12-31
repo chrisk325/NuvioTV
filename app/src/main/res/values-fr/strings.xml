@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Nuvio</string>
+    <string name="app_name">KuvioTV</string>
     <string name="tv_channel_continue_watching">Continuer à regarder</string>
     <string name="type_movie">Film</string>
     <string name="type_movies">Films</string>
@@ -2653,7 +2653,7 @@
     <string name="cd_trailer_controls">Commandes de la bande-annonce</string>
     <string name="cd_seek_bar">Barre de progression</string>
     <string name="cd_unlink">Dissocier</string>
-    <string name="cd_nuvio_logo">NuvioTV</string>
+    <string name="cd_nuvio_logo">KuvioTV</string>
     <string name="cd_trakt_logo">Logo Trakt</string>
     <string name="cd_trakt_qr">Code QR d’activation Trakt</string>
     <string name="cd_imdb">IMDb</string>
@@ -2665,7 +2665,7 @@
     <string name="cd_expand">Développer %1$s</string>
     <string name="cd_collapse">Réduire %1$s</string>
     <string name="cd_qr_login">Code QR de connexion</string>
-    <string name="cd_nuvio">Nuvio</string>
+    <string name="cd_nuvio">KuvioTV</string>
 
     <string name="debug_signin_success">Connexion réussie</string>
     <string name="debug_generate_description">Élément %1$s n°&#160;%2$d généré en mode débogage</string>

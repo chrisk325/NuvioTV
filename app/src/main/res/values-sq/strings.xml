@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Nuvio</string>
+    <string name="app_name">KuvioTV</string>
     <string name="tv_channel_continue_watching">Vazhdo shikimin</string>
     <string name="type_movie">Film</string>
     <string name="type_movies">Filma</string>
@@ -2132,7 +2132,7 @@
     <string name="cd_preview">Pamje paraprake</string>
     <string name="cd_test">Testo</string>
     <string name="cd_unlink">Shkëput</string>
-    <string name="cd_nuvio_logo">NuvioTV</string>
+    <string name="cd_nuvio_logo">KuvioTV</string>
     <string name="cd_trakt_logo">Logoja e Trakt</string>
     <string name="cd_trakt_qr">QR-ja e aktivizimit Trakt</string>
     <string name="cd_imdb">IMDb</string>
@@ -2144,7 +2144,7 @@
     <string name="cd_expand">Zgjero %1$s</string>
     <string name="cd_collapse">Palos %1$s</string>
     <string name="cd_qr_login">Kodi i hyrjes QR</string>
-    <string name="cd_nuvio">Nuvio</string>
+    <string name="cd_nuvio">KuvioTV</string>
     <string name="debug_signin_success">U kyçët me sukses</string>
     <string name="debug_generate_description">Artikulli %1$s #%2$d i gjeneruar për debug</string>
     <string name="debug_generate_result_failed">Dështoi: %1$s</string>

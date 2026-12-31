@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Nuvio</string>
+    <string name="app_name">KuvioTV</string>
     <string name="type_movie">Filmas</string>
     <string name="type_series">Serialas</string>
     <string name="type_unknown">Nežinoma</string>
@@ -2574,7 +2574,7 @@
     <string name="cd_trailer_controls">Anonso valdikliai</string>
     <string name="cd_seek_bar">Persukimo juosta</string>
     <string name="cd_unlink">Atsieti</string>
-    <string name="cd_nuvio_logo">NuvioTV</string>
+    <string name="cd_nuvio_logo">KuvioTV</string>
     <string name="cd_trakt_logo">„Trakt“ logotipas</string>
     <string name="cd_trakt_qr">„Trakt“ aktyvavimo QR kodas</string>
     <string name="cd_imdb">IMDb</string>
@@ -2586,7 +2586,7 @@
     <string name="cd_expand">Išskleisti %1$s</string>
     <string name="cd_collapse">Suskleisti %1$s</string>
     <string name="cd_qr_login">Prisijungimo QR kodas</string>
-    <string name="cd_nuvio">Nuvio</string>
+    <string name="cd_nuvio">KuvioTV</string>
     <string name="debug_signin_success">Sėkmingai prisijungta</string>
     <string name="debug_generate_description">Derinimo metu sukurtas %1$s elementas Nr. %2$d</string>
     <string name="debug_generate_result_failed">Nepavyko: %1$s</string>

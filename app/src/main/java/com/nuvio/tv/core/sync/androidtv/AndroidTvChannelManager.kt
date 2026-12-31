@@ -355,7 +355,7 @@ class AndroidTvChannelManager @Inject constructor(
 
     private fun writeChannelLogo(channelId: Long) {
         runCatching {
-            val bitmap = BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+            val bitmap = BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_graphite)
                 ?: return
             context.contentResolver.openOutputStream(
                 TvContractCompat.buildChannelLogoUri(channelId)

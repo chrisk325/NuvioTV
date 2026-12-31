@@ -32,7 +32,7 @@ class ThemeBrandingTest {
         )
 
         AppTheme.entries.filterNot(supporterThemes::contains).forEach { theme ->
-            assertEquals(R.drawable.app_logo_wordmark, theme.brandWordmarkResource)
+            assertEquals(R.drawable.app_logo_wordmark_graphite, theme.brandWordmarkResource)
         }
     }
 }

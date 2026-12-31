@@ -11,6 +11,5 @@ val AppTheme.brandWordmarkResource: Int
         AppTheme.JADE -> R.drawable.app_logo_wordmark_jade
         AppTheme.ROSE_GOLD -> R.drawable.app_logo_wordmark_rose_gold
         AppTheme.ARCTIC_BLUE -> R.drawable.app_logo_wordmark_arctic_blue
-        AppTheme.GRAPHITE -> R.drawable.app_logo_wordmark_graphite
-        else -> R.drawable.app_logo_wordmark
+        else -> R.drawable.app_logo_wordmark_graphite
     }
