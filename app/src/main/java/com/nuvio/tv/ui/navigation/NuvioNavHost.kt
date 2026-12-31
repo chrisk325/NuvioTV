@@ -117,12 +117,14 @@ fun NuvioNavHost(
 // keeps a constant width while navigating between root and non-root routes.
 private fun NavGraphBuilder.rootComposable(
     route: String,
+    cardExpand: CardExpand,
     withInset: Boolean = true,
     content: @Composable (NavBackStackEntry) -> Unit
 ) {
     composable(route) { backStackEntry ->
         val inset = if (withInset) LocalRootContentInset.current else 0.dp
-        Box(modifier = Modifier.padding(start = inset)) {
+        // Outside the inset, which some pages paint under.
+        Box(modifier = Modifier.underCard(cardExpand, backStackEntry.id).padding(start = inset)) {
             content(backStackEntry)
         }
     }
@@ -333,7 +335,7 @@ private fun PlaybackNavHost(
             )
         }
 
-        rootComposable(Screen.Home.route) {
+        rootComposable(Screen.Home.route, cardExpand) {
             fun createContinueWatchingRoute(
                 item: ContinueWatchingItem,
                 manualSelection: Boolean = false,
@@ -466,17 +468,19 @@ private fun PlaybackNavHost(
                 navArgument("title") { type = NavType.StringType },
                 navArgument("colour") { type = NavType.IntType }
             )
-        ) {
-            com.nuvio.tv.ui.screens.home.cinema.CinemaShelvesScreen(
-                posterCardStyle = com.nuvio.tv.ui.screens.home.cinema.CinemaShelfPosters,
-                onNavigateToDetail = { id, type, addonBaseUrl ->
-                    navController.navigate(Screen.Detail.createRoute(id, type, addonBaseUrl))
-                },
-                onNavigateToCatalogSeeAll = { catalogId, addonId, type ->
-                    navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
-                },
-                onBackPress = { navController.popBackStack() }
-            )
+        ) { backStackEntry ->
+            Box(Modifier.underCard(cardExpand, backStackEntry.id)) {
+                com.nuvio.tv.ui.screens.home.cinema.CinemaShelvesScreen(
+                    posterCardStyle = com.nuvio.tv.ui.screens.home.cinema.CinemaShelfPosters,
+                    onNavigateToDetail = { id, type, addonBaseUrl ->
+                        navController.navigate(Screen.Detail.createRoute(id, type, addonBaseUrl))
+                    },
+                    onNavigateToCatalogSeeAll = { catalogId, addonId, type ->
+                        navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
+                    },
+                    onBackPress = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(
@@ -544,7 +548,7 @@ private fun PlaybackNavHost(
             val manualSelection = detailArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true
             val cardPath = cardExpand.path?.takeIf { it.detail == backStackEntry.id }
             CardTransition(
-                    cardPath, cardExpand.tint, cardExpand.art.takeIf { cardExpand.artFor == cardPath?.detail },
+                    cardExpand, cardPath, cardExpand.tint, cardExpand.art.takeIf { cardExpand.artFor == cardPath?.detail },
                     cardExpand.poster?.takeIf { it.first == cardPath?.source }?.second,
                     known = cardPath != null && cardExpand.known && cardExpand.artFor == cardPath.detail
                 ) {
@@ -1434,7 +1438,7 @@ private fun PlaybackNavHost(
             }
         }
 
-        rootComposable(Screen.Search.route) { backStackEntry ->
+        rootComposable(Screen.Search.route, cardExpand) { backStackEntry ->
             val searchViewModel: com.nuvio.tv.ui.screens.search.SearchViewModel =
                 androidx.hilt.navigation.compose.hiltViewModel(backStackEntry)
             // Posters on this screen use the poster cache (when it is enabled).
@@ -1462,7 +1466,7 @@ private fun PlaybackNavHost(
             }
         }
 
-        rootComposable(Screen.Discover.route, withInset = discoverIsRoot) {
+        rootComposable(Screen.Discover.route, cardExpand, withInset = discoverIsRoot) {
             // Posters on this screen use the poster cache (when it is enabled).
             androidx.compose.runtime.CompositionLocalProvider(com.nuvio.tv.core.cache.LocalUsePosterCache provides true) {
                 DiscoverScreen(
@@ -1483,7 +1487,7 @@ private fun PlaybackNavHost(
             }
         }
 
-        rootComposable(Screen.Library.route) {
+        rootComposable(Screen.Library.route, cardExpand) {
             LibraryScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
@@ -1516,7 +1520,7 @@ private fun PlaybackNavHost(
             )
         }
 
-        rootComposable(com.nuvio.tv.ui.screens.calendar.RELEASE_CALENDAR_ROUTE) {
+        rootComposable(com.nuvio.tv.ui.screens.calendar.RELEASE_CALENDAR_ROUTE, cardExpand) {
             com.nuvio.tv.ui.screens.calendar.ReleaseCalendarScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl, season, episode ->
@@ -1533,11 +1537,11 @@ private fun PlaybackNavHost(
             )
         }
 
-        rootComposable(com.nuvio.tv.reshaped.livetv.LIVE_TV_ROUTE) {
+        rootComposable(com.nuvio.tv.reshaped.livetv.LIVE_TV_ROUTE, cardExpand) {
             com.nuvio.tv.ui.reshaped.livetv.LiveTvScreen(onPlay = { navController.navigate(it) }, showBuiltInHeader = !hideBuiltInHeaders)
         }
 
-        rootComposable(Screen.Settings.route) {
+        rootComposable(Screen.Settings.route, cardExpand) {
             SettingsLook {
                 com.nuvio.tv.ui.screens.settings.SettingsBackdrop {
                     SettingsScreen(
@@ -1685,14 +1689,16 @@ private fun PlaybackNavHost(
                 navArgument("collectionId") { type = NavType.StringType },
                 navArgument("folderId") { type = NavType.StringType }
             )
-        ) {
-            com.nuvio.tv.ui.screens.collection.FolderDetailScreen(
-                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
-                    val heroBackdrop = HeroBackdropState.consumeAndClear()
-                    navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl, heroBackdropUrl = heroBackdrop))
-                },
-                onBack = { navController.popBackStack() }
-            )
+        ) { backStackEntry ->
+            Box(Modifier.underCard(cardExpand, backStackEntry.id)) {
+                com.nuvio.tv.ui.screens.collection.FolderDetailScreen(
+                    onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                        val heroBackdrop = HeroBackdropState.consumeAndClear()
+                        navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl, heroBackdropUrl = heroBackdrop))
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
 
         if (AppFeaturePolicy.pluginsEnabled) {
@@ -1772,18 +1778,20 @@ private fun PlaybackNavHost(
                     androidx.hilt.navigation.compose.hiltViewModel(backStackEntry)
                 }
 
-            CatalogSeeAllScreen(
-                collectionColour = backStackEntry.arguments?.getInt("collectionColour", -1) ?: -1,
-                catalogId = catalogId,
-                addonId = addonId,
-                type = type,
-                searchViewModel = searchViewModel,
-                viewModel = homeViewModel,
-                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
-                    navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
-                },
-                onBackPress = { navController.popBackStack() }
-            )
+            Box(Modifier.underCard(cardExpand, backStackEntry.id)) {
+                CatalogSeeAllScreen(
+                    collectionColour = backStackEntry.arguments?.getInt("collectionColour", -1) ?: -1,
+                    catalogId = catalogId,
+                    addonId = addonId,
+                    type = type,
+                    searchViewModel = searchViewModel,
+                    viewModel = homeViewModel,
+                    onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                        navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
+                    },
+                    onBackPress = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(
