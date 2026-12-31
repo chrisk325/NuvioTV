@@ -99,6 +99,9 @@ internal class VideoLayerCrop(
     /** The decoder draws into this object's layers now. */
     val isAttached: Boolean get() = videoSurface != null
 
+    /** What the decoder draws into, to read the picture from: the SurfaceView's own surface has none. */
+    val attachedSurface: Surface? get() = videoSurface
+
     fun isFor(player: ExoPlayer, surfaceView: SurfaceView): Boolean =
         this.player === player && this.surfaceView === surfaceView
 

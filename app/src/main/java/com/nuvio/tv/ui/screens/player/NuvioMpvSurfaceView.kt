@@ -245,6 +245,12 @@ class NuvioMpvSurfaceView @JvmOverloads constructor(
         )
     }
 
+    /** True until the picture of the last seek is up, also while paused. */
+    fun isSeekingNow(): Boolean {
+        if (!initialized) return false
+        return mpv.getPropertyBoolean("seeking") == true
+    }
+
     fun isEofReached(): Boolean {
         if (!initialized) return false
         return mpv.getPropertyBoolean("eof-reached") == true
