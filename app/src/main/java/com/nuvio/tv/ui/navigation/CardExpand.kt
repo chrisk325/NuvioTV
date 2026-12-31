@@ -26,11 +26,8 @@ import coil3.request.ImageRequest
 import coil3.toBitmap
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.TwoWayConverter
-import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
@@ -40,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -114,6 +112,37 @@ internal class CardExpand {
 
     /** Home's hero was showing the title [artFor] as it was opened, so its page has words from the start. */
     var known by mutableStateOf(false)
+
+    /** How far the card has grown into its page, 0 to 1. Null with no page open. */
+    var grown by mutableStateOf<State<Float>?>(null)
+
+    /** The page is on its way back into its card. */
+    var closing by mutableStateOf(false)
+}
+
+/** How solid the page colour is behind a card that is [t] of the way to its page. */
+private fun pageColourAt(t: Float): Float = (t * 1.2f).coerceIn(0f, 1f)
+
+/** The card is home but for less than a pixel or two. */
+private const val HOME_AT = 0.005f
+
+/**
+ * For the page [entry] that titles open from. It stands still under the moving card, yet all of it
+ * (artwork, its blurred copy, rows of cards, text) used to be painted anew for every frame, which is
+ * more than the GPU of a cheap TV gets done in one. It is painted once, into a layer, and only that
+ * is put on screen while the card moves. A page that does change is painted again as before.
+ */
+internal fun Modifier.underCard(expand: CardExpand, entry: String): Modifier = graphicsLayer {
+    if (expand.path?.source != entry) return@graphicsLayer
+    val t = expand.grown?.value ?: return@graphicsLayer
+    when {
+        // From the start of the wait, so that the layer is there before anything moves.
+        expand.closing -> if (t > HOME_AT) compositingStrategy = CompositingStrategy.Offscreen
+        t >= 1f -> Unit
+        // Nothing of it can be seen any more.
+        pageColourAt(t) >= 1f -> alpha = 0f
+        else -> compositingStrategy = CompositingStrategy.Offscreen
+    }
 }
 
 /**
@@ -343,7 +372,9 @@ private class CardFit(t: Float, card: Rect, page: Size, side: Float, inset: Floa
  * A card growing into its page: it eases in, does most of the way at speed and settles without the
  * long tail of a spring, whose last pixels crept along while the page was being built.
  */
-private val openGlide: FiniteAnimationSpec<Float> = tween(440, easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f))
+private val openGlide: FiniteAnimationSpec<Float> =
+    PacedSpec(tween(440, easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)))
+private val heroGlide: FiniteAnimationSpec<Float> = PacedSpec(CinemaTokens.cardOpen)
 
 /** Between these the closing artwork turns into the card, which it is well before it has landed. */
 private const val LANDING_FROM = 0.6f
@@ -351,25 +382,11 @@ private const val LANDING_BY = 0.1f
 private const val LANDED = 0.015f
 
 /** The screen underneath is rebuilt on the first frame of closing, so the card waits that out. */
-private val closeSpring: FiniteAnimationSpec<Float> = object : FiniteAnimationSpec<Float> {
-    override fun <V : AnimationVector> vectorize(converter: TwoWayConverter<Float, V>): VectorizedFiniteAnimationSpec<V> {
-        val spec = CinemaTokens.cardClose.vectorize(converter)
-        val wait = 120_000_000L
-        return object : VectorizedFiniteAnimationSpec<V> {
-            override fun getValueFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V) =
-                spec.getValueFromNanos((playTimeNanos - wait).coerceAtLeast(0L), initialValue, targetValue, initialVelocity)
-
-            override fun getVelocityFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V) =
-                spec.getVelocityFromNanos((playTimeNanos - wait).coerceAtLeast(0L), initialValue, targetValue, initialVelocity)
-
-            override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V) =
-                spec.getDurationNanos(initialValue, targetValue, initialVelocity) + wait
-        }
-    }
-}
+private val closeSpring: FiniteAnimationSpec<Float> = PacedSpec(CinemaTokens.cardClose, waitNanos = 120_000_000L)
 
 @Composable
 internal fun AnimatedContentScope.CardTransition(
+    expand: CardExpand,
     path: CardPath?,
     tint: Color?,
     art: ImageBitmap?,
@@ -407,7 +424,7 @@ internal fun AnimatedContentScope.CardTransition(
         transitionSpec = {
             when {
                 targetState != EnterExitState.Visible -> closeSpring
-                hero -> CinemaTokens.cardOpen
+                hero -> heroGlide
                 else -> openGlide
             }
         },
@@ -445,6 +462,7 @@ internal fun AnimatedContentScope.CardTransition(
     var origin by remember { mutableStateOf(Offset.Zero) }
     val posterBrush = remember(poster) {
         poster?.let {
+            it.asAndroidBitmap().prepareToDraw()
             androidx.compose.ui.graphics.ShaderBrush(
                 android.graphics.BitmapShader(
                     it.asAndroidBitmap(), android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP
@@ -454,6 +472,21 @@ internal fun AnimatedContentScope.CardTransition(
     }
     // Known from the first frame of closing, before anything has moved.
     val leaving = path != null && transition.targetState != EnterExitState.Visible
+    if (path != null) {
+        // The page underneath follows the card, see [underCard].
+        SideEffect {
+            expand.grown = progress
+            expand.closing = leaving
+        }
+    }
+    DisposableEffect(expand, progress) {
+        onDispose {
+            if (expand.grown === progress) {
+                expand.grown = null
+                expand.closing = false
+            }
+        }
+    }
     // The card's own picture comes up in the artwork as that shrinks into it, so what lands is the card.
     val landing = if (leaving && !hero && art != null) poster else null
     val backdrop = if (path == null) Modifier else Modifier
@@ -462,7 +495,7 @@ internal fun AnimatedContentScope.CardTransition(
             // Only while the card is moving: at rest the trailer plays underneath and must show through.
             val t = progress.value
             if (t >= 1f) return@drawBehind
-            drawRect(CinemaTokens.Page, alpha = (t * 1.2f).coerceIn(0f, 1f))
+            drawRect(CinemaTokens.Page, alpha = pageColourAt(t))
             // The card stays where it was under the growing artwork and goes in the last fifth.
             if (landing != null) return@drawBehind
             val brush = posterBrush ?: return@drawBehind
@@ -513,6 +546,8 @@ internal fun AnimatedContentScope.CardTransition(
     val screen = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
     val artBrush = remember(art) {
         art?.let {
+            // Handed to the GPU between two frames, and not in the middle of the one that first shows it.
+            it.asAndroidBitmap().prepareToDraw()
             val fill = maxOf(screen.widthPixels / it.width.toFloat(), screen.heightPixels / it.height.toFloat())
             val shader = android.graphics.BitmapShader(
                 it.asAndroidBitmap(), android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP
@@ -553,6 +588,10 @@ internal fun AnimatedContentScope.CardTransition(
             dstSize = IntSize(fit.width.roundToInt(), (fit.bottom - fit.top).roundToInt()),
             alpha = turned * turned * (3f - 2f * turned)
         )
+    }.graphicsLayer {
+        // The page is a stack of full-screen pictures. While the placeholder sweeps over it, and while
+        // it shrinks, it stands still itself and is painted once instead of for every frame.
+        if (cover.value > 0f || leaving) compositingStrategy = CompositingStrategy.Offscreen
     }
     CompositionLocalProvider(
         LocalCardLeaving provides leaving, LocalNeighbourOffset provides offset, LocalCardFrame provides frame, LocalCardInfo provides words,

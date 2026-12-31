@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
+import android.widget.Toast
+import com.nuvio.tv.R
 import java.io.File
 
 private const val TAG = "UpdateInstall"
@@ -47,7 +49,11 @@ class UpdateInstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateRelaunchReceiver.cancelReopen(context)
             else -> {
                 UpdateRelaunchReceiver.cancelReopen(context)
-                retryAfterFailure(context, apkFile, background, withDexMetadata)
+                if (apkFile == null) {
+                    Toast.makeText(context, R.string.advanced_optimize_failed, Toast.LENGTH_LONG).show()
+                } else {
+                    retryAfterFailure(context, apkFile, background, withDexMetadata)
+                }
             }
         }
     }
@@ -78,12 +84,13 @@ class UpdateInstallResultReceiver : BroadcastReceiver() {
         fun statusReceiver(
             context: Context,
             sessionId: Int,
-            apkFile: File,
+            /** What to try again with after a failure, or null to only tell the user. */
+            apkFile: File?,
             background: Boolean,
             withDexMetadata: Boolean
         ): PendingIntent {
             val intent = Intent(context, UpdateInstallResultReceiver::class.java)
-                .putExtra(EXTRA_APK_PATH, apkFile.absolutePath)
+                .putExtra(EXTRA_APK_PATH, apkFile?.absolutePath)
                 .putExtra(EXTRA_BACKGROUND, background)
                 .putExtra(EXTRA_WITH_DEX_METADATA, withDexMetadata)
             // The installer adds the status extras, so the intent has to stay mutable.

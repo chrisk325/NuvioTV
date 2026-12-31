@@ -432,6 +432,12 @@
     <string name="about_update_auto_install_subtitle">Download new versions in the background and install them while the device is idle</string>
     <string name="about_update_auto_install_notice_title">Notify after automatic updates</string>
     <string name="about_update_auto_install_notice_subtitle">Show a banner on the next launch after the app updates itself</string>
+    <string name="advanced_optimize_title">Optimize for this TV</string>
+    <string name="advanced_optimize_subtitle">Has Android compile the whole app for this TV, so everything runs smoother. The app closes and is installed again over a few minutes, and your data is kept. Open it again when it is done</string>
+    <string name="advanced_optimize_done_subtitle">The app is compiled for this TV. Select to compile it again</string>
+    <string name="advanced_optimize_done">Optimized</string>
+    <string name="advanced_optimize_working">Preparing…</string>
+    <string name="advanced_optimize_failed">The app could not be optimized on this TV</string>
     <string name="about_update_optimize_install_title">Optimize updates during install</string>
     <string name="about_update_optimize_install_subtitle">Faster first launch after an update, but the app closes for about a minute while it installs. Turn off to use Android\'s installer screen instead</string>
     <string name="about_update_channel_title">Update channel</string>

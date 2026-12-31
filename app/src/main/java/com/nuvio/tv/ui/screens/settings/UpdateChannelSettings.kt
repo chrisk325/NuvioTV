@@ -122,3 +122,24 @@ internal fun UpdateChannelSettings(
         )
     }
 }
+
+/** Has Android compile all of the app for this TV, for installs that did not come from the app's own updater. */
+@Composable
+internal fun OptimizeForTvRow() {
+    val viewModel: UpdateViewModel = hiltViewModel(LocalContext.current as ComponentActivity)
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    if (!state.compileSupported) return
+    SettingsActionRow(
+        title = stringResource(R.string.advanced_optimize_title),
+        subtitle = stringResource(
+            if (state.isCompiled) R.string.advanced_optimize_done_subtitle else R.string.advanced_optimize_subtitle
+        ),
+        value = when {
+            state.isCompiling -> stringResource(R.string.advanced_optimize_working)
+            state.isCompiled -> stringResource(R.string.advanced_optimize_done)
+            else -> null
+        },
+        enabled = !state.isCompiling,
+        onClick = viewModel::compileInstalled
+    )
+}

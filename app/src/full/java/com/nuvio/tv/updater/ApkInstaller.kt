@@ -48,6 +48,21 @@ object ApkInstaller {
         background: Boolean,
         withDexMetadata: Boolean = true
     ) {
+        val dexMetadata = if (withDexMetadata) {
+            UpdateDexMetadata.extract(apkFile, Build.VERSION.SDK_INT, File(apkFile.parentFile, "update.dm"))
+        } else {
+            null
+        }
+        commitSession(context, apkFile, dexMetadata, background, retryWith = apkFile)
+    }
+
+    private fun commitSession(
+        context: Context,
+        apkFile: File,
+        dexMetadata: File?,
+        background: Boolean,
+        retryWith: File?
+    ) {
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -57,11 +72,6 @@ object ApkInstaller {
             if (background && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
-        }
-        val dexMetadata = if (withDexMetadata) {
-            UpdateDexMetadata.extract(apkFile, Build.VERSION.SDK_INT, File(apkFile.parentFile, "update.dm"))
-        } else {
-            null
         }
         val sessionId = packageInstaller.createSession(params)
         try {
@@ -73,7 +83,7 @@ object ApkInstaller {
                     UpdateInstallResultReceiver.statusReceiver(
                         context = context,
                         sessionId = sessionId,
-                        apkFile = apkFile,
+                        apkFile = retryWith,
                         background = background,
                         withDexMetadata = dexMetadata != null
                     ).intentSender
@@ -85,6 +95,24 @@ object ApkInstaller {
         } finally {
             dexMetadata?.delete()
         }
+    }
+
+    /** Whether [compileInstalled] can work here: from Android 9, for an app that is one APK. */
+    fun canCompileInstalled(context: Context): Boolean =
+        supportsDexMetadata && context.applicationInfo.splitSourceDirs.isNullOrEmpty()
+
+    /**
+     * Has Android compile the version that is installed. An app cannot ask for that itself, but an install that
+     * comes with dex metadata is compiled, so this installs the app's own APK over itself. Its data stays.
+     * Throws when the APK has no dex metadata for this Android version, as nothing would be gained.
+     */
+    fun compileInstalled(context: Context) {
+        val apkFile = File(context.applicationInfo.sourceDir)
+        val dexMetadata = checkNotNull(
+            UpdateDexMetadata.extract(apkFile, Build.VERSION.SDK_INT, File(context.cacheDir, "optimize.dm"))
+        ) { "No dex metadata for API ${Build.VERSION.SDK_INT}" }
+        // No APK to try again with: without the metadata a second install would change nothing.
+        commitSession(context, apkFile, dexMetadata, background = false, retryWith = null)
     }
 
     /**
