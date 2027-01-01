@@ -137,6 +137,12 @@ internal object CinemaMenuAnchor {
     /** The element that has focus right now, card or not: the one a held Select belongs to. */
     fun held(): Card? = current()?.takeIf { it.hasFocus }
         ?: surfaces.lastOrNull { it.get()?.let { surface -> surface.hasFocus && surface.windowBounds() != null } == true }?.get()
+
+    /** The same in the window with [root] only: under a dialog, the element it was opened from. */
+    fun heldIn(root: View?): Card? = current()?.takeIf { it.hasFocus && it.root === root }
+        ?: surfaces.lastOrNull {
+            it.get()?.let { surface -> surface.hasFocus && surface.root === root && surface.windowBounds() != null } == true
+        }?.get()
 }
 
 @Immutable

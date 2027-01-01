@@ -16,14 +16,11 @@ import com.nuvio.tv.core.player.LocalBackgroundTrailerController
 import com.nuvio.tv.ui.components.BackgroundTrailerLayer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -219,13 +216,17 @@ private fun PlaybackNavHost(
             route == Screen.Search.route || route == Screen.Settings.route
         return cinema && root(from) && root(to) && (from in libraryPages || to in libraryPages)
     }
-    val cardExpand = rememberCardExpand(navController, cinema)
+    val streamExpand = rememberStreamExpand(navController, cinema)
+    val cardExpand = rememberCardExpand(navController, cinema, streamExpand)
+    // A page on its way out of the poster or the button that opened it, or back into it, moves itself.
+    fun cardMoves(from: NavBackStackEntry, to: NavBackStackEntry): Boolean =
+        cardExpand.path?.connects(from, to) == true || streamExpand.path?.connects(from, to) == true
     // A title opened from a browsing page with nothing to grow out of blends over the page and
     // back off it, instead of both fading through the page colour.
     fun titleBlend(page: String, title: String): Boolean =
         title == Screen.Detail.route && !com.nuvio.tv.ui.screens.detail.CinemaShelf.paging &&
             (page in libraryPages || page == Screen.Home.route || page == Screen.Search.route)
-    // Play and Resume: the page goes out of focus into its own blurred artwork, and back into focus.
+    // The streams when nothing that was pressed is known for them to grow out of.
     fun streamBlend(page: String, stream: String): Boolean =
         cinema && stream == Screen.Stream.route && (page == Screen.Detail.route || page == Screen.Home.route)
     // A neighbour's card has already slid into place when its page takes over, so nothing may move.
@@ -242,12 +243,10 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isStreamToPlayer(from, to) && isAutoPlayNav || pagesOver(from, to)) {
                 EnterTransition.None
-            } else if (cardExpand.path?.connects(initialState, targetState) == true) {
+            } else if (cardMoves(initialState, targetState)) {
                 EnterTransition.None
-            } else if (titleBlend(from, to)) {
+            } else if (titleBlend(from, to) || streamBlend(from, to)) {
                 titleBlendIn()
-            } else if (streamBlend(from, to)) {
-                fadeIn(tween(STREAM_BLEND_IN_MS, STREAM_BLEND_DELAY_MS))
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
@@ -264,14 +263,12 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isStreamToPlayer(from, to) && isAutoPlayNav || pagesOver(from, to)) {
                 ExitTransition.None
-            } else if (cardExpand.path?.connects(initialState, targetState) == true) {
+            } else if (cardMoves(initialState, targetState)) {
                 // The shelf stays until the page colour behind the card is solid, then is not painted.
                 fadeOut(tween(durationMillis = 1, delayMillis = 360))
-            } else if (titleBlend(from, to)) {
+            } else if (titleBlend(from, to) || streamBlend(from, to)) {
                 // Held as it is until the title has come up over it.
                 fadeOut(tween(TITLE_BLEND_IN_MS + TITLE_BLEND_DELAY_MS), targetAlpha = 1f)
-            } else if (streamBlend(from, to)) {
-                fadeOut(tween(STREAM_BLEND_IN_MS + STREAM_BLEND_DELAY_MS), targetAlpha = 1f)
             } else if (sidebarSwap(from, to)) {
                 fadeOut(CinemaTokens.libraryFade)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
@@ -288,13 +285,10 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isPlayerToStream(from, to) && isAutoPlayNav) {
                 EnterTransition.None
-            } else if (cardExpand.path?.connects(initialState, targetState) == true) {
+            } else if (cardMoves(initialState, targetState)) {
                 EnterTransition.None
-            } else if (titleBlend(to, from)) {
+            } else if (titleBlend(to, from) || streamBlend(to, from)) {
                 titleBlendReturn()
-            } else if (streamBlend(to, from)) {
-                // Built in place under the streams, which then clear off it.
-                EnterTransition.None
             } else if (sidebarSwap(from, to)) {
                 fadeIn(CinemaTokens.libraryFade)
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
@@ -313,9 +307,8 @@ private fun PlaybackNavHost(
                 ExitTransition.None
             } else {
                 when {
-                    cardExpand.path?.connects(initialState, targetState) == true -> fadeOut(tween(450), targetAlpha = 1f)
-                    titleBlend(to, from) -> titleBlendOut()
-                    streamBlend(to, from) -> fadeOut(tween(STREAM_BLEND_OUT_MS, STREAM_BLEND_DELAY_MS))
+                    cardMoves(initialState, targetState) -> fadeOut(tween(450), targetAlpha = 1f)
+                    titleBlend(to, from) || streamBlend(to, from) -> titleBlendOut()
                     cinema && (from.startsWith("player/") || to.startsWith("player/")) -> fadeOut(CinemaTokens.playerFade)
                     sidebarSwap(from, to) -> fadeOut(CinemaTokens.libraryFade)
                     cinema -> pageExit(true)
@@ -561,14 +554,7 @@ private fun PlaybackNavHost(
             val playOnLoad = detailArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true
             val manualSelection = detailArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true
             val cardPath = cardExpand.path?.takeIf { it.detail == backStackEntry.id }
-            // Under the blend to or from the streams the page stands still: it is painted once, into a
-            // layer, and not as a stack of full-screen pictures for every frame.
-            val onScreen = navController.visibleEntries.collectAsState()
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                if (transition.isRunning && onScreen.value.any { it.destination.route == Screen.Stream.route }) {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-            }) {
+            Box(Modifier.fillMaxSize().underCard(streamExpand, backStackEntry.id)) {
             CardTransition(
                     cardExpand, cardPath, cardExpand.tint, cardExpand.art.takeIf { cardExpand.artFor == cardPath?.detail },
                     cardExpand.poster?.takeIf { it.first == cardPath?.source }?.second,
@@ -816,12 +802,9 @@ private fun PlaybackNavHost(
             val startFromBeginning = streamArgs
                 ?.getString("startFromBeginning")
                 ?.toBooleanStrictOrNull() == true
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                // Leaving, the whole page fades as one picture.
-                if (transition.targetState == EnterExitState.PostExit) compositingStrategy = CompositingStrategy.Offscreen
-            }) {
+            StreamTransition(streamExpand, streamExpand.path?.takeIf { it.detail == backStackEntry.id }) { settled ->
             StreamScreen(
-                settled = { transition.currentState == EnterExitState.Visible },
+                settled = settled,
                 startFromBeginning = startFromBeginning,
                 restoreSourceSelection = restoreSourceSelection,
                 onSourceSelectionRestoreHandled = {
@@ -1871,12 +1854,6 @@ private const val TITLE_BLEND_IN_MS = 340
 private const val TITLE_BLEND_DELAY_MS = 40
 private const val TITLE_BLEND_OUT_MS = 300
 private const val TITLE_RETURN_MS = 420
-
-// Cinema: the streams over the page Play was pressed on. That page stays whole and still while its
-// blurred artwork comes up over it; the results follow once the picture has settled.
-private const val STREAM_BLEND_IN_MS = 300
-private const val STREAM_BLEND_DELAY_MS = 30
-private const val STREAM_BLEND_OUT_MS = 280
 
 private fun titleBlendIn(): EnterTransition =
     fadeIn(tween(TITLE_BLEND_IN_MS, TITLE_BLEND_DELAY_MS, CinemaTokens.easeOut)) +

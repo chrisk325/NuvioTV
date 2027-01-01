@@ -90,12 +90,22 @@ private const val CARD_SETTLED_MS = 400L
  * [hero] is a title opened from the home hero: its "card" is the hero's own full-screen picture,
  * so the page settles out of it into its frame instead of growing out of a poster.
  */
-internal data class CardPath(val source: String, val detail: String, val bounds: Rect, val hero: Boolean = false) {
+internal data class CardPath(
+    val source: String,
+    val detail: String,
+    val bounds: Rect,
+    val hero: Boolean = false,
+    /** How far what was pressed is rounded, in pixels. Null for a poster, which is as all cards are. */
+    val corner: Float? = null
+) {
     fun connects(from: NavBackStackEntry, to: NavBackStackEntry) =
         (source == from.id && detail == to.id) || (detail == from.id && source == to.id)
 }
 
-internal class CardExpand {
+internal class CardExpand(
+    /** The same for the streams page, which opens out of a Play button, over the same pages. */
+    val streams: CardExpand? = null
+) {
     var path by mutableStateOf<CardPath?>(null)
 
     /** The card's overall colour; the card grows in it until the title's artwork is ready. */
@@ -121,7 +131,7 @@ internal class CardExpand {
 }
 
 /** How solid the page colour is behind a card that is [t] of the way to its page. */
-private fun pageColourAt(t: Float): Float = (t * 1.2f).coerceIn(0f, 1f)
+internal fun pageColourAt(t: Float): Float = (t * 1.2f).coerceIn(0f, 1f)
 
 /** The card is home but for less than a pixel or two. */
 private const val HOME_AT = 0.005f
@@ -132,7 +142,12 @@ private const val HOME_AT = 0.005f
  * more than the GPU of a cheap TV gets done in one. It is painted once, into a layer, and only that
  * is put on screen while the card moves. A page that does change is painted again as before.
  */
-internal fun Modifier.underCard(expand: CardExpand, entry: String): Modifier = graphicsLayer {
+internal fun Modifier.underCard(expand: CardExpand, entry: String): Modifier {
+    val page = underMoving(expand, entry)
+    return if (expand.streams == null) page else page.underMoving(expand.streams, entry)
+}
+
+private fun Modifier.underMoving(expand: CardExpand, entry: String): Modifier = graphicsLayer {
     if (expand.path?.source != entry) return@graphicsLayer
     val t = expand.grown?.value ?: return@graphicsLayer
     when {
@@ -190,7 +205,7 @@ internal val LocalArtworkReady = staticCompositionLocalOf<(() -> Unit)?> { null 
 internal val LocalKnownArtworkReady = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** Average the card's pixels off the screen, so no card has to know its image. */
-private fun cardPicture(view: View, rect: Rect, onPicture: (ImageBitmap, Color) -> Unit) {
+internal fun cardPicture(view: View, rect: Rect, onPicture: (ImageBitmap, Color) -> Unit) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     var context = view.context
     while (context !is Activity && context is ContextWrapper) context = context.baseContext
@@ -220,8 +235,8 @@ private fun average(bitmap: Bitmap): Int {
 
 /** Capture before focus moves. Each detail entry owns its return path, even through playback. */
 @Composable
-internal fun rememberCardExpand(navController: NavHostController, enabled: Boolean): CardExpand {
-    val expand = remember(navController, enabled) { CardExpand() }
+internal fun rememberCardExpand(navController: NavHostController, enabled: Boolean, streams: CardExpand? = null): CardExpand {
+    val expand = remember(navController, enabled, streams) { CardExpand(streams) }
     val view = LocalView.current
     DisposableEffect(expand) {
         var lastId: String? = null
@@ -341,7 +356,7 @@ internal val LocalCardFrame = staticCompositionLocalOf<androidx.compose.runtime.
  * is clipped by path, which this class of TV cannot do at full screen every frame. The lower
  * corners slide off the bottom edge as the card grows.
  */
-private class CardCrop(val width: Float, val top: Float, val bottom: Float, val radius: Float) : Shape {
+internal class CardCrop(val width: Float, val top: Float, val bottom: Float, val radius: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val x = (size.width - width) / 2f
         return Outline.Rounded(
@@ -355,7 +370,7 @@ private class CardCrop(val width: Float, val top: Float, val bottom: Float, val 
  * and cropped to [width] by the rows from [top] to [bottom], all in the page's own pixels. At 0 that
  * is exactly the card, whatever its shape.
  */
-private class CardFit(t: Float, card: Rect, page: Size, side: Float, inset: Float) {
+internal class CardFit(t: Float, card: Rect, page: Size, side: Float, inset: Float) {
     private val span = page.width - 2f * side
     private val tall = (page.height - inset).coerceAtLeast(1f)
     private val shown = lerp(card.width, span, t)
@@ -372,17 +387,17 @@ private class CardFit(t: Float, card: Rect, page: Size, side: Float, inset: Floa
  * A card growing into its page: it eases in, does most of the way at speed and settles without the
  * long tail of a spring, whose last pixels crept along while the page was being built.
  */
-private val openGlide: FiniteAnimationSpec<Float> =
+internal val openGlide: FiniteAnimationSpec<Float> =
     PacedSpec(tween(440, easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)))
 private val heroGlide: FiniteAnimationSpec<Float> = PacedSpec(CinemaTokens.cardOpen)
 
 /** Between these the closing artwork turns into the card, which it is well before it has landed. */
 private const val LANDING_FROM = 0.6f
 private const val LANDING_BY = 0.1f
-private const val LANDED = 0.015f
+internal const val LANDED = 0.015f
 
 /** The screen underneath is rebuilt on the first frame of closing, so the card waits that out. */
-private val closeSpring: FiniteAnimationSpec<Float> = PacedSpec(CinemaTokens.cardClose, waitNanos = 120_000_000L)
+internal val closeSpring: FiniteAnimationSpec<Float> = PacedSpec(CinemaTokens.cardClose, waitNanos = 120_000_000L)
 
 @Composable
 internal fun AnimatedContentScope.CardTransition(
