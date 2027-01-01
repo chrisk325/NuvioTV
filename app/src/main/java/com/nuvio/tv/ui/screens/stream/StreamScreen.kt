@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -21,6 +22,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -105,6 +108,8 @@ import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.components.P2pConsentDialog
 import com.nuvio.tv.ui.components.StreamBadgeChips
 import com.nuvio.tv.ui.components.StreamsSkeletonList
+import com.nuvio.tv.ui.screens.detail.CinemaPageEasing
+import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.player.LoadingOverlay
 import com.nuvio.tv.ui.screens.player.AddonFilterChips
 import com.nuvio.tv.ui.screens.player.focusChip
@@ -115,6 +120,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay as coroutineDelay
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch as coroutineLaunch
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -127,6 +133,9 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
+/** How the results come in over the blurred artwork once that has settled. */
+private const val SOURCES_RISE_MS = 360
+private val SourcesRise = 18.dp
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -135,6 +144,8 @@ fun StreamScreen(
     startFromBeginning: Boolean = false,
     restoreSourceSelection: Boolean = false,
     onSourceSelectionRestoreHandled: () -> Unit = {},
+    /** Whether the screen has finished blending in over the one before it. */
+    settled: () -> Boolean = { true },
     onBackPress: () -> Unit,
     onStreamSelected: (StreamPlaybackInfo) -> Unit,
     onAutoPlayResolved: (StreamPlaybackInfo) -> Unit
@@ -409,7 +420,16 @@ fun StreamScreen(
     }
 
     val showOverlay = uiState.showDirectAutoPlayOverlay || uiState.externalPlayerOverlayVisible
-    val cinemaPage = LocalCinemaStyle.current && uiState.autoPlayDecided && !showOverlay
+    val cinema = LocalCinemaStyle.current
+    // The list is heavy to build, so only the artwork is there while the screen blends in. It is
+    // built behind a picture that stands still, and then rises into place.
+    var arrived by rememberSaveable { mutableStateOf(false) }
+    val rise = remember { Animatable(if (arrived) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { settled() }.first { it }
+        arrived = true
+    }
+    val cinemaPage = cinema && arrived && uiState.autoPlayDecided && !showOverlay
 
     val onSharedStreamSelected: (Stream) -> Unit = { stream ->
         scope.coroutineLaunch {
@@ -453,8 +473,9 @@ fun StreamScreen(
     ) { Box(
         modifier = Modifier.fillMaxSize()
     ) {
-        // Full screen backdrop; the Cinema page brings its own
-        if (!cinemaPage) StreamBackdrop(
+        // Full screen backdrop
+        if (cinema) CinemaStreamBackdrop(uiState.backdrop ?: uiState.poster)
+        else StreamBackdrop(
             backdrop = uiState.backdrop ?: uiState.poster,
             isLoading = uiState.isLoading,
             modifier = if (streamHazeState != null && uiState.autoPlayDecided && !showOverlay) {
@@ -464,7 +485,64 @@ fun StreamScreen(
             }
         )
 
-        if (!uiState.autoPlayDecided) {
+        if (cinema && !cinemaPage) {
+            // Takes the keys from the Play button of the page before, which is still on screen.
+            val catcher = remember { FocusRequester() }
+            LaunchedEffect(Unit) { catcher.requestFocusAfterFrames(frames = 1) }
+            Box(Modifier.fillMaxSize().focusRequester(catcher).focusable())
+            // Looking for a stream to start by itself: it fades in over the same artwork.
+            LoadingOverlay(
+                visible = showOverlay,
+                backdropUrl = uiState.backdrop ?: uiState.poster,
+                logoUrl = uiState.logo,
+                title = uiState.title,
+                message = uiState.directAutoPlayMessage,
+                progress = uiState.directAutoPlayProgress,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (cinemaPage) {
+            LaunchedEffect(Unit) {
+                if (rise.value >= 1f) return@LaunchedEffect
+                // The frames the list is built in come first, so none of them falls in the animation.
+                repeat(2) { withFrameNanos { } }
+                rise.animateTo(1f, tween(SOURCES_RISE_MS, easing = CinemaPageEasing))
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val shown = rise.value
+                        if (shown < 1f) {
+                            alpha = shown
+                            translationY = SourcesRise.toPx() * (1f - shown)
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                    }
+            ) {
+                CinemaStreamPage(
+                    state = uiState,
+                    resumeText = resumeText,
+                    sharedStream = sharedStream,
+                    partySource = partySource,
+                    restoreIndex = focusedStreamIndex,
+                    shouldRestore = restoreFocusedStream,
+                    onRestored = onFocusRestored,
+                    onAddonSelected = { viewModel.onEvent(StreamScreenEvent.OnAddonFilterSelected(it)) },
+                    onRefresh = { viewModel.onEvent(StreamScreenEvent.OnRefresh) },
+                    onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
+                    onMoreNeeded = { viewModel.expandFilteredStreamsIfNeeded() },
+                    onSharedSelected = onSharedStreamSelected,
+                    onSelected = onStreamSelected,
+                    onAddonOrder = {
+                        if (uiState.sortMode != StreamSortMode.ADDON_ORDER) {
+                            viewModel.onEvent(StreamScreenEvent.OnSortModeSelected(StreamSortMode.ADDON_ORDER))
+                        }
+                    },
+                    display = streamBadgeSettings,
+                    smartDevice = smartDevice
+                )
+            }
+        } else if (!uiState.autoPlayDecided) {
             LoadingOverlay(
                 visible = true,
                 backdropUrl = uiState.backdrop ?: uiState.poster,
@@ -486,29 +564,6 @@ fun StreamScreen(
                 },
                 progress = uiState.directAutoPlayProgress,
                 modifier = Modifier.fillMaxSize()
-            )
-        } else if (cinemaPage) {
-            CinemaStreamPage(
-                state = uiState,
-                resumeText = resumeText,
-                sharedStream = sharedStream,
-                partySource = partySource,
-                restoreIndex = focusedStreamIndex,
-                shouldRestore = restoreFocusedStream,
-                onRestored = onFocusRestored,
-                onAddonSelected = { viewModel.onEvent(StreamScreenEvent.OnAddonFilterSelected(it)) },
-                onRefresh = { viewModel.onEvent(StreamScreenEvent.OnRefresh) },
-                onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
-                onMoreNeeded = { viewModel.expandFilteredStreamsIfNeeded() },
-                onSharedSelected = onSharedStreamSelected,
-                onSelected = onStreamSelected,
-                onAddonOrder = {
-                    if (uiState.sortMode != StreamSortMode.ADDON_ORDER) {
-                        viewModel.onEvent(StreamScreenEvent.OnSortModeSelected(StreamSortMode.ADDON_ORDER))
-                    }
-                },
-                display = streamBadgeSettings,
-                smartDevice = smartDevice
             )
         } else {
             // Content overlay

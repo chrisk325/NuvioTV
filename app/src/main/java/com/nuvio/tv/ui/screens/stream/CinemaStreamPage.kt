@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.stream
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -75,6 +76,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.request.SuccessResult
+import coil3.request.crossfade
 import com.nuvio.tv.R
 import com.nuvio.tv.core.streams.StreamBadgeSettings
 import com.nuvio.tv.core.party.PartySource
@@ -103,13 +107,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-private val PageShade =
-    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.62f)))
-// Darker behind the left panel, so its text reads on any backdrop.
-private val PanelShade = Brush.horizontalGradient(
-    0f to Color.Black.copy(alpha = 0.72f),
-    0.38f to Color.Black.copy(alpha = 0.45f),
-    1f to Color.Black.copy(alpha = 0.18f)
+// Just enough for white text to read on a bright backdrop; a little more behind the left panel.
+private val ArtworkShade = Brush.horizontalGradient(
+    0f to Color.Black.copy(alpha = 0.42f),
+    0.38f to Color.Black.copy(alpha = 0.28f),
+    1f to Color.Black.copy(alpha = 0.22f)
 )
 private val SourceListTop = 146.dp
 /** What the row of the search bar, Sort and Filters takes. */
@@ -129,7 +131,46 @@ private const val HELD_MOVE_MS = 110L
 private enum class SourceMenu { ROOT, RESOLUTION, HDR, VIDEO, AUDIO, SOURCE, LANGUAGE, SIZE, SORT }
 
 /**
- * Where a title can be played from. It shows what [StreamScreen] has found and reports choices back;
+ * The blurred artwork the title's page has behind its rows, and the very same picture: coming from
+ * there it is in memory already. It is flattened with its shade into one layer, which is painted
+ * once and then only put on screen, however much the results in front of it move.
+ */
+@Composable
+internal fun CinemaStreamBackdrop(art: String?) {
+    val context = LocalContext.current
+    // Artwork that changes while the page is open replaces the picture once it has loaded.
+    var shown by remember { mutableStateOf(art) }
+    LaunchedEffect(art) {
+        if (art.isNullOrBlank() || art == shown) return@LaunchedEffect
+        val loaded = context.imageLoader.execute(softBackdropRequest(context, art, light = true))
+        if (loaded is SuccessResult) shown = art
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawRect(CinemaTokens.Page)
+                drawContent()
+                drawRect(ArtworkShade)
+            }
+    ) {
+        Crossfade(shown, animationSpec = tween(500), label = "sourceBackdrop") { url ->
+            AsyncImage(
+                // Fades in only when it has to be fetched; from memory it is there in the first frame.
+                model = remember(url) {
+                    softBackdropRequest(context, url, light = true).newBuilder().crossfade(250).build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+/**
+ * Where a title can be played from, in front of [CinemaStreamBackdrop]. It shows what [StreamScreen] has found and reports choices back;
  * finding, ranking and starting a stream all stay there. Quality, language and sort only change what
  * this page lists.
  */
@@ -441,24 +482,6 @@ internal fun CinemaStreamPage(
                 false
             }
     ) {
-        val context = LocalContext.current
-        val art = state.backdrop ?: state.poster
-        // One flattened layer: scrolling draws a single picture instead of four full-screen passes.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .background(CinemaTokens.Page)
-        ) {
-            AsyncImage(
-                model = remember(art) { softBackdropRequest(context, art) },
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(Modifier.fillMaxSize().background(PageShade))
-            Box(Modifier.fillMaxSize().background(PanelShade))
-        }
         if (onDownload != null) {
             Text(
                 stringResource(R.string.cinema_sources_download_hint),
