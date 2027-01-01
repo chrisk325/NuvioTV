@@ -108,7 +108,6 @@ import com.nuvio.tv.ui.components.SourceChipStatus
 import com.nuvio.tv.ui.components.P2pConsentDialog
 import com.nuvio.tv.ui.components.StreamBadgeChips
 import com.nuvio.tv.ui.components.StreamsSkeletonList
-import com.nuvio.tv.ui.screens.detail.CinemaPageEasing
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.screens.player.LoadingOverlay
 import com.nuvio.tv.ui.screens.player.AddonFilterChips
@@ -133,9 +132,8 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
-/** How the results come in over the blurred artwork once that has settled. */
-private const val SOURCES_RISE_MS = 360
-private val SourcesRise = 18.dp
+/** How the results come in once the page is open, as a title's words do. */
+private const val SOURCES_APPEAR_MS = 200
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -144,7 +142,7 @@ fun StreamScreen(
     startFromBeginning: Boolean = false,
     restoreSourceSelection: Boolean = false,
     onSourceSelectionRestoreHandled: () -> Unit = {},
-    /** Whether the screen has finished blending in over the one before it. */
+    /** Whether the screen has finished opening over the one before it. */
     settled: () -> Boolean = { true },
     onBackPress: () -> Unit,
     onStreamSelected: (StreamPlaybackInfo) -> Unit,
@@ -421,10 +419,10 @@ fun StreamScreen(
 
     val showOverlay = uiState.showDirectAutoPlayOverlay || uiState.externalPlayerOverlayVisible
     val cinema = LocalCinemaStyle.current
-    // The list is heavy to build, so only the artwork is there while the screen blends in. It is
-    // built behind a picture that stands still, and then rises into place.
+    // The list is heavy to build, so only the artwork is there while the screen opens. It is built
+    // in front of a picture that stands still, and then fades in.
     var arrived by rememberSaveable { mutableStateOf(false) }
-    val rise = remember { Animatable(if (arrived) 1f else 0f) }
+    val appeared = remember { Animatable(if (arrived) 1f else 0f) }
     LaunchedEffect(Unit) {
         snapshotFlow { settled() }.first { it }
         arrived = true
@@ -502,19 +500,18 @@ fun StreamScreen(
             )
         } else if (cinemaPage) {
             LaunchedEffect(Unit) {
-                if (rise.value >= 1f) return@LaunchedEffect
+                if (appeared.value >= 1f) return@LaunchedEffect
                 // The frames the list is built in come first, so none of them falls in the animation.
                 repeat(2) { withFrameNanos { } }
-                rise.animateTo(1f, tween(SOURCES_RISE_MS, easing = CinemaPageEasing))
+                appeared.animateTo(1f, tween(SOURCES_APPEAR_MS))
             }
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val shown = rise.value
+                        val shown = appeared.value
                         if (shown < 1f) {
                             alpha = shown
-                            translationY = SourcesRise.toPx() * (1f - shown)
                             compositingStrategy = CompositingStrategy.Offscreen
                         }
                     }
