@@ -58,8 +58,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.glass.glassPanel
 import com.nuvio.tv.ui.glass.glassSource
 import com.nuvio.tv.ui.glass.liquidGlass
+import com.nuvio.tv.ui.glass.pageStill
+import com.nuvio.tv.ui.glass.rememberGlassSnapshot
 import com.nuvio.tv.ui.glass.rememberLiquidGlassSource
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme

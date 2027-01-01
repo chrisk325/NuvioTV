@@ -23,7 +23,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -45,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.nuvio.tv.ui.glass.GlassSnapshot
+import com.nuvio.tv.ui.glass.drawStill
 import com.nuvio.tv.ui.theme.CinemaTokens
 
 /** Opening of a pop-up menu: it peaks about 5% past its size after 0.3 s and rests after 0.5 s. */
@@ -160,16 +161,7 @@ internal fun Modifier.glassMenuPanel(
         .menuGrowth(growth, corner, rim = CinemaTokens.GlassEdge) {
             val glass = snapshot.value
             if (glass == null || reveal.value < 1f) drawMenuFill(CinemaTokens.GlassPanelFallback)
-            if (glass != null) {
-                // The still covers the whole screen, so shift it to line up with what is behind.
-                drawImage(
-                    image = glass.image,
-                    dstOffset = IntOffset(-origin.x.toInt(), -origin.y.toInt()),
-                    dstSize = IntSize(glass.screenWidth, glass.screenHeight),
-                    alpha = reveal.value,
-                    filterQuality = FilterQuality.Low
-                )
-            }
+            if (glass != null) drawStill(glass, origin, reveal.value)
         }
 }
 

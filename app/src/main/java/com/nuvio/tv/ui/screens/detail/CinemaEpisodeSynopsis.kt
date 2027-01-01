@@ -57,9 +57,9 @@ import coil3.compose.AsyncImage
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.NuvioDialogWindow
-import com.nuvio.tv.ui.components.glassPanel
-import com.nuvio.tv.ui.components.pageStill
-import com.nuvio.tv.ui.components.rememberGlassSnapshot
+import com.nuvio.tv.ui.glass.glassPanel
+import com.nuvio.tv.ui.glass.pageStill
+import com.nuvio.tv.ui.glass.rememberGlassSnapshot
 import com.nuvio.tv.ui.glass.glassSource
 import com.nuvio.tv.ui.glass.liquidGlass
 import com.nuvio.tv.ui.glass.rememberLiquidGlassSource

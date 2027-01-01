@@ -40,7 +40,7 @@ import com.nuvio.tv.ui.glass.PageGlassOf
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
-import com.nuvio.tv.ui.util.BlurTransformation
+import com.nuvio.tv.ui.glass.BlurTransformation
 import com.nuvio.tv.ui.util.smallArtworkUrl
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope

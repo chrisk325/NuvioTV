@@ -642,7 +642,7 @@ fun ContinueWatchingCard(
             )
             .size(width = requestWidthPx, height = requestHeightPx)
             .apply {
-                if (shouldBlur) transformations(com.nuvio.tv.ui.util.BlurTransformation())
+                if (shouldBlur) transformations(com.nuvio.tv.ui.glass.BlurTransformation())
             }
         val fallbackUrl = when (item) {
             is ContinueWatchingItem.InProgress -> item.originalPoster

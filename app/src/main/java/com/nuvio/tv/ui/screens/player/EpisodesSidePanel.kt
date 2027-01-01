@@ -903,7 +903,7 @@ private fun EpisodeItem(
                         .crossfade(true)
                         .apply {
                             if (shouldBlur) {
-                                transformations(com.nuvio.tv.ui.util.BlurTransformation())
+                                transformations(com.nuvio.tv.ui.glass.BlurTransformation())
                             }
                         }
                         .build(),

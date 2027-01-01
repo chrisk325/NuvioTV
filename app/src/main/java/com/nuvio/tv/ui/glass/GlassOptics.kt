@@ -176,20 +176,25 @@ half4 finished(half4 color, float depth, float2 edge) {
 /** Everything a pane does to what lies in its layer, in the one pass that the layer needs anyway. */
 private const val PaneShader = """
 uniform shader content;
+
+// Richer colours can come in here brighter than there is, when no blur has been done to them in between.
+half4 behind(float2 at) {
+    return clamp(content.eval(at), 0.0, 1.0);
+}
 $GlassGeometry
 $GlassOptics
 half4 main(float2 at) {
     float2 fromMiddle = at - 0.5 * size;
     float depth = depthAt(fromMiddle);
     if (depth > max(bend.x, light.y + light.z)) {
-        return half4(tint) + content.eval(at) * half(1.0 - tint.a);
+        return half4(tint) + behind(at) * half(1.0 - tint.a);
     }
     float2 edge = edgeFrom(fromMiddle);
     float2 bent = bentBy(depth, edge);
-    half4 color = content.eval(at + bent);
+    half4 color = behind(at + bent);
     if (rainbow > 0.0 && depth < bend.x) {
-        color.r = content.eval(at + bent * (1.0 - rainbow)).r;
-        color.b = content.eval(at + bent * (1.0 + rainbow)).b;
+        color.r = behind(at + bent * (1.0 - rainbow)).r;
+        color.b = behind(at + bent * (1.0 + rainbow)).b;
     }
     return finished(color, depth, edge);
 }

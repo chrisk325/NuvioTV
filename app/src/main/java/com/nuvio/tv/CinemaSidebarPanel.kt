@@ -86,13 +86,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import com.nuvio.tv.ui.components.GlassSnapshot
+import com.nuvio.tv.ui.glass.GlassSnapshot
 import com.nuvio.tv.ui.components.LightweightBoxCard
 import com.nuvio.tv.ui.components.PillIcon
 import com.nuvio.tv.ui.components.PillText
 import com.nuvio.tv.ui.components.ProfileAvatarCircle
-import com.nuvio.tv.ui.components.glassPanel
-import com.nuvio.tv.ui.components.rememberGlassSnapshot
+import com.nuvio.tv.ui.glass.glassPanel
+import com.nuvio.tv.ui.glass.rememberGlassSnapshot
 import com.nuvio.tv.ui.navigation.Screen
 import com.nuvio.tv.ui.screens.home.cinema.CinemaAvatarPicker
 import com.nuvio.tv.ui.screens.home.cinema.CinemaPlace

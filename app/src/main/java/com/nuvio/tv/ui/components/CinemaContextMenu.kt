@@ -9,7 +9,6 @@ import coil3.request.crossfade
 import coil3.request.ImageRequest
 import coil3.compose.AsyncImage
 import androidx.compose.ui.util.lerp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.Layout
@@ -23,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import android.view.View
 import android.os.Build
+import com.nuvio.tv.ui.glass.drawPageBehindMenu
+import com.nuvio.tv.ui.glass.rememberGlassSnapshot
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import android.view.KeyEvent as AndroidKeyEvent
@@ -44,12 +45,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.verticalScroll
@@ -262,16 +259,7 @@ fun CinemaContextMenu(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val page = glass.value
-                    if (page != null) {
-                        drawImage(
-                            image = page.image,
-                            dstSize = IntSize(page.screenWidth, page.screenHeight),
-                            alpha = fade.value * pageBlur.value,
-                            filterQuality = FilterQuality.Low
-                        )
-                    }
-                    drawRect(Color.Black, alpha = PageDim * fade.value)
+                    drawPageBehindMenu(glass.value, blurred = fade.value * pageBlur.value, dim = PageDim * fade.value)
                 }
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent

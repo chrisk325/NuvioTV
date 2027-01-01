@@ -88,4 +88,16 @@ class GlassTuningTest {
         )
         assertTrue(glassCaptureBounds(Offset(-500f, 0f), Size(400f, 100f), 20f, page).isEmpty)
     }
+
+    @Test
+    fun theBlurredPageBehindAMenuLooksTheSameInOneDrawAsInTwo() {
+        for (blurred in listOf(0f, 0.3f, 0.8f, 1f)) for (dim in listOf(0f, 0.2f, 0.55f)) {
+            val veil = pageVeil(blurred, dim)
+            for (page in listOf(0f, 0.4f, 1f)) for (still in listOf(0f, 0.7f, 1f)) {
+                val inTwo = (page * (1f - blurred) + still * blurred) * (1f - dim)
+                val inOne = page * (1f - veil.alpha) + still * veil.light * veil.alpha
+                assertEquals(inTwo, inOne, 0.0001f)
+            }
+        }
+    }
 }

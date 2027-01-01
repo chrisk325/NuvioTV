@@ -2263,7 +2263,7 @@ private fun ModernSidebarScaffold(
     val sidebarBlocksContentKeys by remember { derivedStateOf { sidebarExpandProgress > 0.2f } }
     val sidebarShowExpandedPanel by remember { derivedStateOf { sidebarExpandProgress > 0.01f } }
     // One blurred still of the page, taken as the sidebar opens and dropped once it has closed.
-    val sidebarGlass = com.nuvio.tv.ui.components.rememberGlassSnapshot(
+    val sidebarGlass = com.nuvio.tv.ui.glass.rememberGlassSnapshot(
         active = cinema && showSidebar && (isSidebarExpanded || sidebarShowExpandedPanel)
     )
     val sidebarShowCollapsedPill by remember { derivedStateOf { sidebarExpandProgress < 0.98f } }

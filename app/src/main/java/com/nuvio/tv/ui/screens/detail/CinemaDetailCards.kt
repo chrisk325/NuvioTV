@@ -64,7 +64,7 @@ import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.screens.home.cinema.rememberHoldKeys
 import com.nuvio.tv.ui.theme.CinemaIcons
 import com.nuvio.tv.ui.theme.CinemaTokens
-import com.nuvio.tv.ui.util.BlurTransformation
+import com.nuvio.tv.ui.glass.BlurTransformation
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import java.util.Locale
 

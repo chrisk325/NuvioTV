@@ -36,7 +36,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
 import com.nuvio.tv.ui.glass.PageGlassOf
-import com.nuvio.tv.ui.util.StackBlur
+import com.nuvio.tv.ui.glass.PictureBlur
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
@@ -408,8 +408,8 @@ private fun bakeAmbient(source: Bitmap, frame: AmbientFrame): AmbientArt {
         for (x in 0 until AMBIENT_WIDTH) pixels[y * AMBIENT_WIDTH + x] = from[row + sourceX[x]]
     }
     val edge = pixels.copyOf()
-    StackBlur.blur(edge, AMBIENT_WIDTH, AMBIENT_HEIGHT, AMBIENT_EDGE_BLUR_RADIUS)
-    StackBlur.blur(pixels, AMBIENT_WIDTH, AMBIENT_HEIGHT, AMBIENT_BLUR_RADIUS)
+    PictureBlur.soften(edge, AMBIENT_WIDTH, AMBIENT_HEIGHT, AMBIENT_EDGE_BLUR_RADIUS)
+    PictureBlur.soften(pixels, AMBIENT_WIDTH, AMBIENT_HEIGHT, AMBIENT_BLUR_RADIUS)
     lightenAmbient(pixels)
     val plain = pixels.toImageBitmap()
 

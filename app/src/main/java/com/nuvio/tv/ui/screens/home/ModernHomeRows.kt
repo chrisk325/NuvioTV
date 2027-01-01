@@ -834,7 +834,7 @@ internal fun ModernRowSection(
                         .size(width = widthPx, height = heightPx)
                         .scale(coil3.size.Scale.FILL)
                         .apply {
-                            if (blur) transformations(com.nuvio.tv.ui.util.BlurTransformation())
+                            if (blur) transformations(com.nuvio.tv.ui.glass.BlurTransformation())
                         }
                         .build()
                 )

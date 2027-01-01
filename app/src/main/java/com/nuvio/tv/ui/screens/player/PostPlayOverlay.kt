@@ -73,7 +73,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.transformations
 import com.nuvio.tv.R
-import com.nuvio.tv.ui.util.BlurTransformation
+import com.nuvio.tv.ui.glass.BlurTransformation
 
 @Composable
 fun PostPlayOverlay(

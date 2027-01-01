@@ -94,7 +94,7 @@ import com.nuvio.tv.ui.screens.home.cinema.TitleArt
 import com.nuvio.tv.ui.screens.home.cinema.cardArtRequest
 import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.theme.CinemaTokens
-import com.nuvio.tv.ui.util.StackBlur
+import com.nuvio.tv.ui.glass.PictureBlur
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import com.nuvio.tv.ui.util.smallArtworkUrl
 import kotlinx.coroutines.flow.collectLatest
@@ -479,7 +479,7 @@ private class SoftBackdrop(
         val pixels = IntArray(w * h)
         small.getPixels(pixels, 0, w, 0, 0, w, h)
         small.recycle()
-        StackBlur.blur(pixels, w, h, blurRadius)
+        PictureBlur.soften(pixels, w, h, blurRadius)
         for (i in pixels.indices) {
             val p = pixels[i]
             val r = (p shr 16 and 255).toFloat()

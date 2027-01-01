@@ -51,8 +51,8 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.Meta
-import com.nuvio.tv.ui.components.glassPanel
-import com.nuvio.tv.ui.components.rememberGlassSnapshot
+import com.nuvio.tv.ui.glass.glassPanel
+import com.nuvio.tv.ui.glass.rememberGlassSnapshot
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.util.localizedGenreLabel

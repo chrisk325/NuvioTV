@@ -941,7 +941,7 @@ private fun EpisodeCard(
             .size(width = thumbnailWidthPx, height = thumbnailHeightPx)
             .apply {
                 if (shouldBlur) {
-                    transformations(com.nuvio.tv.ui.util.BlurTransformation())
+                    transformations(com.nuvio.tv.ui.glass.BlurTransformation())
                 }
             }
             .build()
