@@ -202,6 +202,7 @@ private fun ModernContinueWatchingRowItem(
     val onClick = remember(item) { { onContinueWatchingClick(item) } }
     val onLongPress = remember(item) { { onShowOptions(item) } }
     var isCardFocused by remember { mutableStateOf(false) }
+    val drawsOwnFocus = com.nuvio.tv.ui.components.drawsOwnFocus(continueWatchingCardStyle)
     val isCardFocusedRef = remember { booleanArrayOf(false) }
     val latestOnFocused = rememberUpdatedState(onFocused)
 
@@ -223,7 +224,9 @@ private fun ModernContinueWatchingRowItem(
         useEpisodeThumbnails = useEpisodeThumbnails,
         cardStyle = continueWatchingCardStyle,
         cornerRadius = continueWatchingCornerRadius,
-        isFocused = isCardFocused,
+        // Not read here for those: it would compose all of the card again as focus moves on.
+        isFocused = !drawsOwnFocus && isCardFocused,
+        focused = { isCardFocused },
         // Not read in Cinema mode, see ModernCarouselCard.
         focusedScale = if (!com.nuvio.tv.ui.theme.LocalCinemaStyle.current && LocalFastScrollActive.current.value) 1f
             else MODERN_CARD_FOCUSED_SCALE,

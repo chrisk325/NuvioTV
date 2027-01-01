@@ -146,6 +146,7 @@ fun GridContinueWatchingSection(
                     val stableOnClick = remember(progress) { { onItemClick(progress) } }
                     val stableOnLongPress = remember(progress) { { optionsItem = progress } }
                     var isCardFocused by remember { mutableStateOf(false) }
+                    val drawsOwnFocus = drawsOwnFocus(cardStyle)
 
                     ContinueWatchingCard(
                         item = progress,
@@ -155,7 +156,9 @@ fun GridContinueWatchingSection(
                         useEpisodeThumbnails = useEpisodeThumbnails,
                         cardStyle = cardStyle,
                         cornerRadius = cornerRadius,
-                        isFocused = isCardFocused,
+                        // Not read here for those: it would compose all of the card again as focus moves on.
+                        isFocused = !drawsOwnFocus && isCardFocused,
+                        focused = { isCardFocused },
                         modifier = focusModifier
                             .onFocusChanged { focusState ->
                                 isCardFocused = focusState.isFocused

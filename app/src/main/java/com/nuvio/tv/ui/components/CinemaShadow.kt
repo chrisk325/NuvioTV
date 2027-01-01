@@ -40,7 +40,14 @@ internal object CinemaShadow {
     private const val REST_ALPHA = 0.40f
     private const val LIFT_ALPHA = 0.30f
 
-    private class Patch(val nine: NinePatch, val marginX: Float, val marginY: Float, val drop: Float)
+    /** [hollow] is the same without its middle, which the card lies over as long as it is not much larger than that. */
+    private class Patch(
+        val nine: NinePatch,
+        val hollow: NinePatch,
+        val marginX: Float,
+        val marginY: Float,
+        val drop: Float
+    )
 
     private var density = 0f
     private var rest: Patch? = null
@@ -69,7 +76,9 @@ internal object CinemaShadow {
             (size.height + growY + patch.marginY + patch.drop).roundToInt()
         )
         paint.alpha = (alpha * 255f).roundToInt()
-        patch.nine.draw(drawContext.canvas.nativeCanvas, bounds, paint)
+        // The cards are opaque, and every pixel under them would be blended for nothing.
+        val hidden = growX + 1f < patch.marginX && growY + patch.drop + 1f < patch.marginY
+        (if (hidden) patch.hollow else patch.nine).draw(drawContext.canvas.nativeCanvas, bounds, paint)
     }
 
     private fun prepare(current: Float) {
@@ -98,7 +107,8 @@ internal object CinemaShadow {
         }
         val bitmap = Bitmap.createBitmap(pixels, columns.size, rows.size, Bitmap.Config.ARGB_8888)
         return Patch(
-            NinePatch(bitmap, chunk(columns.size / 2, rows.size / 2), null),
+            NinePatch(bitmap, chunk(columns.size / 2, rows.size / 2, hollow = false), null),
+            NinePatch(bitmap, chunk(columns.size / 2, rows.size / 2, hollow = true), null),
             marginX.toFloat(),
             marginY.toFloat(),
             drop
@@ -123,13 +133,14 @@ internal object CinemaShadow {
     }
 
     /** Android's nine-patch description: one stretchable pixel in the middle, both ways. */
-    private fun chunk(x: Int, y: Int): ByteArray =
+    private fun chunk(x: Int, y: Int, hollow: Boolean): ByteArray =
         ByteBuffer.allocate(84).order(ByteOrder.nativeOrder()).apply {
             put(1); put(2); put(2); put(9)
             repeat(7) { putInt(0) }
             putInt(x); putInt(x + 1)
             putInt(y); putInt(y + 1)
-            repeat(9) { putInt(1) }
+            // What is known of the colour of each part: nothing, or that there is none, so that it is left out.
+            repeat(9) { part -> putInt(if (hollow && part == 4) 0 else 1) }
         }.array()
 }
 

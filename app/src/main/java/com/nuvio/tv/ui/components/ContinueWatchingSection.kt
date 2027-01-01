@@ -269,6 +269,7 @@ fun ContinueWatchingSection(
                 val stableOnClick = remember(progress) { { onItemClick(progress) } }
                 val stableOnLongPress = remember(progress) { { optionsItem = progress } }
                 var isCardFocused by remember { mutableStateOf(false) }
+                val drawsOwnFocus = drawsOwnFocus(cardStyle)
 
                     ContinueWatchingCard(
                     item = progress,
@@ -280,7 +281,9 @@ fun ContinueWatchingSection(
                     imageHeight = imageHeight,
                     cardStyle = cardStyle,
                     cornerRadius = cornerRadius,
-                    isFocused = isCardFocused,
+                    // Not read here for those: it would compose all of the card again as focus moves on.
+                    isFocused = !drawsOwnFocus && isCardFocused,
+                    focused = { isCardFocused },
                     posterTitleOverride = posterTitleOverride,
                     modifier = Modifier
                         .onFocusChanged { focusState ->
@@ -451,6 +454,11 @@ internal fun continueWatchingImageCacheKey(
     shouldBlur: Boolean
 ): String = "${model}_${widthPx}x${heightPx}_blur${shouldBlur}"
 
+/** Whether cards of this style show that they have focus without being composed again. */
+@Composable
+internal fun drawsOwnFocus(style: ContinueWatchingCardStyle): Boolean =
+    LocalCinemaStyle.current && style != ContinueWatchingCardStyle.POSTER && style != ContinueWatchingCardStyle.WIDE
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun ContinueWatchingCard(
@@ -464,6 +472,8 @@ fun ContinueWatchingCard(
     useEpisodeThumbnails: Boolean = true,
     cardStyle: ContinueWatchingCardStyle = ContinueWatchingCardStyle.CARD,
     isFocused: Boolean = false,
+    /** The same, for a card that only looks at it while it is drawn: see [drawsOwnFocus]. */
+    focused: () -> Boolean = { isFocused },
     cornerRadius: Dp = NuvioTheme.radii.md,
     posterTitleOverride: TextStyle? = null,
     focusedScale: Float = 1f,
@@ -671,7 +681,7 @@ fun ContinueWatchingCard(
 
     val cinema = LocalCinemaStyle.current
     // On the Cinema home the artwork stays clean and the text sits under the focused card.
-    val cinemaCard = cinema && !isPosterStyle && !isWideStyle
+    val cinemaCard = drawsOwnFocus(cardStyle)
     val card: @Composable () -> Unit = { LightweightCard(
         onClick = {
             if (longPressTriggered) {
@@ -1003,7 +1013,7 @@ fun ContinueWatchingCard(
                 name = titleText,
                 progress = progress?.let { progressFraction },
                 label = listOfNotNull(episodeStr, state).joinToString(" · "),
-                focused = isFocused
+                focused = focused
             )
             if (item.shufflePlayback) EpisodeShuffleBadge(Modifier.align(Alignment.TopStart))
         }

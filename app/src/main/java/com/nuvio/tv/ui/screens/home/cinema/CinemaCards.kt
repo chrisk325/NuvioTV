@@ -2,7 +2,7 @@ package com.nuvio.tv.ui.screens.home.cinema
 
 import android.content.Context
 import android.view.KeyEvent as AndroidKeyEvent
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +22,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +38,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -72,6 +72,7 @@ import com.nuvio.tv.ui.util.localizedContentType
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** The kinds of catalogue row on the Cinema home. */
 internal enum class CinemaRowKind {
@@ -142,11 +143,6 @@ private val CaptionShade = Brush.verticalGradient(
     0f to Color.Transparent,
     0.6f to Color.Black.copy(alpha = 0.6f),
     1f to Color.Black.copy(alpha = 0.9f)
-)
-private val GrownShade = Brush.verticalGradient(
-    0f to Color.Transparent,
-    0.45f to Color.Black.copy(alpha = 0.35f),
-    1f to Color.Black.copy(alpha = 0.78f)
 )
 /** The number sits over a shaded corner. Its lower half picks up the artwork beneath it. */
 @Composable
@@ -296,11 +292,13 @@ private fun PosterCard(
     focusRequester: FocusRequester,
     modifier: Modifier
 ) {
-    var focused by remember { mutableStateOf(false) }
+    // Only read by what shows it, so that moving focus composes none of the card again.
+    val focused = remember { mutableStateOf(false) }
     val context = LocalContext.current
     val grows = kind == CinemaRowKind.GROWING
     val resizeOnFocus = grows && !com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(context)
-    val growth = animateFloatAsState(if (grows && focused) 1f else 0f, CinemaTokens.cardFocus(grows && focused), label = "posterGrowth")
+    val growth = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     val (widthPx, heightPx) = rememberPosterPixels(style)
     val revision = rememberImageRevalidationKey(item.poster)
     val request = remember(item.poster, widthPx, heightPx, revision) {
@@ -314,11 +312,13 @@ private fun PosterCard(
             containerColor = CardBlank,
             cinemaScale = CinemaCardSize.POSTER_SCALE,
             modifier = Modifier
-                .then(if (resizeOnFocus) Modifier.growTaller(growth) else Modifier.fillMaxSize())
+                .then(if (resizeOnFocus) Modifier.growTaller(growth.asState()) else Modifier.fillMaxSize())
                 .onFocusChanged {
-                    if (focused != it.isFocused) {
-                        focused = it.isFocused
-                        if (it.isFocused) onFocus(item)
+                    if (focused.value != it.isFocused) {
+                        val now = it.isFocused
+                        focused.value = now
+                        if (grows) scope.launch { growth.animateTo(if (now) 1f else 0f, CinemaTokens.cardFocus(now)) }
+                        if (now) onFocus(item)
                     }
                 }
                 .then(rememberHoldKeys(onHold))
@@ -351,18 +351,11 @@ private fun PosterCard(
                 }
                 CinemaRowKind.DATED ->
                     if (!placeholder) CardCaptionBar(remember(item, context) { releaseLine(context, item) }, focused)
-                else -> if (focused && !placeholder) {
-                    Text(
+                else -> if (!placeholder) {
+                    GrownCaption(
                         text = remember(item, context) { kindAndGenre(context, item, 1) },
-                        style = GrownCaption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .graphicsLayer { alpha = growth.value }
-                            .background(GrownShade)
-                            .padding(start = 5.dp, end = 5.dp, top = 40.dp, bottom = 6.5.dp)
+                        growth = growth.asState(),
+                        focused = focused
                     )
                 }
             }
@@ -372,9 +365,6 @@ private fun PosterCard(
         }
     }
 }
-
-private val GrownCaption = cinemaText(11f, 14.5f)
-    .copy(color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center)
 
 /** The pixel size posters are decoded at: their size when focused. */
 @Composable
@@ -419,12 +409,12 @@ internal fun CardPicture(request: ImageRequest?, description: String?, modifier:
 }
 
 @Composable
-private fun BoxScope.CardCaptionBar(text: String?, focused: Boolean) {
+private fun BoxScope.CardCaptionBar(text: String?, focused: State<Boolean>) {
     if (text.isNullOrBlank()) return
     Text(
         text = text,
         style = CardCaption,
-        color = if (focused) Color.White else CaptionColor,
+        color = if (focused.value) Color.White else CaptionColor,
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -550,7 +540,7 @@ internal fun CinemaWideCard(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    var focused by remember { mutableStateOf(false) }
+    val focused = remember { mutableStateOf(false) }
     val request = remember(picture, density, width, height) {
         with(density) {
             cardArtRequest(
@@ -568,8 +558,8 @@ internal fun CinemaWideCard(
         modifier = modifier
             .size(width, height)
             .onFocusChanged {
-                if (focused != it.isFocused) {
-                    focused = it.isFocused
+                if (focused.value != it.isFocused) {
+                    focused.value = it.isFocused
                     if (it.isFocused) onFocus()
                 }
             }
@@ -594,17 +584,20 @@ internal fun CinemaWideCard(
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 9.dp, end = 9.dp, bottom = 7.dp)) {
             Text(name, style = CardTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail != null) {
-                val ink = if (focused) Color.White else Color.White.copy(alpha = 0.6f)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-                ) {
-                    if (detailIcon != null) Icon(detailIcon, null, tint = ink, modifier = Modifier.size(10.dp))
-                    Text(detail, style = CardCaption, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            if (detail != null) WideCardDetail(detail, detailIcon, focused)
         }
+    }
+}
+
+@Composable
+private fun WideCardDetail(detail: String, icon: ImageVector?, focused: State<Boolean>) {
+    val ink = if (focused.value) Color.White else Color.White.copy(alpha = 0.6f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+    ) {
+        if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(10.dp))
+        Text(detail, style = CardCaption, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -619,7 +612,7 @@ internal fun BoxScope.ContinueWatchingFace(
     name: String,
     progress: Float?,
     label: String,
-    focused: Boolean
+    focused: () -> Boolean
 ) {
     if (picture == null) {
         Box(Modifier.fillMaxSize().background(CardBlank))
@@ -634,7 +627,6 @@ internal fun BoxScope.ContinueWatchingFace(
             modifier = Modifier.fillMaxSize()
         )
     }
-    val ink = if (focused) Color.White else Color.White.copy(alpha = 0.72f)
     Row(
         modifier = Modifier
             .align(Alignment.BottomStart)
@@ -644,7 +636,7 @@ internal fun BoxScope.ContinueWatchingFace(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.5.dp)
     ) {
-        Icon(CinemaIcons.Play, null, tint = ink, modifier = Modifier.size(8.5.dp))
+        PlayMark(focused)
         if (progress != null && progress > 0f) {
             Spacer(
                 Modifier.size(18.dp, 2.5.dp).drawBehind {
@@ -658,9 +650,22 @@ internal fun BoxScope.ContinueWatchingFace(
                 }
             )
         }
-        Text(label, style = CardCaption, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        WatchingLabel(label, focused)
     }
 }
+
+// The two things on a Continue Watching card that turn white with it. They look for themselves, so nothing else is
+// composed again.
+
+@Composable
+private fun PlayMark(focused: () -> Boolean) =
+    Icon(CinemaIcons.Play, null, tint = watchingInk(focused()), modifier = Modifier.size(8.5.dp))
+
+@Composable
+private fun WatchingLabel(label: String, focused: () -> Boolean) =
+    Text(label, style = CardCaption, color = watchingInk(focused()), maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+private fun watchingInk(focused: Boolean) = if (focused) Color.White else Color.White.copy(alpha = 0.72f)
 
 /** A coloured tile with a name: a genre, a mood, an add-on. */
 @Composable
