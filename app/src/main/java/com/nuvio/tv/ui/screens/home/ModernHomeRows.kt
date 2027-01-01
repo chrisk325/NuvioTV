@@ -227,7 +227,9 @@ private fun ModernContinueWatchingRowItem(
         // Not read in Cinema mode, see ModernCarouselCard.
         focusedScale = if (!com.nuvio.tv.ui.theme.LocalCinemaStyle.current && LocalFastScrollActive.current.value) 1f
             else MODERN_CARD_FOCUSED_SCALE,
-        preferLandscapePoster = com.nuvio.tv.ui.theme.LocalCinemaStyle.current &&
+        // Upcoming shows the episode that is about to air.
+        preferLandscapePoster = rowKey != MODERN_UPCOMING_ROW_KEY &&
+            com.nuvio.tv.ui.theme.LocalCinemaStyle.current &&
             com.nuvio.tv.core.aiometadata.rememberAioMetadataEverywhere(),
         modifier = modifier
             .focusRequester(requester)

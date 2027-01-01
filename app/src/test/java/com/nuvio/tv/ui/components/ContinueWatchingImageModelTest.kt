@@ -147,6 +147,26 @@ class ContinueWatchingImageModelTest {
     }
 
     @Test
+    fun `unaired next up with thumbnails on prefers the thumbnail`() {
+        val item = nextUp(poster = "poster.jpg", backdrop = "backdrop.jpg", thumbnail = "thumb.jpg", hasAired = false)
+            .copy(customLandscapePoster = "landscape.jpg")
+
+        assertEquals("thumb.jpg", continueWatchingImageModel(item, useEpisodeThumbnails = true))
+        assertEquals("landscape.jpg", continueWatchingImageModel(item, useEpisodeThumbnails = false))
+
+        brokenImageUrls.add("thumb.jpg")
+        assertEquals("landscape.jpg", continueWatchingImageModel(item, useEpisodeThumbnails = true))
+    }
+
+    @Test
+    fun `unaired next up does not take the repeated backdrop for a thumbnail`() {
+        val item = nextUp(backdrop = "backdrop.jpg", thumbnail = "backdrop.jpg", hasAired = false)
+            .copy(customLandscapePoster = "landscape.jpg")
+
+        assertEquals("landscape.jpg", continueWatchingImageModel(item, useEpisodeThumbnails = true))
+    }
+
+    @Test
     fun `unaired next up with thumbnails on keeps the thumbnail as a last resort`() {
         val item = nextUp(poster = null, backdrop = null, thumbnail = "thumb.jpg", hasAired = false)
 
