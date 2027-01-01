@@ -102,7 +102,7 @@ internal fun PauseOverlay(
             state = sceneCast,
             selection = sceneCastSelection,
             // The video behind is on its own surface, which glass cannot bend.
-            backdrop = null,
+            glass = null,
             modifier = Modifier.align(Alignment.BottomEnd)
         )
         Column(

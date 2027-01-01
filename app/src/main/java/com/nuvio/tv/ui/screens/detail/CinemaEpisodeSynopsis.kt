@@ -178,7 +178,10 @@ internal fun CinemaEpisodeSynopsis(
                         // Liquid glass over the picture. Where that is not available the card is a
                         // frosted pane of the still, or the app's glass over the page.
                         if (liquid != null) {
-                            Modifier.liquidGlass(liquid, CardShape, tint = Color.White.copy(alpha = 0.10f))
+                            // Kept, as a new one would be blurred anew.
+                            remember(liquid) {
+                                Modifier.liquidGlass(liquid, CardShape, tint = Color.White.copy(alpha = 0.10f))
+                            }
                         } else if (blurred != null) {
                             Modifier
                                 .clip(CardShape)

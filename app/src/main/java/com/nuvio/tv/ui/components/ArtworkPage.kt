@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -57,7 +59,11 @@ import kotlinx.coroutines.delay
 
 /** What the glass controls of an [ArtworkPage] are made from; no backdrop where glass is not available. */
 @Immutable
-internal class ArtworkPageGlass(val backdrop: LayerBackdrop?)
+internal class ArtworkPageGlass(
+    val backdrop: LayerBackdrop?,
+    /** The same glass, blurred once for all of it, for as long as the page's background is a still picture. */
+    val still: StillGlass? = null
+)
 
 /** Set inside an [ArtworkPage], where [glass] is liquid glass over the page's artwork. */
 internal val LocalArtworkPage = compositionLocalOf<ArtworkPageGlass?> { null }
@@ -91,10 +97,15 @@ internal fun ArtworkPage(
     background: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
     startInset: Dp = 0.dp,
+    /** Whether the background has something moving on it, for the glass to show that too. */
+    livingBackground: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val backdrop = rememberLiquidGlassBackdrop()
-    val glass = remember(backdrop) { ArtworkPageGlass(backdrop) }
+    val still = remember(backdrop, livingBackground) {
+        if (backdrop == null || livingBackground) null else StillGlass()
+    }
+    val glass = remember(backdrop, still) { ArtworkPageGlass(backdrop, still) }
     val colors = rememberArtworkColors()
     val base = if (LocalCinemaStyle.current) CinemaTokens.Page else NuvioTheme.colors.Background
     Box(modifier.fillMaxSize()) {
@@ -103,9 +114,20 @@ internal fun ArtworkPage(
                 .bleed(start = startInset)
                 .fillMaxSize()
                 .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                .background(base),
-            content = background
-        )
+                .then(
+                    if (still != null) {
+                        Modifier.onGloballyPositioned {
+                            still.origin = it.positionInRoot()
+                            still.pageSize = it.size
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .background(base)
+        ) {
+            CompositionLocalProvider(LocalPageGlass provides still) { background() }
+        }
         CompositionLocalProvider(LocalArtworkPage provides glass, LocalNuvioColors provides colors) {
             content()
         }

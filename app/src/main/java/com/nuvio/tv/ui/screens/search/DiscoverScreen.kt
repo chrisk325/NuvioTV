@@ -117,7 +117,8 @@ fun DiscoverScreen(
                 DiscoverPosterWall(uiState, filterKey, gridState, showsTitle = showBuiltInHeader)
             }
         },
-        startInset = startInset
+        startInset = startInset,
+        livingBackground = uiState.discoverLocation != DiscoverLocation.OFF
     ) {
         if (uiState.discoverLocation == DiscoverLocation.OFF) {
             EmptyScreenState(

@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.nuvio.tv.R
 import com.nuvio.tv.core.aiometadata.AioPeople
 import com.nuvio.tv.core.aiometadata.AioPersonDetails
@@ -62,7 +61,8 @@ import com.nuvio.tv.core.xray.SceneCastState
 import com.nuvio.tv.core.xray.SceneDoubt
 import com.nuvio.tv.core.xray.ScenePerson
 import com.nuvio.tv.domain.model.MetaCastMember
-import com.nuvio.tv.ui.components.liquidGlass
+import com.nuvio.tv.ui.components.StillGlass
+import com.nuvio.tv.ui.components.stillGlass
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -70,6 +70,9 @@ import java.time.temporal.ChronoUnit
 
 /** How wide the cards are, beside the title's details. */
 internal val PauseSceneCastWidth = 400.dp
+
+/** How much the glass of the cards blurs the picture behind it. */
+internal val PauseSceneCastBlur = 14.dp
 
 private val PersonCardShape = RoundedCornerShape(26.dp)
 private val TileShape = RoundedCornerShape(20.dp)
@@ -228,7 +231,7 @@ internal fun PauseSceneCast(
     state: SceneCastState,
     selection: SceneCastSelection,
     /** What the glass bends; null where there is nothing to bend or the device is too weak for it. */
-    backdrop: LayerBackdrop?,
+    glass: StillGlass?,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
     /** Whether the remote is on the cards; always so on the pause screen. */
@@ -279,7 +282,7 @@ internal fun PauseSceneCast(
                 person = selection.openedOption(state) ?: shown.person,
                 option = if (focused) selection.selectedRow(state) else -1,
                 titleTmdbId = state.titleTmdbId,
-                backdrop = backdrop
+                glass = glass
             )
             LazyRow(
                 state = rowState,
@@ -293,7 +296,7 @@ internal fun PauseSceneCast(
                             title = if (isDoubt) stringResource(R.string.scene_cast_whos_that) else tile.person.name,
                             subtitle = if (isDoubt) stringResource(R.string.scene_cast_not_sure) else tile.person.character,
                             selected = focused && index == selected,
-                            backdrop = backdrop
+                            glass = glass
                         ) {
                             if (tile.doubt != null && tile.person.photo == null) {
                                 UnknownFace(tile.doubt)
@@ -311,7 +314,7 @@ internal fun PauseSceneCast(
                                 if (selection.wholeCast) state.inScene.size else state.cast.size
                             ),
                             selected = focused && index == selected,
-                            backdrop = backdrop
+                            glass = glass
                         ) {
                             Box(
                                 modifier = Modifier
@@ -342,12 +345,12 @@ private fun SceneCastCard(
     person: MetaCastMember,
     option: Int,
     titleTmdbId: Int?,
-    backdrop: LayerBackdrop?
+    glass: StillGlass?
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .sceneGlass(backdrop, PersonCardShape, selected = false)
+            .sceneGlass(glass, PersonCardShape, selected = false)
             .padding(14.dp)
     ) {
         val shown: Any = doubt ?: person
@@ -506,13 +509,13 @@ private fun CastTile(
     title: String,
     subtitle: String?,
     selected: Boolean,
-    backdrop: LayerBackdrop?,
+    glass: StillGlass?,
     picture: @Composable () -> Unit
 ) {
     Column(
         modifier = Modifier
             .width(104.dp)
-            .sceneGlass(backdrop, TileShape, selected)
+            .sceneGlass(glass, TileShape, selected)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -578,16 +581,16 @@ private fun CardText(
     )
 }
 
-/** Liquid glass, or a dark translucent pane without a [backdrop]. The card the remote is on has a white edge. */
+/** Liquid glass, or a dark translucent pane without [glass]. The card the remote is on has a white edge. */
 @Composable
-private fun Modifier.sceneGlass(backdrop: LayerBackdrop?, shape: RoundedCornerShape, selected: Boolean): Modifier {
+private fun Modifier.sceneGlass(glass: StillGlass?, shape: RoundedCornerShape, selected: Boolean): Modifier {
     val focus by animateFloatAsState(if (selected) 1f else 0f, tween(140), label = "sceneCastFocus")
-    val pane = if (backdrop != null) {
-        Modifier.liquidGlass(
-            backdrop = backdrop,
+    val pane = if (glass != null) {
+        Modifier.stillGlass(
+            glass = glass,
             shape = shape,
             tint = GlassTint,
-            blurRadius = 14.dp,
+            fallback = GlassFallback,
             refractionHeight = 14.dp,
             refractionAmount = 28.dp
         )
