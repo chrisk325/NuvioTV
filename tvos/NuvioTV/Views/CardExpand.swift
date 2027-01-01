@@ -181,6 +181,7 @@ final class CardExpand {
         fileprivate var isPill: Bool { corner >= frame.height * 0.4 && frame.width >= frame.height * 1.6 }
 
         /// Where it is by now: a row can have moved on since. Its size stays the one it had under focus.
+        @MainActor
         fileprivate func rest(in screen: CGRect) -> CGRect {
             guard let view, view.window != nil else { return frame }
             let now = view.convert(view.bounds, to: nil)

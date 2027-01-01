@@ -209,7 +209,8 @@ struct StreamsView: View {
         }
     }
 
-    private func present(_ request: PlaybackRequest) {
+    private func present(_ request: PlaybackRequest?) {
+        guard let request else { return }
         CardExpand.shared.afterMotion { CardExpand.shared.fade { playback = request } }
     }
 
