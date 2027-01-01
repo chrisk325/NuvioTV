@@ -21,18 +21,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.transformations
+import coil3.toBitmap
 import coil3.transform.Transformation
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.ui.theme.CinemaTokens
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
+import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.BlurTransformation
 import com.nuvio.tv.ui.util.smallArtworkUrl
 import kotlinx.coroutines.async
@@ -44,6 +50,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** The picture a focused title lends the page behind it: its backdrop, else its art. */
 fun MetaPreview.focusBackdropUrl(): String? =
@@ -105,6 +112,19 @@ private class PageToneTransformation : Transformation() {
         }
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
+}
+
+/** Fills the area with the middle of [image], as ContentScale.Crop does. */
+private fun DrawScope.drawFilling(image: ImageBitmap) {
+    val scale = maxOf(size.width / image.width, size.height / image.height)
+    val width = (size.width / scale).roundToInt().coerceIn(1, image.width)
+    val height = (size.height / scale).roundToInt().coerceIn(1, image.height)
+    drawImage(
+        image = image,
+        srcOffset = IntOffset((image.width - width) / 2, (image.height - height) / 2),
+        srcSize = IntSize(width, height),
+        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+    )
 }
 
 private fun DrawScope.drawBackdropShade() {
@@ -194,6 +214,20 @@ fun CinemaFocusBackdrop(
         val gate = Semaphore(NEARBY_AT_ONCE)
         nearby.forEach { picture ->
             launch { gate.withPermit { loadPageBackdrop(context, picture) } }
+        }
+    }
+    val base = if (LocalCinemaStyle.current) CinemaTokens.Page else NuvioTheme.colors.Background
+    PageGlassOf(shown, base, fadeMillis = fadeMillis) {
+        // In memory already, as it is made ready before it is shown.
+        val image = shown?.let { request -> (context.imageLoader.execute(request) as? SuccessResult)?.image }
+        if (shown != null && image == null) return@PageGlassOf null
+        val picture = image?.toBitmap()?.let { bitmap ->
+            if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+        }?.asImageBitmap()
+        return@PageGlassOf {
+            drawRect(base)
+            if (picture != null) drawFilling(picture)
+            drawBackdropShade()
         }
     }
     Box(modifier.fillMaxSize()) {

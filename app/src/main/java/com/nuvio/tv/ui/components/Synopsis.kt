@@ -247,8 +247,10 @@ fun SynopsisOverlay(
                     .padding(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xl)
                     .then(
                         when {
-                            backdrop != null ->
+                            // Kept, as a new one would be blurred anew.
+                            backdrop != null -> remember(backdrop) {
                                 Modifier.liquidGlass(backdrop, SynopsisGlassShape, tint = Color.Black.copy(alpha = 0.35f))
+                            }
                             liquidGlass -> Modifier.glassPanel(page, SynopsisGlassShape)
                             else -> Modifier
                         }

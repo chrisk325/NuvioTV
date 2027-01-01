@@ -22,6 +22,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
+/** How much the glass on an [ArtworkPage] blurs the page. */
+internal val PageGlassBlur = 8.dp
+
 internal val LocalButtonBackdrop = androidx.compose.runtime.compositionLocalOf<HazeState?> { null }
 
 @Composable
@@ -64,13 +68,23 @@ internal fun rememberButtonBackdrop(enabled: Boolean): HazeState? =
  * it is liquid glass.
  */
 internal fun Modifier.buttonBlur(shape: Shape): Modifier = composed {
-    val page = LocalArtworkPage.current?.backdrop
+    val artwork = LocalArtworkPage.current
+    val hasPicture by remember(artwork) { derivedStateOf { artwork?.still?.picture != null } }
+    val still = artwork?.still
+    if (still != null && hasPicture) {
+        // The same glass as below over the same picture, which needs no blur of its own for every button.
+        return@composed stillGlass(
+            still, shape, tint = Color.Transparent, fallback = Color.Transparent,
+            refractionHeight = 12.dp, refractionAmount = 26.dp
+        )
+    }
+    val page = artwork?.backdrop
     if (page != null) {
         // Kept, as a new one would build the glass again in every frame of a focus change.
         val pill = remember(page, shape) {
             Modifier.liquidGlass(
                 page, shape, tint = Color.Transparent,
-                blurRadius = 8.dp, refractionHeight = 12.dp, refractionAmount = 26.dp
+                blurRadius = PageGlassBlur, refractionHeight = 12.dp, refractionAmount = 26.dp
             )
         }
         return@composed this.then(pill)
@@ -78,7 +92,8 @@ internal fun Modifier.buttonBlur(shape: Shape): Modifier = composed {
     val source = LocalButtonBackdrop.current ?: return@composed this
     clip(shape).hazeEffect(state = source) {
         blurRadius = 24.dp
-        inputScale = HazeInputScale.Fixed(0.5f)
+        // Nothing finer than this is left after so wide a blur. It is what Haze itself would choose.
+        inputScale = HazeInputScale.Fixed(0.3334f)
     }
 }
 

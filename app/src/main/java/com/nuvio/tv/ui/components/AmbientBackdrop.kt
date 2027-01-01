@@ -323,6 +323,7 @@ internal fun AmbientOverlay(state: AmbientBackdropState, startInset: Dp) {
 /** [art] as a page's still background: one small texture, drawn once. */
 @Composable
 internal fun AmbientStill(art: AmbientArt, modifier: Modifier = Modifier) {
+    PageGlassOf(art, fadeMillis = 0) { { drawPage(art.plain, 1f) } }
     Box(modifier.fillMaxSize().graphicsLayer { }.drawBehind { drawPage(art.plain, 1f) })
 }
 
