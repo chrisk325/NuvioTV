@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import com.nuvio.tv.ui.components.animatedBorder
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -595,7 +597,12 @@ private fun Modifier.sceneGlass(backdrop: LayerBackdrop?, shape: RoundedCornerSh
     return this
         .then(pane)
         .border(1.dp, GlassRim, shape)
-        .border(2.5.dp, Color.White.copy(alpha = focus), shape)
+        .animatedBorder(
+            brush = SolidColor(Color.White),
+            width = { 2.5.dp },
+            alpha = { focus },
+            radius = { shape.topStart.toPx(size, this) }
+        )
         .clip(shape)
 }
 

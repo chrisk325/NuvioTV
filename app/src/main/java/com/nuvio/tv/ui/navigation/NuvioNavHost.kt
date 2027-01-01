@@ -124,7 +124,16 @@ private fun NavGraphBuilder.rootComposable(
     composable(route) { backStackEntry ->
         val inset = if (withInset) LocalRootContentInset.current else 0.dp
         // Outside the inset, which some pages paint under.
-        Box(modifier = Modifier.underCard(cardExpand, backStackEntry.id).padding(start = inset)) {
+        Box(
+            modifier = Modifier
+                // Under a card or streams that grow out of this page, [underCard] does this by their own clock.
+                .paintedOnceIn(transition) {
+                    cardExpand.path?.source != backStackEntry.id &&
+                        cardExpand.streams?.path?.source != backStackEntry.id
+                }
+                .underCard(cardExpand, backStackEntry.id)
+                .padding(start = inset)
+        ) {
             content(backStackEntry)
         }
     }
@@ -142,26 +151,28 @@ private const val SCREEN_ENTER_SCALE = 0.985f
 
 // The player draws video on its own surface, which a layer scale would not move with the
 // controls on top, so screens hosting it only fade.
-private fun screenEnterTransition(targetRoute: String): EnterTransition {
-    val fade = fadeIn(
-        animationSpec = tween(
-            durationMillis = SCREEN_ENTER_MS,
-            delayMillis = SCREEN_ENTER_DELAY_MS,
-            easing = com.nuvio.tv.ui.theme.NuvioGlideEasing
-        )
-    )
-    if (targetRoute.startsWith("player/")) return fade
-    return fade + scaleIn(
-        initialScale = SCREEN_ENTER_SCALE,
-        animationSpec = tween(
-            durationMillis = SCREEN_ENTER_MS,
-            delayMillis = SCREEN_ENTER_DELAY_MS,
-            easing = com.nuvio.tv.ui.theme.NuvioGlideEasing
-        )
-    )
-}
+private fun screenEnterTransition(targetRoute: String): EnterTransition =
+    if (targetRoute.startsWith("player/")) PlayerScreenEnter else ScreenEnter
 
-private fun screenExitTransition(): ExitTransition =
+// All page transitions are made once and used for every page.
+private val PlayerScreenEnter: EnterTransition = fadeIn(
+    animationSpec = tween(
+        durationMillis = SCREEN_ENTER_MS,
+        delayMillis = SCREEN_ENTER_DELAY_MS,
+        easing = com.nuvio.tv.ui.theme.NuvioGlideEasing
+    )
+)
+
+private val ScreenEnter: EnterTransition = PlayerScreenEnter + scaleIn(
+    initialScale = SCREEN_ENTER_SCALE,
+    animationSpec = tween(
+        durationMillis = SCREEN_ENTER_MS,
+        delayMillis = SCREEN_ENTER_DELAY_MS,
+        easing = com.nuvio.tv.ui.theme.NuvioGlideEasing
+    )
+)
+
+private val ScreenExit: ExitTransition =
     fadeOut(
         animationSpec = tween(
             durationMillis = SCREEN_EXIT_MS,
@@ -246,11 +257,11 @@ private fun PlaybackNavHost(
             } else if (cardMoves(initialState, targetState)) {
                 EnterTransition.None
             } else if (titleBlend(from, to) || streamBlend(from, to)) {
-                titleBlendIn()
+                TitleBlendIn
             } else if (sidebarSwap(from, to)) {
-                fadeIn(CinemaTokens.libraryFade)
+                LibraryFadeIn
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
-                fadeIn(CinemaTokens.playerFade)
+                PlayerFadeIn
             } else {
                 if (cinema) pageEnter(true) else screenEnterTransition(to)
             }
@@ -265,16 +276,16 @@ private fun PlaybackNavHost(
                 ExitTransition.None
             } else if (cardMoves(initialState, targetState)) {
                 // The shelf stays until the page colour behind the card is solid, then is not painted.
-                fadeOut(tween(durationMillis = 1, delayMillis = 360))
+                CardShelfExit
             } else if (titleBlend(from, to) || streamBlend(from, to)) {
                 // Held as it is until the title has come up over it.
-                fadeOut(tween(TITLE_BLEND_IN_MS + TITLE_BLEND_DELAY_MS), targetAlpha = 1f)
+                TitleBlendHold
             } else if (sidebarSwap(from, to)) {
-                fadeOut(CinemaTokens.libraryFade)
+                LibraryFadeOut
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
-                fadeOut(CinemaTokens.playerFade)
+                PlayerFadeOut
             } else {
-                if (cinema) pageExit(true) else screenExitTransition()
+                if (cinema) pageExit(true) else ScreenExit
             }
         },
         popEnterTransition = {
@@ -288,11 +299,11 @@ private fun PlaybackNavHost(
             } else if (cardMoves(initialState, targetState)) {
                 EnterTransition.None
             } else if (titleBlend(to, from) || streamBlend(to, from)) {
-                titleBlendReturn()
+                TitleBlendReturn
             } else if (sidebarSwap(from, to)) {
-                fadeIn(CinemaTokens.libraryFade)
+                LibraryFadeIn
             } else if (cinema && (from.startsWith("player/") || to.startsWith("player/"))) {
-                fadeIn(CinemaTokens.playerFade)
+                PlayerFadeIn
             } else {
                 if (cinema) pageEnter(true) else screenEnterTransition(to)
             }
@@ -307,12 +318,12 @@ private fun PlaybackNavHost(
                 ExitTransition.None
             } else {
                 when {
-                    cardMoves(initialState, targetState) -> fadeOut(tween(450), targetAlpha = 1f)
-                    titleBlend(to, from) || streamBlend(to, from) -> titleBlendOut()
-                    cinema && (from.startsWith("player/") || to.startsWith("player/")) -> fadeOut(CinemaTokens.playerFade)
-                    sidebarSwap(from, to) -> fadeOut(CinemaTokens.libraryFade)
+                    cardMoves(initialState, targetState) -> CardPageHold
+                    titleBlend(to, from) || streamBlend(to, from) -> TitleBlendOut
+                    cinema && (from.startsWith("player/") || to.startsWith("player/")) -> PlayerFadeOut
+                    sidebarSwap(from, to) -> LibraryFadeOut
                     cinema -> pageExit(true)
-                    else -> screenExitTransition()
+                    else -> ScreenExit
                 }
             }
         }
@@ -554,7 +565,20 @@ private fun PlaybackNavHost(
             val playOnLoad = detailArgs?.getString("playOnLoad")?.toBooleanStrictOrNull() == true
             val manualSelection = detailArgs?.getString("manualSelection")?.toBooleanStrictOrNull() == true
             val cardPath = cardExpand.path?.takeIf { it.detail == backStackEntry.id }
-            Box(Modifier.fillMaxSize().underCard(streamExpand, backStackEntry.id)) {
+            // Under the streams, and while it blends in and out as a whole, the page stands still: it is
+            // painted once, into a layer, and not as a stack of full-screen pictures for every frame. One
+            // that grows out of its card changes all the time, and under streams that grow out of what was
+            // pressed on it [underCard] does this by their own clock.
+            val onScreen = navController.visibleEntries.collectAsState()
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .paintedOnceIn(transition) {
+                        streamExpand.path?.source != backStackEntry.id &&
+                            (cardPath == null || onScreen.value.any { it.destination.route == Screen.Stream.route })
+                    }
+                    .underCard(streamExpand, backStackEntry.id)
+            ) {
             CardTransition(
                     cardExpand, cardPath, cardExpand.tint, cardExpand.art.takeIf { cardExpand.artFor == cardPath?.detail },
                     cardExpand.poster?.takeIf { it.first == cardPath?.source }?.second,
@@ -1855,30 +1879,49 @@ private const val TITLE_BLEND_DELAY_MS = 40
 private const val TITLE_BLEND_OUT_MS = 300
 private const val TITLE_RETURN_MS = 420
 
-private fun titleBlendIn(): EnterTransition =
+private val CardShelfExit: ExitTransition = fadeOut(tween(durationMillis = 1, delayMillis = 360))
+private val CardPageHold: ExitTransition = fadeOut(tween(450), targetAlpha = 1f)
+
+private val LibraryFadeIn: EnterTransition = fadeIn(CinemaTokens.libraryFade)
+private val LibraryFadeOut: ExitTransition = fadeOut(CinemaTokens.libraryFade)
+private val PlayerFadeIn: EnterTransition = fadeIn(CinemaTokens.playerFade)
+private val PlayerFadeOut: ExitTransition = fadeOut(CinemaTokens.playerFade)
+
+private val TitleBlendHold: ExitTransition =
+    fadeOut(tween(TITLE_BLEND_IN_MS + TITLE_BLEND_DELAY_MS), targetAlpha = 1f)
+
+private val TitleBlendIn: EnterTransition =
     fadeIn(tween(TITLE_BLEND_IN_MS, TITLE_BLEND_DELAY_MS, CinemaTokens.easeOut)) +
         scaleIn(tween(TITLE_BLEND_IN_MS + 80, TITLE_BLEND_DELAY_MS, com.nuvio.tv.ui.screens.detail.CinemaPageEasing), initialScale = 0.96f)
 
-private fun titleBlendOut(): ExitTransition =
+private val TitleBlendOut: ExitTransition =
     fadeOut(tween(TITLE_BLEND_OUT_MS, easing = CinemaTokens.easeOut)) +
         androidx.compose.animation.scaleOut(tween(TITLE_BLEND_OUT_MS, easing = CinemaTokens.easeOut), targetScale = 0.96f)
 
 /** The page is built under the title, already in place, and only settles back while it is uncovered. */
-private fun titleBlendReturn(): EnterTransition =
+private val TitleBlendReturn: EnterTransition =
     scaleIn(tween(TITLE_RETURN_MS, easing = com.nuvio.tv.ui.screens.detail.CinemaPageEasing), initialScale = 1.03f)
 
 /** Cinema pages fade through: the old one leaves quickly, the new one settles in from 98%. */
 private fun pageEnter(cinema: Boolean): EnterTransition = if (cinema && com.nuvio.tv.ui.screens.detail.CinemaShelf.paging) {
     EnterTransition.None
 } else if (cinema) {
-    fadeIn(tween(300, delayMillis = 60)) +
-        androidx.compose.animation.scaleIn(tween(300, delayMillis = 60), initialScale = 0.98f)
+    CinemaPageEnter
 } else {
-    fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
+    PageFadeIn
 }
 
 private fun pageExit(cinema: Boolean): ExitTransition =
-    if (cinema && com.nuvio.tv.ui.screens.detail.CinemaShelf.paging) ExitTransition.None else fadeOut(animationSpec = tween(if (cinema) 150 else NuvioMotion.tokens.durations.medium))
+    if (cinema && com.nuvio.tv.ui.screens.detail.CinemaShelf.paging) ExitTransition.None
+    else if (cinema) CinemaPageExit
+    else PageFadeOut
+
+private val CinemaPageEnter: EnterTransition =
+    fadeIn(tween(300, delayMillis = 60)) +
+        androidx.compose.animation.scaleIn(tween(300, delayMillis = 60), initialScale = 0.98f)
+private val CinemaPageExit: ExitTransition = fadeOut(animationSpec = tween(150))
+private val PageFadeIn: EnterTransition = fadeIn(animationSpec = tween(NuvioMotion.tokens.durations.medium))
+private val PageFadeOut: ExitTransition = fadeOut(animationSpec = tween(NuvioMotion.tokens.durations.medium))
 
 /** Settings keep the Modern layout's page even while the Cinema home layout is selected. */
 @Composable
