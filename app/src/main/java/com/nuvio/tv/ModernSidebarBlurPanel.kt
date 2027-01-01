@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +54,12 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.ui.components.AutoResizeText
 import com.nuvio.tv.ui.components.BrandWordmark
 import com.nuvio.tv.ui.components.ProfileAvatarCircle
+import com.nuvio.tv.ui.glass.GlassBlur
+import com.nuvio.tv.ui.glass.GlassLook
+import com.nuvio.tv.ui.glass.GlassSource
+import com.nuvio.tv.ui.glass.GlassTuning
+import com.nuvio.tv.ui.glass.glassPane
+import com.nuvio.tv.ui.glass.tinted
 import com.nuvio.tv.ui.theme.NuvioComponents
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.theme.NuvioRadii
@@ -64,9 +71,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.draw.drawWithCache
 import com.nuvio.tv.ui.util.rememberRawSvgPainter
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.nuvio.tv.ui.v2.components.GlassRole
@@ -88,7 +92,7 @@ internal fun ModernSidebarBlurPanel(
     isSidebarExpanded: Boolean,
     sidebarCollapsePending: Boolean,
     blurEnabled: Boolean,
-    sidebarHazeState: HazeState,
+    glassSource: GlassSource,
     panelShape: RoundedCornerShape,
     drawerItemFocusRequesters: Map<String, FocusRequester>,
     onDrawerItemFocused: (Int) -> Unit,
@@ -100,15 +104,11 @@ internal fun ModernSidebarBlurPanel(
     onSwitchProfile: () -> Unit
 ) {
     val isV2 = com.nuvio.tv.ui.v2.appearance.LocalV2Appearance.current != null
-    // Read here only where the blur follows it; the rest of the panel takes it while drawing.
-    val blurFollows = blurEnabled && !isV2 && isSidebarExpanded && !sidebarCollapsePending
-    val delayedBlurProgress =
-        if (blurFollows) ((sidebarExpandProgress() - 0.34f) / 0.66f).coerceIn(0f, 1f) else 0f
-    val expandedPanelBlurModifier = if (delayedBlurProgress > 0f) {
-        Modifier.hazeEffect(state = sidebarHazeState) {
-            blurRadius = NuvioTheme.effects.blurPanel * delayedBlurProgress
-            noiseFactor = 0.04f * delayedBlurProgress
-            inputScale = HazeInputScale.Fixed(0.66f)
+    // The page is blurred once as the panel opens. It then only fades in, which takes drawing and nothing else.
+    val expandedPanelGlass = if (blurEnabled && !isV2) {
+        val blur = GlassBlur(NuvioTheme.effects.blurPanel)
+        Modifier.glassPane(glassSource, GlassLook(panelShape, blur, grain = 0.04f)) {
+            ((sidebarExpandProgress() - 0.34f) / 0.66f).coerceIn(0f, 1f)
         }
     } else {
         Modifier
@@ -118,17 +118,15 @@ internal fun ModernSidebarBlurPanel(
     val bgCard = colors.BackgroundCard
     val borderBase = colors.Border
     val isAmoledBlack = bgElevated == Color.Black
-    val panelBackgroundBrush = remember(blurEnabled, isAmoledBlack, bgElevated, bgCard) {
+    val tuning = GlassTuning.current
+    val panelBackgroundBrush = remember(blurEnabled, isAmoledBlack, bgElevated, bgCard, tuning.tint) {
         val baseColor = if (isAmoledBlack) Color.Black else Color(0xFF161618)
         val alpha = when {
             blurEnabled -> 0.65f
             isAmoledBlack -> 1f
             else -> 0.97f
         }
-        Brush.verticalGradient(listOf(
-            baseColor.copy(alpha = alpha),
-            baseColor.copy(alpha = alpha)
-        ))
+        SolidColor(baseColor.copy(alpha = alpha).let { if (blurEnabled) tuning.tinted(it) else it })
     }
     val panelBorderColor = remember(isAmoledBlack, blurEnabled, borderBase) {
         if (!blurEnabled && isAmoledBlack) borderBase.copy(alpha = 0.9f) else Color.Transparent
@@ -151,12 +149,12 @@ internal fun ModernSidebarBlurPanel(
                     Modifier.nuvioGlass(
                         GlassRole.NAVIGATION,
                         shape = panelShape,
-                        hazeState = sidebarHazeState.takeIf { blurEnabled }
+                        glassSource = glassSource.takeIf { blurEnabled }
                     )
                 } else {
                     Modifier
                         .clip(panelShape)
-                        .then(expandedPanelBlurModifier)
+                        .then(expandedPanelGlass)
                         .background(brush = panelBackgroundBrush, shape = panelShape)
                         .then(
                             if (panelBorderColor != Color.Transparent) {

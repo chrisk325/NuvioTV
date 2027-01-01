@@ -1,8 +1,8 @@
 package com.nuvio.tv.ui.screens.detail
 
 import androidx.compose.animation.core.Animatable
+import com.nuvio.tv.ui.glass.glassSource
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
-import dev.chrisbanes.haze.hazeSource
 import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.components.LocalPlaybackAvailability
@@ -2690,7 +2690,7 @@ private fun MetaDetailsContent(
     ) {
         // Sticky background — backdrop or trailer
         BackdropLayer(
-            backdropModifier = if (buttonBackdrop == null) Modifier else Modifier.hazeSource(buttonBackdrop),
+            backdropModifier = if (buttonBackdrop == null) Modifier else Modifier.glassSource(buttonBackdrop),
             backdropRequest = backdropRequest,
             heroBackdropRequest = if (shouldShowSeedBackdropUnderlay) heroBackdropRequest else null,
             trailerUrl = trailerUrl,

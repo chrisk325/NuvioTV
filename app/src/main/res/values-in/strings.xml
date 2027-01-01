@@ -2525,9 +2525,6 @@
     <string name="update_channel_stable_description">Ditujukan untuk penggunaan sehari-hari.</string>
     <string name="update_channel_beta_description">Pembaruan awal yang mungkin berisi bug, merusak fitur, atau berperilaku tak terduga.</string>
     <string name="support_nuvio_name">Dukung Nuvio</string>
-    <string name="licenses_attributions_section_ui">PUSTAKA UI</string>
-    <string name="licenses_attributions_haze_title">Haze 1.7.2</string>
-    <string name="licenses_attributions_haze_body">Digunakan untuk efek buram latar belakang. Dibuat oleh Chris Banes. Dilindungi Apache License, Version 2.0.</string>
     <string name="licenses_attributions_simkl_title">Simkl</string>
     <string name="licenses_attributions_simkl_body">Nuvio terhubung ke Simkl untuk autentikasi akun, daftar tontonan, riwayat tontonan, progres pemutaran, dan scrobbling. Data pelacakan film, TV, dan anime disediakan oleh Simkl. Nuvio tidak berafiliasi dengan atau didukung oleh Simkl.</string>
     <string name="licenses_attributions_premiumize_title">Premiumize</string>

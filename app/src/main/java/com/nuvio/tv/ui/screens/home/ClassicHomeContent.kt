@@ -1,9 +1,9 @@
 package com.nuvio.tv.ui.screens.home
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.tv.ui.glass.glassSource
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.theme.CinemaTokens
-import dev.chrisbanes.haze.hazeSource
 import com.nuvio.tv.ui.screens.home.cinema.*
 import androidx.compose.ui.platform.LocalConfiguration
 
@@ -890,7 +890,7 @@ fun ClassicHomeContent(
         val latestHeroItems by rememberUpdatedState(uiState.heroItems)
         CinemaHeroBackdrop(
             modifier = Modifier.graphicsLayer { alpha = artOpacity.value }
-                .then(if (buttonBackdrop != null && !preview) Modifier.hazeSource(buttonBackdrop) else Modifier),
+                .then(if (buttonBackdrop != null && !preview) Modifier.glassSource(buttonBackdrop) else Modifier),
             activeItem = { activeHeroItem },
             nextItem = {
                 val heroItems = latestHeroItems

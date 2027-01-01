@@ -1,6 +1,13 @@
 package com.nuvio.tv
 
 import com.nuvio.tv.ui.components.animatedWidth
+import com.nuvio.tv.ui.glass.GlassBlur
+import com.nuvio.tv.ui.glass.GlassLook
+import com.nuvio.tv.ui.glass.GlassSource
+import com.nuvio.tv.ui.glass.GlassTuning
+import com.nuvio.tv.ui.glass.glassCanBlur
+import com.nuvio.tv.ui.glass.glassPane
+import com.nuvio.tv.ui.glass.glassSource
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.screens.home.cinema.CinemaPlace
 import com.nuvio.tv.ui.screens.home.cinema.LocalCinemaPlace
@@ -218,10 +225,6 @@ import com.nuvio.tv.ui.util.rememberRawSvgPainter
 import com.nuvio.tv.updater.UpdateViewModel
 import com.nuvio.tv.updater.ui.UpdateBannerHost
 import dagger.hilt.android.AndroidEntryPoint
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -962,7 +965,7 @@ open class MainActivity : ComponentActivity() {
                         activeV2Appearance.visualStyle == com.nuvio.tv.domain.model.VisualStyle.CINEMATIC_GLASS &&
                             com.nuvio.tv.ui.v2.appearance.LocalGlassTokens.current.liveBlur
                     } else {
-                        mainUiPrefs.modernSidebarBlurPref && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                        mainUiPrefs.modernSidebarBlurPref && glassCanBlur && GlassTuning.current.enabled
                     }
                     val hideBuiltInHeadersForFloatingPill = (modernSidebarEnabled && !sidebarCollapsed) ||
                         (v2TopNavigation && !mainUiPrefs.cinemaLayout)
@@ -2219,10 +2222,10 @@ private fun ModernSidebarScaffold(
     }
 
     val sidebarVisible = showSidebar && (isSidebarExpanded || !sidebarCollapsed)
-    val sidebarHazeState = remember { HazeState() }
+    val sidebarGlassSource = remember { GlassSource() }
     // Panel is always laid out at full expanded width; open/close is
     // purely a graphicsLayer transform (scale + alpha) so Compose never
-    // re-layouts and haze doesn't re-render blur every frame.
+    // re-layouts and the glass isn't blurred again in every frame.
     val sidebarWidth = if (sidebarVisible) openSidebarWidth else collapsedSidebarWidth
     val animationDuration = if (sidebarVisible) 400 else 300
     val animationEasing = if (sidebarVisible) FastOutSlowInEasing else FastOutLinearInEasing
@@ -2233,7 +2236,7 @@ private fun ModernSidebarScaffold(
         animationSpec = tween(durationMillis = if (isSidebarExpanded) 280 else 200, easing = animationEasing),
         label = "sidebarSurfaceAlpha"
     )
-    val shouldApplySidebarHaze = showSidebar && modernSidebarBlurEnabled
+    val showsSidebarGlass = showSidebar && modernSidebarBlurEnabled
     val sidebarTransition = updateTransition(
         targetState = isSidebarExpanded,
         label = "sidebarTransition"
@@ -2321,7 +2324,7 @@ private fun ModernSidebarScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (shouldApplySidebarHaze) Modifier.hazeSource(state = sidebarHazeState)
+                    if (showsSidebarGlass) Modifier.glassSource(sidebarGlassSource)
                     else Modifier
                 )
                 .onPreviewKeyEvent { keyEvent ->
@@ -2536,7 +2539,7 @@ private fun ModernSidebarScaffold(
                         isSidebarExpanded = isSidebarExpanded,
                         sidebarCollapsePending = sidebarCollapsePending,
                         blurEnabled = modernSidebarBlurEnabled,
-                        sidebarHazeState = sidebarHazeState,
+                        glassSource = sidebarGlassSource,
                         panelShape = panelShape,
                         drawerItemFocusRequesters = drawerItemFocusRequesters,
                         onDrawerItemFocused = { focusedDrawerIndex = it },
@@ -2561,7 +2564,7 @@ private fun ModernSidebarScaffold(
                     icon = selectedDrawerItem.icon,
                     iconOnly = isFloatingPillIconOnly && !keepFloatingPillExpanded,
                     blurEnabled = modernSidebarBlurEnabled,
-                    hazeState = if (modernSidebarBlurEnabled) sidebarHazeState else null,
+                    glassSource = if (modernSidebarBlurEnabled) sidebarGlassSource else null,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset {
@@ -2596,7 +2599,7 @@ private fun CollapsedSidebarPill(
     icon: ImageVector?,
     iconOnly: Boolean,
     blurEnabled: Boolean,
-    hazeState: HazeState? = null,
+    glassSource: GlassSource? = null,
     modifier: Modifier = Modifier,
     onExpand: () -> Unit
 ) {
@@ -2606,13 +2609,6 @@ private fun CollapsedSidebarPill(
     val bgCard = colors.BackgroundCard
     val borderBase = colors.Border
     val mediaColors = colors.media
-    val pillBackgroundBrush = remember(blurEnabled) {
-        val alpha = if (blurEnabled) 0.65f else 0.96f
-        Brush.verticalGradient(listOf(
-            Color(0xFF1C1C1E).copy(alpha = alpha),
-            Color(0xFF1C1C1E).copy(alpha = alpha)
-        ))
-    }
 
     Row(
         modifier = modifier
@@ -2632,22 +2628,25 @@ private fun CollapsedSidebarPill(
                 .then(
                     if (isV2) {
                         // V2 pill: shared glass material instead of the plain smoked pill.
-                        Modifier.nuvioGlass(GlassRole.NAVIGATION, shape = pillShape, hazeState = hazeState)
+                        Modifier.nuvioGlass(GlassRole.NAVIGATION, shape = pillShape, glassSource = glassSource)
                     } else {
                         Modifier
                             .clip(pillShape)
                             .then(
-                                if (blurEnabled && hazeState != null) {
-                                    Modifier.hazeEffect(state = hazeState) {
-                                        blurRadius = 24.dp
-                                        // Nothing finer is left after so wide a blur; Haze itself would choose this.
-                                        inputScale = HazeInputScale.Fixed(0.3334f)
-                                    }
+                                if (blurEnabled && glassSource != null) {
+                                    Modifier.glassPane(
+                                        glassSource,
+                                        GlassLook(
+                                            shape = pillShape,
+                                            blur = GlassBlur(24.dp),
+                                            tint = Color(0xFF1C1C1E).copy(alpha = 0.65f),
+                                            grain = 0.15f
+                                        )
+                                    )
                                 } else {
-                                    Modifier
+                                    Modifier.background(Color(0xFF1C1C1E).copy(alpha = 0.96f), pillShape)
                                 }
                             )
-                            .background(brush = pillBackgroundBrush, shape = pillShape)
                     }
                 )
         ) {

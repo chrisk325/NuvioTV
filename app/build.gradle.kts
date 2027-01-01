@@ -683,12 +683,6 @@ dependencies {
     // Local nextlib-mediainfo fork (static FFmpeg; no libav*.so in final AAR)
     implementation(files("libs/nextlib-mediainfo-local.aar"))
     implementation("io.github.abdallahmehiz:mpv-android-lib:0.2.1")
-    implementation("dev.chrisbanes.haze:haze-android:1.7.2") {
-        exclude(group = "org.jetbrains.compose.ui")
-        exclude(group = "org.jetbrains.compose.foundation")
-    }
-    // Liquid glass. The 2.0 releases need compileSdk 37.
-    implementation("io.github.kyant0:backdrop:1.0.5")
 
     implementation(libs.gson)
 

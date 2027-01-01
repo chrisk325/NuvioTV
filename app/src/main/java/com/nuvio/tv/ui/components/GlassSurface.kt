@@ -6,9 +6,6 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import android.app.Activity
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -46,22 +43,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.nuvio.tv.ui.glass.GlassBlur
+import com.nuvio.tv.ui.glass.GlassLook
+import com.nuvio.tv.ui.glass.GlassSource
+import com.nuvio.tv.ui.glass.GlassTuning
+import com.nuvio.tv.ui.glass.PageGlassBlur
+import com.nuvio.tv.ui.glass.glassPane
+import com.nuvio.tv.ui.glass.liquidGlass
+import com.nuvio.tv.ui.glass.rememberLiquidGlassSource
+import com.nuvio.tv.ui.glass.stillGlass
+import com.nuvio.tv.ui.glass.tinted
 import com.nuvio.tv.ui.theme.CinemaTokens
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-/** How much the glass on an [ArtworkPage] blurs the page. */
-internal val PageGlassBlur = 8.dp
+/** The blur that all the buttons over a hero have in common. */
+private val ButtonGlass = GlassBlur(24.dp)
+private const val ButtonGrain = 0.15f
 
-internal val LocalButtonBackdrop = androidx.compose.runtime.compositionLocalOf<HazeState?> { null }
+/** The artwork that the buttons over it show blurred. Null where they don't. */
+internal val LocalButtonBackdrop = androidx.compose.runtime.compositionLocalOf<GlassSource?> { null }
 
 @Composable
-internal fun rememberButtonBackdrop(enabled: Boolean): HazeState? =
-    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        !com.nuvio.tv.ui.theme.CinemaDevice.isLowEnd(LocalContext.current)
-    ) remember { HazeState() } else null
+internal fun rememberButtonBackdrop(enabled: Boolean): GlassSource? =
+    if (enabled) rememberLiquidGlassSource(shared = ButtonGlass) else null
 
 /**
  * Blur just the artwork beneath a button. Its text and focus ring stay sharp. On an [ArtworkPage]
@@ -78,23 +86,15 @@ internal fun Modifier.buttonBlur(shape: Shape): Modifier = composed {
             refractionHeight = 12.dp, refractionAmount = 26.dp
         )
     }
-    val page = artwork?.backdrop
+    val page = artwork?.source
     if (page != null) {
-        // Kept, as a new one would build the glass again in every frame of a focus change.
-        val pill = remember(page, shape) {
-            Modifier.liquidGlass(
-                page, shape, tint = Color.Transparent,
-                blurRadius = PageGlassBlur, refractionHeight = 12.dp, refractionAmount = 26.dp
-            )
-        }
-        return@composed this.then(pill)
+        return@composed liquidGlass(
+            page, shape, tint = Color.Transparent,
+            blurRadius = PageGlassBlur, refractionHeight = 12.dp, refractionAmount = 26.dp
+        )
     }
     val source = LocalButtonBackdrop.current ?: return@composed this
-    clip(shape).hazeEffect(state = source) {
-        blurRadius = 24.dp
-        // Nothing finer than this is left after so wide a blur. It is what Haze itself would choose.
-        inputScale = HazeInputScale.Fixed(0.3334f)
-    }
+    glassPane(source, GlassLook(shape, ButtonGlass, grain = ButtonGrain))
 }
 
 fun Modifier.glass(
@@ -111,15 +111,15 @@ fun Modifier.glass(
         onDrawBehind {
             val amount = focusAmount().coerceIn(0f, 1f)
             if (amount < 1f) {
-                drawOutline(outline, fill)
-                drawOutline(outline, GlassRim, alpha = 1f - amount, style = edge)
+                drawOutline(outline, GlassTuning.current.tinted(fill))
+                drawOutline(outline, glassRim(), alpha = 1f - amount, style = edge)
             }
             if (amount > 0f) drawOutline(outline, CinemaTokens.GlassFocused, alpha = amount)
         }
     }
 
 /** The same faint line all the way round. */
-private val GlassRim = Color.White.copy(alpha = 0.15f)
+private fun glassRim(): Color = Color.White.copy(alpha = 0.15f * GlassTuning.current.light)
 
 /**
  * A blurred still of the screen, taken once when a panel opens. Every glass panel reads from a
@@ -140,9 +140,10 @@ class GlassSnapshot internal constructor(
 fun rememberGlassSnapshot(active: Boolean): State<GlassSnapshot?> {
     val context = LocalContext.current
     val snapshot = remember { mutableStateOf<GlassSnapshot?>(null) }
-    LaunchedEffect(active) {
-        snapshot.value = if (active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.findActivity()?.let { captureGlass(it) }
+    val tuning = GlassTuning.current
+    LaunchedEffect(active, tuning.enabled) {
+        snapshot.value = if (active && tuning.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.findActivity()?.let { captureGlass(it, (SNAPSHOT_BLUR_RADIUS * tuning.blur).roundToInt()) }
         } else {
             null
         }
@@ -181,7 +182,7 @@ fun Modifier.glassPanel(snapshot: State<GlassSnapshot?>, shape: Shape): Modifier
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             val edge = Stroke(1.5.dp.toPx())
-            onDrawBehind { drawOutline(outline, GlassRim, style = edge) }
+            onDrawBehind { drawOutline(outline, glassRim(), style = edge) }
         }
 }
 
@@ -211,7 +212,7 @@ private const val GLASS_COLOR = 0.73f
 private const val GLASS_LIFT = 7f
 
 @RequiresApi(Build.VERSION_CODES.O)
-private suspend fun captureGlass(activity: Activity): GlassSnapshot? {
+private suspend fun captureGlass(activity: Activity, blurRadius: Int): GlassSnapshot? {
     val view = activity.window?.peekDecorView() ?: return null
     val width = view.width
     val height = view.height
@@ -234,7 +235,7 @@ private suspend fun captureGlass(activity: Activity): GlassSnapshot? {
     }
     if (!copied) return null
     return withContext(Dispatchers.Default) {
-        blurInPlace(small, SNAPSHOT_BLUR_RADIUS)
+        blurInPlace(small, blurRadius)
         GlassSnapshot(small.asImageBitmap(), width, height)
     }
 }

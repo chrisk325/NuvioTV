@@ -1,4 +1,4 @@
-package com.nuvio.tv.ui.components
+package com.nuvio.tv.ui.glass
 
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -19,23 +19,25 @@ internal class BakedGlassPixels(
     val margin: Int,
 )
 
-/** Skia's blur for a radius given in pixels. */
-internal fun glassBlurSigma(radiusPx: Float): Float = if (radiusPx > 0f) 0.57735f * radiusPx + 0.5f else 0f
-
-/** An opaque copy of [source] with half as much colour again, as Kyant's vibrancy does it. */
-internal fun vibrantGlassPixels(source: GlassPixels): GlassPixels {
+/** An opaque copy of [source], its colours [saturation] times as rich: what [GlassColors] does on the GPU. */
+internal fun richGlassPixels(source: GlassPixels, saturation: Float): GlassPixels {
     val from = source.pixels
     val to = IntArray(from.size)
+    // In 512ths. At most 2 for the glass times 2 for the user's own choice, so nothing overflows.
+    val own = (512f * saturation).roundToInt()
+    val grey = 512 - own
+    val redShare = (0.213f * grey).roundToInt()
+    val blueShare = (0.072f * grey).roundToInt()
+    val greenShare = grey - redShare - blueShare
     for (index in from.indices) {
         val pixel = from[index]
         val red = pixel and 0xFF
         val green = (pixel ushr 8) and 0xFF
         val blue = (pixel ushr 16) and 0xFF
-        // 1.5 * colour - 0.5 * luma, in 512ths.
-        val luma = 55 * red + 183 * green + 18 * blue
-        val r = ((768 * red - luma) shr 9).coerceIn(0, 255)
-        val g = ((768 * green - luma) shr 9).coerceIn(0, 255)
-        val b = ((768 * blue - luma) shr 9).coerceIn(0, 255)
+        val luma = redShare * red + greenShare * green + blueShare * blue
+        val r = ((own * red + luma) shr 9).coerceIn(0, 255)
+        val g = ((own * green + luma) shr 9).coerceIn(0, 255)
+        val b = ((own * blue + luma) shr 9).coerceIn(0, 255)
         to[index] = (0xFF shl 24) or (b shl 16) or (g shl 8) or r
     }
     return GlassPixels(source.width, source.height, to)

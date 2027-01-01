@@ -8,17 +8,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
+import com.nuvio.tv.data.local.GlassPreferenceStore
 import com.nuvio.tv.domain.model.AppFont
 import com.nuvio.tv.domain.model.AppTheme
 import com.nuvio.tv.domain.model.CustomThemeColors
 import com.nuvio.tv.domain.model.SettingsUiStyle
 import com.nuvio.tv.domain.model.V2AppearancePreferences
 import com.nuvio.tv.domain.model.VisualStyle
+import com.nuvio.tv.ui.glass.GlassTuning
 import com.nuvio.tv.ui.v2.appearance.GlassQualityTokens
 import com.nuvio.tv.ui.v2.appearance.LocalGlassTokens
 import com.nuvio.tv.ui.v2.appearance.LocalV2Appearance
 import com.nuvio.tv.ui.v2.appearance.v2Palette
 import com.nuvio.tv.ui.v2.components.LocalGlassBackdrop
+import com.nuvio.tv.ui.v2.components.v2GlassBlur
 
 data class NuvioExtendedColors(
     val backgroundElevated: Color,
@@ -92,15 +95,23 @@ fun NuvioTheme(
         )
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val deviceGlass = androidx.compose.runtime.remember(context) { GlassQualityTokens.forDevice(context) }
+    androidx.compose.runtime.LaunchedEffect(context) {
+        GlassPreferenceStore.restore(context)
+    }
+    val glassEnabled = GlassTuning.current.enabled
+    val deviceGlass = androidx.compose.runtime.remember(context, glassEnabled) {
+        GlassQualityTokens.forDevice(context).let { if (glassEnabled) it else it.withBlurStrength(0) }
+    }
     val glassTokens = androidx.compose.runtime.remember(deviceGlass, v2?.visualStyle, v2?.glassBlurStrengthPercent) {
         when (v2?.visualStyle) {
             VisualStyle.CINEMATIC_GLASS -> deviceGlass.withBlurStrength(v2?.glassBlurStrengthPercent ?: 65)
             null -> GlassQualityTokens.Performance
-            else -> deviceGlass.copy(liveBlur = false, blurRadiusDp = 0f, inputScale = 0f, noise = 0f)
+            else -> deviceGlass.copy(liveBlur = false, blurRadiusDp = 0f, noise = 0f)
         }
     }
-    val glassBackdrop = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
+    val glassBackdrop = com.nuvio.tv.ui.glass.rememberGlassSource(
+        shared = v2GlassBlur(glassTokens).takeIf { glassTokens.liveBlur }
+    )
     val typography = androidx.compose.runtime.remember(appFont) { buildNuvioTypography(getFontFamily(appFont)) }
     val textStyles = androidx.compose.runtime.remember(typography) { buildNuvioTextStyles(typography) }
 

@@ -131,7 +131,7 @@ internal fun CinemaFilterPicker(
                 .graphicsLayer { scaleX = scale.value; scaleY = scaleX }
                 .glass(
                     RoundedCornerShape(50),
-                    if (overArtwork && LocalArtworkPage.current?.backdrop == null) CinemaTokens.GlassControl
+                    if (overArtwork && LocalArtworkPage.current?.source == null) CinemaTokens.GlassControl
                     else CinemaTokens.GlassFill
                 ) { light.value }
                 .onFocusChanged { focused = it.isFocused }

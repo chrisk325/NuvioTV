@@ -57,8 +57,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nuvio.tv.R
+import com.nuvio.tv.ui.glass.glassSource
+import com.nuvio.tv.ui.glass.liquidGlass
+import com.nuvio.tv.ui.glass.rememberLiquidGlassSource
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.contentTextDirection
@@ -177,7 +179,7 @@ fun SynopsisOverlay(
     liquidGlass: Boolean = false
 ) {
     val page = rememberGlassSnapshot(active = liquidGlass)
-    val backdrop = if (liquidGlass) rememberLiquidGlassBackdrop() else null
+    val backdrop = if (liquidGlass) rememberLiquidGlassSource() else null
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     val contentFocusRequester = remember { FocusRequester() }
@@ -229,7 +231,7 @@ fun SynopsisOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .then(if (backdrop != null) Modifier.glassSource(backdrop) else Modifier)
                     .background(
                         Brush.linearGradient(
                             colors = listOf(
@@ -247,10 +249,8 @@ fun SynopsisOverlay(
                     .padding(horizontal = NuvioTheme.spacing.xxxl, vertical = NuvioTheme.spacing.xl)
                     .then(
                         when {
-                            // Kept, as a new one would be blurred anew.
-                            backdrop != null -> remember(backdrop) {
+                            backdrop != null ->
                                 Modifier.liquidGlass(backdrop, SynopsisGlassShape, tint = Color.Black.copy(alpha = 0.35f))
-                            }
                             liquidGlass -> Modifier.glassPanel(page, SynopsisGlassShape)
                             else -> Modifier
                         }

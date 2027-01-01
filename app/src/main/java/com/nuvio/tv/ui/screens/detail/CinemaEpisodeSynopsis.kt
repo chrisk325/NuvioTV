@@ -57,12 +57,12 @@ import coil3.compose.AsyncImage
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.components.ImdbRatingSourceLabel
 import com.nuvio.tv.ui.components.NuvioDialogWindow
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nuvio.tv.ui.components.glassPanel
-import com.nuvio.tv.ui.components.liquidGlass
 import com.nuvio.tv.ui.components.pageStill
 import com.nuvio.tv.ui.components.rememberGlassSnapshot
-import com.nuvio.tv.ui.components.rememberLiquidGlassBackdrop
+import com.nuvio.tv.ui.glass.glassSource
+import com.nuvio.tv.ui.glass.liquidGlass
+import com.nuvio.tv.ui.glass.rememberLiquidGlassSource
 import com.nuvio.tv.ui.screens.ambient.AmbientDialogEffect
 import com.nuvio.tv.ui.screens.home.cinema.cinemaText
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -132,7 +132,7 @@ internal fun CinemaEpisodeSynopsis(
             }
         }
 
-        val liquid = rememberLiquidGlassBackdrop()
+        val liquid = rememberLiquidGlassSource()
         val scrollState = rememberScrollState()
         val scroller = rememberSmoothScroller(scrollState)
         val textFocus = remember { FocusRequester() }
@@ -141,7 +141,7 @@ internal fun CinemaEpisodeSynopsis(
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }) {
             // The episode's own picture, blurred and dimmed, behind everything. Without one it is the
             // page. The card's glass is made from this layer.
-            Box(Modifier.fillMaxSize().then(if (liquid != null) Modifier.layerBackdrop(liquid) else Modifier)) {
+            Box(Modifier.fillMaxSize().then(if (liquid != null) Modifier.glassSource(liquid) else Modifier)) {
                 if (blurred != null) {
                     AsyncImage(
                         model = blurred,
@@ -178,10 +178,7 @@ internal fun CinemaEpisodeSynopsis(
                         // Liquid glass over the picture. Where that is not available the card is a
                         // frosted pane of the still, or the app's glass over the page.
                         if (liquid != null) {
-                            // Kept, as a new one would be blurred anew.
-                            remember(liquid) {
-                                Modifier.liquidGlass(liquid, CardShape, tint = Color.White.copy(alpha = 0.10f))
-                            }
+                            Modifier.liquidGlass(liquid, CardShape, tint = Color.White.copy(alpha = 0.10f))
                         } else if (blurred != null) {
                             Modifier
                                 .clip(CardShape)

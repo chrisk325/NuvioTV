@@ -58,7 +58,7 @@ import coil3.request.SuccessResult
 import com.nuvio.tv.R
 import com.nuvio.tv.core.cache.rememberBackgroundImageLoader
 import com.nuvio.tv.core.xray.SceneCastState
-import com.nuvio.tv.ui.components.rememberStillGlass
+import com.nuvio.tv.ui.glass.rememberStillGlass
 import kotlinx.coroutines.delay
 
 /** How long one scene holds before the next fades in. */

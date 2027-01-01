@@ -397,9 +397,6 @@
     <string name="licenses_attributions_section_app">অ্যাপ লাইসেন্স</string>
     <string name="licenses_attributions_section_data">ডেটা এবং পরিষেবা</string>
     <string name="licenses_attributions_section_playback">ANDROID PLAYBACK LICENSES</string>
-    <string name="licenses_attributions_section_ui">UI লাইব্রেরি</string>
-    <string name="licenses_attributions_haze_title">Haze 1.7.2</string>
-    <string name="licenses_attributions_haze_body">ব্যাকগ্রাউন্ড ব্লার ইফেক্টের জন্য ব্যবহৃত হয়। Chris Banes দ্বারা তৈরি। Apache License, Version 2.0-এর অধীনে লাইসেন্সকৃত।</string>
     <string name="licenses_attributions_nuvio_title">Nuvio TV</string>
     <string name="licenses_attributions_nuvio_body">প্রজেক্ট রিপোজিটরিতে সোর্স কোড এবং লাইসেন্সের শর্তাবলী পাওয়া যাবে। GNU General Public License v3.0-এর অধীনে লাইসেন্সকৃত।</string>
     <string name="licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>

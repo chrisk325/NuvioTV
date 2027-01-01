@@ -2,6 +2,13 @@
 
 package com.nuvio.tv.ui.screens.stream
 
+import com.nuvio.tv.ui.glass.GlassBlur
+import com.nuvio.tv.ui.glass.GlassLook
+import com.nuvio.tv.ui.glass.GlassSource
+import com.nuvio.tv.ui.glass.GlassTuning
+import com.nuvio.tv.ui.glass.glassCanBlur
+import com.nuvio.tv.ui.glass.glassPane
+import com.nuvio.tv.ui.glass.glassSource
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
 import com.nuvio.tv.ui.components.cinemaFill
@@ -127,10 +134,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import android.util.Log
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 
 /** How the results come in once the page is open, as a title's words do. */
 private const val SOURCES_APPEAR_MS = 200
@@ -180,8 +183,9 @@ fun StreamScreen(
         initialValue = StreamBadgeSettings()
     )
     val scope = rememberCoroutineScope()
-    val streamHazeState = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) HazeState() else null
+    val streamGlassAvailable = glassCanBlur && GlassTuning.current.enabled
+    val streamGlass = remember(streamGlassAvailable) {
+        if (streamGlassAvailable) GlassSource() else null
     }
 
     LaunchedEffect(restoreSourceSelection) {
@@ -476,8 +480,8 @@ fun StreamScreen(
         else StreamBackdrop(
             backdrop = uiState.backdrop ?: uiState.poster,
             isLoading = uiState.isLoading,
-            modifier = if (streamHazeState != null && uiState.autoPlayDecided && !showOverlay) {
-                Modifier.hazeSource(state = streamHazeState)
+            modifier = if (streamGlass != null && uiState.autoPlayDecided && !showOverlay) {
+                Modifier.glassSource(streamGlass)
             } else {
                 Modifier
             }
@@ -611,7 +615,7 @@ fun StreamScreen(
                     onRestoreFocusedStreamHandled = onFocusRestored,
                     onRetry = { viewModel.onEvent(StreamScreenEvent.OnRetry) },
                     onExpandStreams = { viewModel.expandFilteredStreamsIfNeeded() },
-                    hazeState = streamHazeState,
+                    panelGlass = streamGlass,
                     modifier = Modifier
                         .weight(0.6f)
                         .fillMaxHeight()
@@ -881,7 +885,7 @@ private fun RightStreamSection(
     onRestoreFocusedStreamHandled: () -> Unit,
     onRetry: () -> Unit,
     onExpandStreams: () -> Unit = {},
-    hazeState: HazeState?,
+    panelGlass: GlassSource?,
     modifier: Modifier = Modifier
 ) {
     val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
@@ -991,19 +995,23 @@ private fun RightStreamSection(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(NuvioTheme.radii.xl))
                     .then(
-                        if (hazeState != null) {
-                            Modifier.hazeEffect(state = hazeState) {
-                                blurRadius = NuvioTheme.effects.blurPanel
-                                noiseFactor = 0.04f
-                                inputScale = HazeInputScale.Fixed(0.66f)
-                            }
+                        if (panelGlass != null) {
+                            Modifier.glassPane(
+                                panelGlass,
+                                GlassLook(
+                                    shape = RoundedCornerShape(NuvioTheme.radii.xl),
+                                    blur = GlassBlur(NuvioTheme.effects.blurPanel),
+                                    tint = Color(0xFF1C1C1E).copy(alpha = 0.65f),
+                                    grain = 0.04f
+                                )
+                            )
                         } else {
                             Modifier
                         }
                     )
                     .background(
-                        if (hazeState != null) {
-                            Color(0xFF1C1C1E).copy(alpha = 0.65f)
+                        if (panelGlass != null) {
+                            Color.Transparent
                         } else {
                             NuvioTheme.colors.BackgroundCard.copy(alpha = 0.5f)
                         }

@@ -1,4 +1,4 @@
-package com.nuvio.tv.ui.components
+package com.nuvio.tv.ui.glass
 
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -43,6 +43,6 @@ class GlassBakeTest {
 
     @Test
     fun vibrancyLeavesGreyAlone() {
-        assertEquals(grey, vibrantGlassPixels(picture()).pixels[0])
+        assertEquals(grey, richGlassPixels(picture(), 1.5f).pixels[0])
     }
 }

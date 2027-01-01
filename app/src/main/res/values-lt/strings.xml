@@ -1255,9 +1255,6 @@
     <string name="licenses_attributions_section_app">PROGRAMOS LICENCIJA</string>
     <string name="licenses_attributions_section_data">DUOMENYS IR PASLAUGOS</string>
     <string name="licenses_attributions_section_playback">„ANDROID“ ATKŪRIMO LICENCIJOS</string>
-    <string name="licenses_attributions_section_ui">SĄSAJOS BIBLIOTEKOS</string>
-    <string name="licenses_attributions_haze_title">Haze 1.7.2</string>
-    <string name="licenses_attributions_haze_body">Naudojama fono suliejimo efektams. Sukūrė Chris Banes. Licencijuota pagal „Apache License“, 2.0 versiją.</string>
     <string name="licenses_attributions_nuvio_title">Nuvio TV</string>
     <string name="licenses_attributions_nuvio_body">Pirminis kodas ir licencijos sąlygos pateikiami projekto repozitorijoje. Licencijuota pagal „GNU General Public License v3.0“.</string>
     <string name="licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>

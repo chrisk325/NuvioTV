@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="glass_title">Glass &amp; blur</string>
+    <string name="glass_subtitle">Changes the glass everywhere in the app. 100% is how it was designed.</string>
+    <string name="glass_unsupported">Glass needs Android 12 or later. This device keeps the plain look.</string>
+    <string name="glass_preview">Preview</string>
+    <string name="glass_preview_button">Button</string>
+    <string name="glass_enabled">Glass effects</string>
+    <string name="glass_enabled_sub">Turn off for plain panels</string>
+    <string name="glass_quality">Quality</string>
+    <string name="glass_quality_sub">Lower is lighter for the device</string>
+    <string name="glass_quality_auto">Automatic</string>
+    <string name="glass_quality_auto_sub">Balanced, with plain panels on weak devices</string>
+    <string name="glass_quality_light">Fastest</string>
+    <string name="glass_quality_light_sub">Least work for the device. Also shows glass on weak devices</string>
+    <string name="glass_quality_balanced">Balanced</string>
+    <string name="glass_quality_balanced_sub">Smooth and close to the finest</string>
+    <string name="glass_quality_fine">Finest</string>
+    <string name="glass_quality_fine_sub">Most detail, for fast devices</string>
+    <string name="glass_blur">Blur</string>
+    <string name="glass_blur_sub">How soft everything behind the glass is</string>
+    <string name="glass_bend">Edge bend</string>
+    <string name="glass_bend_sub">How strongly the edge bends what is behind it</string>
+    <string name="glass_edge">Edge width</string>
+    <string name="glass_edge_sub">How far in from the edge the glass is curved</string>
+    <string name="glass_rainbow">Rainbow edge</string>
+    <string name="glass_rainbow_sub">Splits colours at the edge like a prism</string>
+    <string name="glass_colour">Colour</string>
+    <string name="glass_colour_sub">How rich the colours behind the glass are</string>
+    <string name="glass_tint">Tint</string>
+    <string name="glass_tint_sub">Lower is clearer, higher is easier to read on</string>
+    <string name="glass_light">Edge light</string>
+    <string name="glass_light_sub">How bright the rim of the glass is</string>
+    <string name="glass_grain">Grain</string>
+    <string name="glass_grain_sub">A fine texture on frosted buttons and panels</string>
+    <string name="glass_reset">Reset glass to 100%</string>
+</resources>

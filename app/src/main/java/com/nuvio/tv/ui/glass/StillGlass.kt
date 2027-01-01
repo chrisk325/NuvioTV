@@ -1,4 +1,4 @@
-package com.nuvio.tv.ui.components
+package com.nuvio.tv.ui.glass
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -29,7 +29,6 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawOutline
@@ -38,7 +37,6 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -57,26 +55,25 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
-import com.nuvio.tv.ui.theme.CinemaDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.IntBuffer
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Wide enough for what is left of a picture under the blur. */
 private const val StillGlassWidth = 480
 
+private val StillSaturation = GlassColors.Vibrant.saturation
+
 /**
- * Liquid glass over a picture that is blurred once, however much it drifts or how many panes lie over it.
- * [liquidGlass] has to blur for every pane in every frame in which anything behind it moves. Nothing here is
- * drawn again until there is another picture, or a pane changes or moves.
+ * Glass over a picture that is known before it is on the screen. That is blurred once, off the main thread, and every
+ * pane is a single draw without any layer of its own, however many of them there are and however much they move.
+ * [glassPane] is for what can't be known beforehand.
  */
 @Stable
 internal class StillGlass {
@@ -160,13 +157,14 @@ internal val LocalPageGlass = staticCompositionLocalOf<StillGlass?> { null }
 internal fun PageGlassOf(vararg keys: Any?, fadeMillis: Int, painter: suspend () -> (DrawScope.() -> Unit)?) {
     val glass = LocalPageGlass.current ?: return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val radiusPx = with(LocalDensity.current) { PageGlassBlur.toPx() }
+    val tuning = GlassTuning.current
+    val radiusPx = with(LocalDensity.current) { PageGlassBlur.toPx() } * tuning.blur
     val size = glass.pageSize
-    LaunchedEffect(glass, size, radiusPx, *keys) {
+    LaunchedEffect(glass, size, radiusPx, tuning.colour, *keys) {
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
         val paint = painter() ?: return@LaunchedEffect
         val picture = withContext(Dispatchers.Default) {
-            runCatching { paintedPicture(size.width, size.height, radiusPx, paint) }.getOrNull()
+            runCatching { paintedPicture(size.width, size.height, radiusPx, StillSaturation * tuning.colour, paint) }.getOrNull()
         } ?: return@LaunchedEffect
         glass.fadeTo(picture, tween(fadeMillis))
     }
@@ -174,7 +172,13 @@ internal fun PageGlassOf(vararg keys: Any?, fadeMillis: Int, painter: suspend ()
 
 /** All of a page of [width] by [height] as [paint] draws it, blurred by [radiusPx] for glass. */
 @RequiresApi(Build.VERSION_CODES.S)
-internal fun paintedPicture(width: Int, height: Int, radiusPx: Float, paint: DrawScope.() -> Unit): StillGlass.Picture {
+internal fun paintedPicture(
+    width: Int,
+    height: Int,
+    radiusPx: Float,
+    saturation: Float,
+    paint: DrawScope.() -> Unit
+): StillGlass.Picture {
     val shrink = (StillGlassWidth / maxOf(width, height).toFloat()).coerceAtMost(1f)
     val small = ImageBitmap(
         (width * shrink).roundToInt().coerceAtLeast(1),
@@ -189,13 +193,12 @@ internal fun paintedPicture(width: Int, height: Int, radiusPx: Float, paint: Dra
     )
     val pixels = GlassPixels(small.width, small.height, IntArray(small.width * small.height))
     small.asAndroidBitmap().copyPixelsToBuffer(IntBuffer.wrap(pixels.pixels))
-    return bakedPicture(pixels, Rect(0f, 0f, width.toFloat(), height.toFloat()), radiusPx)
+    return bakedPicture(pixels, Rect(0f, 0f, width.toFloat(), height.toFloat()), radiusPx, saturation)
 }
 
 /**
  * Glass over the picture at [url], which fills [bounds] of the window, cropped, and enlarged by [zoom]. The
- * last picture stays until the next one is ready. Null below Android 12 and on weak devices, as
- * [rememberLiquidGlassBackdrop] is; panels keep their plain look there.
+ * last picture stays until the next one is ready. Null where there is no glass; panels keep their plain look there.
  */
 @Composable
 internal fun rememberStillGlass(
@@ -206,10 +209,11 @@ internal fun rememberStillGlass(
     imageLoader: ImageLoader
 ): StillGlass? {
     val context = LocalContext.current
-    if (url == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || CinemaDevice.isLowEnd(context)) return null
+    if (url == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !isGlassAllowed(context)) return null
     val glass = remember { StillGlass() }
-    val radiusPx = with(LocalDensity.current) { blurRadius.toPx() }
-    LaunchedEffect(glass, url, bounds, zoom, radiusPx, imageLoader) {
+    val tuning = GlassTuning.current
+    val radiusPx = with(LocalDensity.current) { blurRadius.toPx() } * tuning.blur
+    LaunchedEffect(glass, url, bounds, zoom, radiusPx, tuning.colour, imageLoader) {
         if (bounds.isEmpty) return@LaunchedEffect
         val request = ImageRequest.Builder(context)
             .data(url)
@@ -218,7 +222,7 @@ internal fun rememberStillGlass(
             .build()
         val image = (imageLoader.execute(request) as? SuccessResult)?.image ?: return@LaunchedEffect
         val picture = withContext(Dispatchers.Default) {
-            runCatching { pictureOf(image.toBitmap(), bounds, zoom, radiusPx) }.getOrNull()
+            runCatching { pictureOf(image.toBitmap(), bounds, zoom, radiusPx, StillSaturation * tuning.colour) }.getOrNull()
         }
         if (picture != null) glass.picture = picture
     }
@@ -226,7 +230,13 @@ internal fun rememberStillGlass(
 }
 
 @RequiresApi(Build.VERSION_CODES.S)
-private fun pictureOf(source: Bitmap, bounds: Rect, zoom: Float, radiusPx: Float): StillGlass.Picture {
+private fun pictureOf(
+    source: Bitmap,
+    bounds: Rect,
+    zoom: Float,
+    radiusPx: Float,
+    saturation: Float
+): StillGlass.Picture {
     val width = StillGlassWidth
     val height = (source.height * width / source.width.toFloat()).roundToInt().coerceAtLeast(1)
     val small = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -244,15 +254,15 @@ private fun pictureOf(source: Bitmap, bounds: Rect, zoom: Float, radiusPx: Float
     val covered = Size(width * pointsPerPixel, height * pointsPerPixel)
     val topLeft = Offset(bounds.center.x - covered.width / 2f, bounds.center.y - covered.height / 2f)
 
-    return bakedPicture(pixels, Rect(topLeft, covered), radiusPx)
+    return bakedPicture(pixels, Rect(topLeft, covered), radiusPx, saturation)
 }
 
-/** [pixels], which fill [bounds], blurred and with richer colours. */
+/** [pixels], which fill [bounds], blurred and with [saturation] times their colour. */
 @RequiresApi(Build.VERSION_CODES.S)
-private fun bakedPicture(pixels: GlassPixels, bounds: Rect, radiusPx: Float): StillGlass.Picture {
+private fun bakedPicture(pixels: GlassPixels, bounds: Rect, radiusPx: Float, saturation: Float): StillGlass.Picture {
     val scaleX = pixels.width / bounds.width
     val scaleY = pixels.height / bounds.height
-    val baked = bakeGlass(vibrantGlassPixels(pixels), glassBlurSigma(radiusPx) * scaleX)
+    val baked = bakeGlass(richGlassPixels(pixels, saturation), glassBlurSigma(radiusPx) * scaleX)
     return pictureOf(baked, bounds, baked.scale * scaleX, baked.scale * scaleY)
 }
 
@@ -278,7 +288,7 @@ private fun pictureOf(baked: BakedGlassPixels, bounds: Rect, scaleX: Float, scal
     )
 }
 
-/** A pane of [glass], looking like [liquidGlass]. Filled with [fallback] until there is a picture. */
+/** A pane of [glass], looking like one of [glassPane] does. Filled with [fallback] until there is a picture. */
 internal fun Modifier.stillGlass(
     glass: StillGlass,
     shape: Shape,
@@ -353,6 +363,7 @@ private class StillGlassNode(
         val place = origin - glass.origin
         val earlier = glass.earlier
         val share = glass.share.coerceIn(0f, 1f)
+        val tuning = GlassTuning.current
         when {
             picture == null -> {
                 drawRect(style.fallback)
@@ -360,19 +371,19 @@ private class StillGlassNode(
             }
 
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-                GlassLens.draw(this, picture, share, earlier ?: picture, place, style)
+                StillOptics.draw(this, picture, share, earlier ?: picture, place, style, tuning)
                 drawContent()
             }
 
             else -> {
                 if (earlier != null) drawPlain(earlier, 1f - share, place)
                 drawPlain(picture, share, place)
-                drawRect(style.tint)
+                drawRect(tuning.tinted(style.tint))
                 drawContent()
                 drawOutline(
                     outline = style.shape.createOutline(size, layoutDirection, this),
-                    color = Color.White.copy(alpha = HighlightAlpha),
-                    style = Stroke(width = highlightWidth() * 2f),
+                    color = Color.White.copy(alpha = (GlassLight * tuning.light).coerceAtMost(1f)),
+                    style = Stroke(width = glassLightWidth(size, density) * 2f),
                     blendMode = BlendMode.Plus
                 )
             }
@@ -396,24 +407,13 @@ private class StillGlassNode(
     }
 }
 
-// What Kyant's default highlight comes down to.
-private const val HighlightAlpha = 0.5f
-private val HighlightWidth = 0.5.dp
-private val HighlightBlur = 0.25.dp
-
-private fun DrawScope.highlightWidth(): Float =
-    ceil(HighlightWidth.toPx().coerceAtMost(size.minDimension / 2f))
-
-/**
- * Bends the picture at the rim of a pane, tints it and lights its edge, all in one draw. One shader does for
- * all the glass: a display list keeps what it was given at the time.
- */
+/** One program does for all of this glass: a display list keeps what the shader was given at the time. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private object GlassLens {
+private object StillOptics {
 
-    private val shader = RuntimeShader(GlassLensShader)
+    private val shader = RuntimeShader(StillShader)
     private val paint = Paint().also { it.shader = shader }
-    private val radii = FloatArray(4)
+    private val corners = FloatArray(4)
 
     fun draw(
         scope: DrawScope,
@@ -422,113 +422,70 @@ private object GlassLens {
         share: Float,
         earlier: StillGlass.Picture,
         origin: Offset,
-        style: StillGlassStyle
+        style: StillGlassStyle,
+        tuning: GlassTuning
     ) = with(scope) {
-        measureCorners(style.shape)
+        glassCorners(style.shape, size, layoutDirection, this, corners)
+        shader.setPane(size, corners)
+        shader.setOptics(
+            size = size,
+            density = density,
+            bendDepthPx = style.refractionHeight.toPx() * tuning.edge,
+            bendPx = style.refractionAmount.toPx() * tuning.bend,
+            tint = tuning.tinted(style.tint),
+            light = (GlassLight * tuning.light).coerceAtMost(1f)
+        )
         shader.setInputShader("picture", picture.shader)
         shader.setFloatUniform("pictureScale", picture.scaleX, picture.scaleY)
         shader.setFloatUniform("pictureShift", picture.shiftX(origin), picture.shiftY(origin))
-        shader.setFloatUniform("pictureShare", share)
         shader.setInputShader("earlier", earlier.shader)
         shader.setFloatUniform("earlierScale", earlier.scaleX, earlier.scaleY)
         shader.setFloatUniform("earlierShift", earlier.shiftX(origin), earlier.shiftY(origin))
-        shader.setFloatUniform("size", size.width, size.height)
-        shader.setFloatUniform("cornerRadii", radii)
-        shader.setFloatUniform("refractionHeight", style.refractionHeight.toPx().coerceAtMost(size.minDimension / 2f))
-        shader.setFloatUniform("refractionAmount", style.refractionAmount.toPx())
-        shader.setColorUniform("tint", style.tint.toArgb())
-        shader.setFloatUniform("highlight", HighlightAlpha)
-        shader.setFloatUniform("highlightWidth", highlightWidth())
-        shader.setFloatUniform("highlightSoftness", 1.6f * glassBlurSigma(HighlightBlur.toPx()))
+        shader.setFloatUniform("share", share)
         drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
     }
 
     private fun StillGlass.Picture.shiftX(origin: Offset): Float = (origin.x - bounds.left) * scaleX + margin
 
     private fun StillGlass.Picture.shiftY(origin: Offset): Float = (origin.y - bounds.top) * scaleY + margin
-
-    private fun DrawScope.measureCorners(shape: Shape) {
-        val largest = size.minDimension / 2f
-        when (val outline = shape.createOutline(size, layoutDirection, this)) {
-            is Outline.Rectangle -> radii.fill(0f)
-            is Outline.Rounded -> {
-                radii[0] = outline.roundRect.topLeftCornerRadius.x.coerceAtMost(largest)
-                radii[1] = outline.roundRect.topRightCornerRadius.x.coerceAtMost(largest)
-                radii[2] = outline.roundRect.bottomRightCornerRadius.x.coerceAtMost(largest)
-                radii[3] = outline.roundRect.bottomLeftCornerRadius.x.coerceAtMost(largest)
-            }
-            is Outline.Generic -> radii.fill(largest)
-        }
-    }
 }
 
 /**
- * Refraction and highlight as in Kyant's backdrop (Apache License 2.0, Copyright 2025 Kyant), brought together
- * with the tint. The highlight is light added to the glass, which for a premultiplied colour is a plain sum.
+ * The glass of a pane over one picture, or on the way from an earlier one to it. Of the two, the earlier one is under
+ * a page that fades along with it, and lets a little of that through.
  */
-private const val GlassLensShader = """
+private const val StillShader = """
 uniform shader picture;
-
 uniform float2 pictureScale;
 uniform float2 pictureShift;
-uniform float pictureShare;
 uniform shader earlier;
 uniform float2 earlierScale;
 uniform float2 earlierShift;
-uniform float2 size;
-uniform float4 cornerRadii;
-uniform float refractionHeight;
-uniform float refractionAmount;
-layout(color) uniform half4 tint;
-uniform float highlight;
-uniform float highlightWidth;
-uniform float highlightSoftness;
-
-float cornerRadiusAt(float2 centred) {
-    if (centred.x >= 0.0) {
-        return centred.y <= 0.0 ? cornerRadii.y : cornerRadii.z;
+uniform float share;
+$GlassGeometry
+$GlassOptics
+half4 pictureAt(float2 at) {
+    half4 now = picture.eval(at * pictureScale + pictureShift);
+    if (share >= 1.0) {
+        return now;
     }
-    return centred.y <= 0.0 ? cornerRadii.x : cornerRadii.w;
+    half4 before = earlier.eval(at * earlierScale + earlierShift);
+    return now * half(share) + before * half((1.0 - share) * (1.0 - share));
 }
 
-float distanceToEdge(float2 centred, float2 halfSize, float radius) {
-    float2 corner = abs(centred) - (halfSize - float2(radius));
-    float outside = length(max(corner, float2(0.0))) - radius;
-    float inside = min(max(corner.x, corner.y), 0.0);
-    return outside + inside;
-}
-
-float2 directionToEdge(float2 centred, float2 halfSize, float radius) {
-    float2 corner = abs(centred) - (halfSize - float2(radius));
-    float2 side = float2(centred.x >= 0.0 ? 1.0 : -1.0, centred.y >= 0.0 ? 1.0 : -1.0);
-    if (corner.x > 0.0 || corner.y > 0.0) {
-        return side * normalize(max(corner, float2(0.0)));
+half4 main(float2 at) {
+    float2 fromMiddle = at - 0.5 * size;
+    float depth = depthAt(fromMiddle);
+    if (depth > max(bend.x, light.y + light.z)) {
+        return half4(tint) + pictureAt(at) * half(1.0 - tint.a);
     }
-    return corner.x >= corner.y ? float2(side.x, 0.0) : float2(0.0, side.y);
-}
-
-half4 main(float2 coord) {
-    float2 halfSize = size * 0.5;
-    float2 centred = coord - halfSize;
-    float radius = cornerRadiusAt(centred);
-    float depth = max(-distanceToEdge(centred, halfSize, radius), 0.0);
-    float2 direction = directionToEdge(centred, halfSize, min(radius * 1.5, min(halfSize.x, halfSize.y)));
-
-    float2 seen = coord;
-    if (depth < refractionHeight) {
-        float rim = 1.0 - depth / refractionHeight;
-        seen -= (1.0 - sqrt(max(1.0 - rim * rim, 0.0))) * refractionAmount * direction;
+    float2 edge = edgeFrom(fromMiddle);
+    float2 bent = bentBy(depth, edge);
+    half4 color = pictureAt(at + bent);
+    if (rainbow > 0.0 && depth < bend.x) {
+        color.r = pictureAt(at + bent * (1.0 - rainbow)).r;
+        color.b = pictureAt(at + bent * (1.0 + rainbow)).b;
     }
-    half4 color = picture.eval(seen * pictureScale + pictureShift);
-    if (pictureShare < 1.0) {
-        half4 before = earlier.eval(seen * earlierScale + earlierShift);
-        // As a Crossfade leaves it: the one under it is fading too, and lets a little of the page through.
-        color = color * half(pictureShare) + before * half((1.0 - pictureShare) * (1.0 - pictureShare));
-    }
-    color = half4(tint.rgb * tint.a, tint.a) + color * (1.0 - tint.a);
-
-    float edge = 1.0 - smoothstep(highlightWidth - highlightSoftness, highlightWidth + highlightSoftness, depth);
-    float light = highlight * edge * abs(dot(direction, float2(0.70710678, 0.70710678)));
-    return min(color + half4(half(light)), half4(1.0));
+    return finished(color, depth, edge);
 }
 """

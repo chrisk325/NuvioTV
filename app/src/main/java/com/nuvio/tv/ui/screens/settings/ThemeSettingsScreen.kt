@@ -189,6 +189,8 @@ fun ThemeSettingsContent(
 
             V2AppearanceSettingsCard()
 
+            GlassSettingsCard()
+
             SettingsGroupCard(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.appearance_color_theme),

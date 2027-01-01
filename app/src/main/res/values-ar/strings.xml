@@ -395,9 +395,6 @@
     <string name="licenses_attributions_section_app">ترخيص التطبيق</string>
     <string name="licenses_attributions_section_data">البيانات والخدمات</string>
     <string name="licenses_attributions_section_playback">تراخيص تشغيل Android</string>
-    <string name="licenses_attributions_section_ui">مكتبات الواجهة</string>
-    <string name="licenses_attributions_haze_title">Haze 1.7.2</string>
-    <string name="licenses_attributions_haze_body">يُستخدم لتأثيرات تمويه الخلفية. من إنشاء Chris Banes. مرخّص بموجب رخصة Apache، الإصدار 2.0.</string>
     <string name="licenses_attributions_nuvio_title">Nuvio TV</string>
     <string name="licenses_attributions_nuvio_body">الكود المصدري وشروط الترخيص متاحة في مستودع المشروع، وهو مرخّص بموجب رخصة جنو العمومية الإصدار 3.0.</string>
     <string name="licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>

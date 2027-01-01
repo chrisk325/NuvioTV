@@ -35,6 +35,7 @@ import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.nuvio.tv.ui.glass.PageGlassOf
 import com.nuvio.tv.ui.util.StackBlur
 import kotlin.math.abs
 import kotlin.math.ceil

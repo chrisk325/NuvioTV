@@ -28,9 +28,9 @@ Lcom/nuvio/tv/ui/navigation/**;
 Lcom/nuvio/tv/ui/theme/**;
 Lcom/nuvio/tv/ui/util/**;
 
-# Liquid glass. The library ships no profile of its own.
-HSPLcom/kyant/backdrop/**->**(**)**
-Lcom/kyant/backdrop/**;
+# The app's own glass.
+HSPLcom/nuvio/tv/ui/glass/**->**(**)**
+Lcom/nuvio/tv/ui/glass/**;
 
 # Home, in every layout.
 HSPLcom/nuvio/tv/ui/screens/home/**->**(**)**

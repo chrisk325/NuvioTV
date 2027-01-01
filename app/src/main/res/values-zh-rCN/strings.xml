@@ -419,9 +419,6 @@
     <string name="licenses_attributions_section_app">应用许可</string>
     <string name="licenses_attributions_section_data">数据与服务</string>
     <string name="licenses_attributions_section_playback">Android 播放许可</string>
-    <string name="licenses_attributions_section_ui">UI 库</string>
-    <string name="licenses_attributions_haze_title">Haze 1.7.2</string>
-    <string name="licenses_attributions_haze_body">用于背景模糊效果。由 Chris Banes 创建。基于 Apache License, Version 2.0 许可。</string>
     <string name="licenses_attributions_nuvio_title">Nuvio TV</string>
     <string name="licenses_attributions_nuvio_body">源代码和许可条款可在项目仓库中获取。基于 GNU General Public License v3.0 许可。</string>
     <string name="licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>

@@ -46,8 +46,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.MaterialTheme
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
+import com.nuvio.tv.ui.glass.GlassBlur
+import com.nuvio.tv.ui.glass.GlassColors
+import com.nuvio.tv.ui.glass.GlassSource
+import com.nuvio.tv.ui.glass.LocalPageGlass
+import com.nuvio.tv.ui.glass.PageGlassBlur
+import com.nuvio.tv.ui.glass.StillGlass
+import com.nuvio.tv.ui.glass.glassSource
+import com.nuvio.tv.ui.glass.rememberLiquidGlassSource
 import com.nuvio.tv.ui.screens.search.bleed
 import com.nuvio.tv.ui.theme.CinemaDevice
 import com.nuvio.tv.ui.theme.CinemaTokens
@@ -57,13 +63,16 @@ import com.nuvio.tv.ui.theme.NuvioColorScheme
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
 
-/** What the glass controls of an [ArtworkPage] are made from; no backdrop where glass is not available. */
+/** What the glass controls of an [ArtworkPage] are made from; no source where glass is not available. */
 @Immutable
 internal class ArtworkPageGlass(
-    val backdrop: LayerBackdrop?,
+    val source: GlassSource?,
     /** The same glass, blurred once for all of it, for as long as the page's background is a still picture. */
     val still: StillGlass? = null
 )
+
+/** The blur that all the glass on a page has in common. */
+private val PageGlass = GlassBlur(PageGlassBlur, GlassColors.Vibrant)
 
 /** Set inside an [ArtworkPage], where [glass] is liquid glass over the page's artwork. */
 internal val LocalArtworkPage = compositionLocalOf<ArtworkPageGlass?> { null }
@@ -101,11 +110,11 @@ internal fun ArtworkPage(
     livingBackground: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val backdrop = rememberLiquidGlassBackdrop()
-    val still = remember(backdrop, livingBackground) {
-        if (backdrop == null || livingBackground) null else StillGlass()
+    val source = rememberLiquidGlassSource(shared = PageGlass)
+    val still = remember(source, livingBackground) {
+        if (source == null || livingBackground) null else StillGlass()
     }
-    val glass = remember(backdrop, still) { ArtworkPageGlass(backdrop, still) }
+    val glass = remember(source, still) { ArtworkPageGlass(source, still) }
     val colors = rememberArtworkColors()
     val base = if (LocalCinemaStyle.current) CinemaTokens.Page else NuvioTheme.colors.Background
     Box(modifier.fillMaxSize()) {
@@ -113,7 +122,7 @@ internal fun ArtworkPage(
             Modifier
                 .bleed(start = startInset)
                 .fillMaxSize()
-                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .then(if (source != null) Modifier.glassSource(source) else Modifier)
                 .then(
                     if (still != null) {
                         Modifier.onGloballyPositioned {

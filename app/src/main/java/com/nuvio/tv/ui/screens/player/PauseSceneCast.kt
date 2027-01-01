@@ -61,8 +61,8 @@ import com.nuvio.tv.core.xray.SceneCastState
 import com.nuvio.tv.core.xray.SceneDoubt
 import com.nuvio.tv.core.xray.ScenePerson
 import com.nuvio.tv.domain.model.MetaCastMember
-import com.nuvio.tv.ui.components.StillGlass
-import com.nuvio.tv.ui.components.stillGlass
+import com.nuvio.tv.ui.glass.StillGlass
+import com.nuvio.tv.ui.glass.stillGlass
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle

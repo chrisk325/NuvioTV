@@ -18,7 +18,6 @@ val LocalV2PlaybackActive = staticCompositionLocalOf { false }
 data class GlassQualityTokens(
     val liveBlur: Boolean,
     val blurRadiusDp: Float,
-    val inputScale: Float,
     val surfaceAlpha: Float,
     val noise: Float,
     val edgeLayers: Int,
@@ -32,14 +31,13 @@ data class GlassQualityTokens(
         return copy(
             liveBlur = strength > 0f,
             blurRadiusDp = blurRadiusDp * strength,
-            inputScale = if (strength > 0f) inputScale else 0f,
             noise = noise * strength
         )
     }
 
     companion object {
-        val Performance = GlassQualityTokens(false, 0f, 0f, 0.96f, 0f, 1, 0.04f, 2f)
-        val Enhanced = GlassQualityTokens(true, 16f, 0.33f, 0.82f, 0.015f, 2, 0.10f, 6f)
+        val Performance = GlassQualityTokens(false, 0f, 0.96f, 0f, 1, 0.04f, 2f)
+        val Enhanced = GlassQualityTokens(true, 16f, 0.82f, 0.015f, 2, 0.10f, 6f)
 
         /** Conservative device policy: live blur only where the GPU path is cheap enough. */
         fun forDevice(context: Context): GlassQualityTokens {

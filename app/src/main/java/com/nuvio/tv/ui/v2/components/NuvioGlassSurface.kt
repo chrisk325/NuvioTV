@@ -1,5 +1,3 @@
-@file:OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
-
 package com.nuvio.tv.ui.v2.components
 
 import androidx.compose.foundation.background
@@ -23,54 +21,57 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.domain.model.VisualStyle
+import com.nuvio.tv.ui.glass.GlassBlur
+import com.nuvio.tv.ui.glass.GlassLook
+import com.nuvio.tv.ui.glass.GlassSource
+import com.nuvio.tv.ui.glass.glassPane
+import com.nuvio.tv.ui.glass.glassSource
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.theme.createThemeBrush
 import com.nuvio.tv.ui.v2.appearance.GlassQualityTokens
 import com.nuvio.tv.ui.v2.appearance.LocalGlassTokens
 import com.nuvio.tv.ui.v2.appearance.LocalV2Appearance
 import com.nuvio.tv.ui.v2.appearance.LocalV2PlaybackActive
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 
 enum class GlassRole { NAVIGATION, CONTROL, PANEL, MODAL, HUD, CARD_FOCUS, TOOLTIP }
 
 /** Shared page backdrop that frosted panels sample from (Cinematic Glass only). */
-val LocalGlassBackdrop = staticCompositionLocalOf<HazeState?> { null }
+internal val LocalGlassBackdrop = staticCompositionLocalOf<GlassSource?> { null }
 
 /** Attach to still background layers so glass above them can frost what is behind. */
 @Composable
 fun Modifier.v2GlassSource(): Modifier {
     val state = LocalGlassBackdrop.current
     return if (state != null && LocalGlassTokens.current.liveBlur && !LocalV2PlaybackActive.current &&
-        LocalV2Appearance.current?.visualStyle == VisualStyle.CINEMATIC_GLASS) hazeSource(state) else this
+        LocalV2Appearance.current?.visualStyle == VisualStyle.CINEMATIC_GLASS) glassSource(state) else this
 }
 
+/** The one blur that all surfaces of a page share. */
+internal fun v2GlassBlur(tokens: GlassQualityTokens): GlassBlur =
+    GlassBlur(radius = tokens.blurRadiusDp.dp, base = Color(0xFF080A0C))
+
 /** One bounded blur policy shared by surfaces. */
-fun Modifier.v2GlassBlur(role: GlassRole, tokens: GlassQualityTokens, state: HazeState?): Modifier {
-    if (role == GlassRole.CARD_FOCUS || !tokens.liveBlur || state == null) return this
-    return hazeEffect(state = state) {
-        backgroundColor = Color(0xFF080A0C)
-        tints = listOf(HazeTint(Color.Transparent))
-        blurRadius = tokens.blurRadiusDp.dp
-        inputScale = HazeInputScale.Fixed(tokens.inputScale)
-        noiseFactor = tokens.noise
-    }
+private fun Modifier.v2GlassPane(
+    role: GlassRole,
+    tokens: GlassQualityTokens,
+    source: GlassSource?,
+    shape: Shape
+): Modifier {
+    if (role == GlassRole.CARD_FOCUS || !tokens.liveBlur || source == null) return this
+    return glassPane(source, GlassLook(shape, v2GlassBlur(tokens), grain = tokens.noise))
 }
 
 /** Smoked glass remains useful without blur; screens choose a role, never blur parameters. */
 @Composable
-fun NuvioGlassSurface(
+internal fun NuvioGlassSurface(
     role: GlassRole,
     modifier: Modifier = Modifier,
     focused: Boolean = false,
     shape: Shape = RoundedCornerShape(20.dp),
-    hazeState: HazeState? = null,
+    glassSource: GlassSource? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(modifier.nuvioGlass(role, focused, shape, hazeState), content = content)
+    Box(modifier.nuvioGlass(role, focused, shape, glassSource), content = content)
 }
 
 /**
@@ -78,11 +79,11 @@ fun NuvioGlassSurface(
  * Pure Liquid Dark: deep blue-black solid body with a quiet rim. No-op on the Original look.
  */
 @Composable
-fun Modifier.nuvioGlass(
+internal fun Modifier.nuvioGlass(
     role: GlassRole,
     focused: Boolean = false,
     shape: Shape = RoundedCornerShape(20.dp),
-    hazeState: HazeState? = null,
+    glassSource: GlassSource? = null,
     trailingEdgeOnly: Boolean = false,
     neutralBackdrop: Boolean = false
 ): Modifier {
@@ -93,7 +94,7 @@ fun Modifier.nuvioGlass(
     val dark = appearance.visualStyle == VisualStyle.PURE_LIQUID_DARK
     val cinematic = appearance.visualStyle == VisualStyle.CINEMATIC_GLASS
     val playbackGlass = playback && !dark
-    val source = (hazeState ?: LocalGlassBackdrop.current).takeIf { !neutralBackdrop && !playback && !dark }
+    val source = (glassSource ?: LocalGlassBackdrop.current).takeIf { !neutralBackdrop && !playback && !dark }
     val frosted = tokens.liveBlur && source != null
     val accentTint = !neutralBackdrop && !playbackGlass
     val accentColors = NuvioTheme.palette.accentGradient.takeIf { it.size > 1 } ?: listOf(NuvioTheme.palette.secondary)
@@ -129,7 +130,7 @@ fun Modifier.nuvioGlass(
         ))
     }
     return clip(shape)
-        .then(if (frosted) Modifier.v2GlassBlur(role, tokens, source) else Modifier)
+        .then(if (frosted) Modifier.v2GlassPane(role, tokens, source, shape) else Modifier)
         .background(background, shape)
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
