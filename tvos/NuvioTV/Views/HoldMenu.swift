@@ -37,13 +37,15 @@ extension EnvironmentValues {
 /// Part of a button style: notes the focused card's place on screen and watches for a hold.
 struct CardWatcher: ViewModifier {
     let isPressed: Bool
+    /// How far the card is rounded; nil: fully.
+    var corner: CGFloat? = 20
     @Environment(\.isFocused) private var isFocused
     @Environment(\.onHold) private var onHold
     @State private var hold: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
-            .background(CardAnchor(isFocused: isFocused))
+            .background(CardAnchor(isFocused: isFocused, corner: corner))
             .onChange(of: isPressed) { _, pressed in
                 hold?.cancel()
                 guard pressed else { return }
@@ -72,28 +74,51 @@ enum FocusedCard {
         let frame: CGRect
         /// The card as it is on screen.
         let picture: UIView?
+        let view: UIView
+        let corner: CGFloat
+        let isFocused: Bool
     }
 
-    static func place() -> Place? {
-        guard let view, let window = view.window else { return nil }
+    /// Of [source], else of what has focus.
+    static func place(of source: UIView? = nil) -> Place? {
+        guard let view = source ?? view, let window = view.window else { return nil }
         let frame = view.convert(view.bounds, to: nil)
         guard frame.width > 2, frame.height > 2, frame.intersects(window.bounds) else { return nil }
+        let anchor = view as? AnchorView
+        let corner = (anchor?.corner).map { $0 * frame.height / max(1, view.bounds.height) } ?? frame.height / 2
         return Place(window: window, frame: frame,
-                     picture: window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero))
+                     picture: window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero),
+                     view: view, corner: corner, isFocused: anchor?.isLit ?? true)
     }
 }
 
-/// Marks the view a title grows out of while [isFocused].
+/// Remembers where a button is, for pages that come out of it while something else has focus.
+final class ViewPlace {
+    fileprivate(set) weak var view: UIView?
+}
+
+final class AnchorView: UIView {
+    /// Nil: fully rounded.
+    var corner: CGFloat?
+    var isLit = false
+}
+
+/// Marks the view a page grows out of while [isFocused].
 struct CardAnchor: UIViewRepresentable {
     let isFocused: Bool
+    var corner: CGFloat? = 20
+    var place: ViewPlace? = nil
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
         view.isUserInteractionEnabled = false
         return view
     }
 
-    func updateUIView(_ view: UIView, context: Context) {
+    func updateUIView(_ view: AnchorView, context: Context) {
+        view.corner = corner
+        view.isLit = isFocused
+        place?.view = view
         if isFocused { FocusedCard.set(view) } else { FocusedCard.clear(view) }
     }
 }

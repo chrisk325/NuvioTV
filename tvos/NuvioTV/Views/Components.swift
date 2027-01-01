@@ -20,7 +20,8 @@ struct RemoteImage: View {
 
     var body: some View {
         ZStack {
-            if let image, loadedUrl == url {
+            // From memory it is there in the first frame.
+            if let image = loadedUrl == url ? image : url.flatMap({ ImageLoader.shared.cached($0, maxPixel: maxPixel) }) {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
@@ -207,10 +208,15 @@ final class ImageLoader: @unchecked Sendable {
         return image
     }
 
+    private func blurKey(_ raw: String, _ radius: Double) -> NSString { NSString(string: "blur\(Int(radius))|\(raw)") }
+
+    /// [blurred], when it has been made already.
+    func cachedBlur(_ raw: String, radius: Double = 10) -> UIImage? { memory.object(forKey: blurKey(raw, radius)) }
+
     /// A small, pre-blurred copy of the artwork for full-screen ambient backdrops: blurring once
     /// here is far cheaper than a live full-screen blur re-rendered on every focus change.
     func blurred(_ raw: String, radius: Double = 10) async -> UIImage? {
-        let cacheKey = NSString(string: "blur\(Int(radius))|\(raw)")
+        let cacheKey = blurKey(raw, radius)
         if let hit = memory.object(forKey: cacheKey) { return hit }
         guard let data = await data(raw), !Task.isCancelled,
               let small = Self.decode(data, maxPixel: 640)?.cgImage else { return nil }
@@ -404,7 +410,9 @@ extension HoldMenuItem {
     /// Play and Go to details, first in every title's menu.
     @MainActor
     static func opening(_ title: MetaPreview, details: Route, _ openRoute: RouteOpener) -> [HoldMenuItem] {
-        [HoldMenuItem(title: "Play", icon: "play.fill") { openRoute(.detailPlay(title)) },
+        [HoldMenuItem(title: "Play", icon: "play.fill") {
+             CardExpand.shared.open(.detailPlay(title)) { openRoute(.detailPlay(title)) }
+         },
          HoldMenuItem(title: "Go to details", icon: "info.circle") {
              CardExpand.shared.open(details) { openRoute(details) }
          }]

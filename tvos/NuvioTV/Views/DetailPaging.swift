@@ -29,6 +29,12 @@ enum DetailFrame {
     /// How far the text moves in with the card's edge.
     static let textInset: CGFloat = 80
     static let widen = Motion.page
+
+    /// The page's card on a screen of [size].
+    static func card(in size: CGSize) -> CGRect {
+        CGRect(x: side, y: top, width: size.width - side * 2, height: size.height - top)
+    }
+
     static let slide = Animation.timingCurve(0.16, 1, 0.3, 1, duration: 0.55)
 }
 
@@ -99,11 +105,10 @@ struct DetailView: View {
         }
     }
 
-    /// Back to where the page was opened. A title slid to has no card there to shrink onto.
+    /// Back into the card the page came out of, also from a title slid to.
     private func close() {
         let leave: () -> Void = { if let back = openRoute.back { back() } else { dismiss() } }
-        guard shown.id == preview.id else { return leave() }
-        CardExpand.shared.close(preview, artwork: artwork, framed: isFramed, to: origin, pop: leave)
+        CardExpand.shared.close(shown, artwork: artwork, framed: isFramed, to: origin, pop: leave)
     }
 
     /// The title [step] places along the row; it goes round at the ends when there are more than two.

@@ -59,6 +59,15 @@ struct RouteDestination: View {
 
     var body: some View {
         switch route {
+        // These find their own way back into what they came out of.
+        case .detail, .detailPlay, .detailEpisode, .detailFetch, .streams: page
+        default: page.modifier(StepsBack())
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        switch route {
         case .detail(let preview):
             DetailView(preview: preview)
         case .detailPlay(let preview):
@@ -83,6 +92,17 @@ struct RouteDestination: View {
             CinemaShelvesView(page: page)
         case .calendar:
             CalendarView()
+        }
+    }
+}
+
+/// Menu leaves the page with the same fade it came with.
+private struct StepsBack: ViewModifier {
+    @Environment(\.openRoute) private var openRoute
+
+    func body(content: Content) -> some View {
+        content.onExitCommand {
+            if let back = openRoute.back { CardExpand.shared.step(back) }
         }
     }
 }

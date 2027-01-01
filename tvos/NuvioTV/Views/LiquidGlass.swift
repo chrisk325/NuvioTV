@@ -136,6 +136,7 @@ struct GlassCapsuleButtonStyle: ButtonStyle {
                 .padding(.vertical, compact ? 9 : 16)
                 .glassControl(in: Capsule(), focused: isFocused)
                 .opacity(isEnabled ? 1 : 0.4)
+                .background(CardAnchor(isFocused: isFocused, corner: nil))
                 .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.08 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 14, y: 6)
                 .animation(Motion.button(isFocused), value: isFocused)
@@ -166,7 +167,7 @@ struct GlassRowButtonStyle: ButtonStyle {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .glassControl(in: shape, focused: isFocused, selected: isSelected)
                 .opacity(isEnabled ? 1 : 0.4)
-                .modifier(CardWatcher(isPressed: configuration.isPressed))
+                .modifier(CardWatcher(isPressed: configuration.isPressed, corner: 22))
                 .scaleEffect(configuration.isPressed ? 0.985 : (isFocused ? 1.02 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.3 : 0), radius: 14, y: 6)
                 .animation(Motion.menu(isFocused), value: isFocused)
@@ -250,7 +251,7 @@ struct GlassCardStyle: ButtonStyle {
                         Color.clear.liquidGlass(in: shape(cornerRadius))
                     }
                 }
-                .modifier(CardWatcher(isPressed: configuration.isPressed))
+                .modifier(CardWatcher(isPressed: configuration.isPressed, corner: circle ? nil : cornerRadius))
                 .scaleEffect(configuration.isPressed ? 1 : (isFocused ? scale : 1))
                 // One blur size: redrawing a shadow at a new size every frame is what makes rows stutter.
                 .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 22, y: 11)

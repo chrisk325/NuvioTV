@@ -121,6 +121,8 @@ struct DetailPage: View {
     @State private var trailerFailed = false
     @FocusState private var focus: DetailFocus?
     @State private var memory = DetailFocusMemory()
+    /// Where Play is: the streams page comes out of it, also while the card itself has focus.
+    @State private var playPlace = ViewPlace()
     /// The episode card last focused; Up from the rows below returns to it.
     @State private var lastEpisodeId: String?
     /// Two screens: the hero (info + buttons over sharp artwork), and below it the rows over
@@ -249,8 +251,7 @@ struct DetailPage: View {
     private var catcher: some View {
         Button {
             guard let meta, let action = playTarget(meta) else { return onWiden() }
-            onWiden()
-            DispatchQueue.main.async { openRoute(.streams(action.target)) }
+            openStreams(action.target, widens: true)
         } label: {
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -298,6 +299,7 @@ struct DetailPage: View {
             // The placeholder gives way to the words.
             withAnimation(Motion.fade) { meta = loaded }
             artwork = loaded.backdropUrl
+            StreamsBackdrop.prepare(loaded.backdropUrl)
             if let target {
                 // Straight to the episodes screen with that episode's card focused.
                 lastEpisodeId = target.id
@@ -308,8 +310,10 @@ struct DetailPage: View {
                 }
             }
             if playsOnLoad, let action = playTarget(loaded) {
-                onWiden()
-                DispatchQueue.main.async { openRoute(.streams(action.target)) }
+                // Once the page has grown, and its Play button is there.
+                CardExpand.shared.afterMotion {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { openStreams(action.target, widens: true) }
+                }
             } else {
                 theme.start(loaded, core: app.core)
             }
@@ -324,6 +328,7 @@ struct DetailPage: View {
                 details = merged
                 meta = merged.meta
                 if !Task.isCancelled { withAnimation(.easeInOut(duration: 0.4)) { artwork = merged.meta.backdropUrl } }
+                StreamsBackdrop.prepare(merged.meta.backdropUrl)
             }
             // Fully watched check against the episode list (cards and the card menu use it).
             app.core.refreshSeriesWatched(meta: meta ?? loaded)
@@ -342,15 +347,28 @@ struct DetailPage: View {
         load.start(app.core)
     }
 
+    /// The streams page, out of the Play button.
+    private func openStreams(_ target: StreamTarget, widens: Bool = false) {
+        CardExpand.shared.open(.streams(target), from: playPlace.view) {
+            if widens { onWiden() }
+            openRoute(.streams(target))
+        }
+    }
+
     /// On to the streams page with everything found; it takes over a search that is still going.
     private func openFetched() {
+        // Not while this page is still growing itself.
+        CardExpand.shared.afterMotion { openFetchedNow() }
+    }
+
+    private func openFetchedNow() {
         guard let load = fetch else { return }
         // Busy with something else on this page.
         guard !hasOverlay, !showMdbLists, !isLoadingTrailer, trailer == nil else { return cancelFetch() }
         fetch = nil
         load.onUpdate = nil
         app.streamHandover = load
-        openRoute(.streams(load.target))
+        openStreams(load.target)
     }
 
     private func cancelFetch() {
@@ -380,7 +398,7 @@ struct DetailPage: View {
             var request = PlaybackRequest(url: url, headers: app.core.trailerHeaders(url: url), meta: meta, video: nil, videoId: meta.id,
                                           title: "\(meta.name) · Trailer", startPositionMs: 0)
             request.isTrailer = true
-            trailer = request
+            CardExpand.shared.fade { trailer = request }
         }
     }
 
@@ -792,7 +810,7 @@ struct DetailPage: View {
         if let action = playTarget(meta) {
             // While it looks for streams, a press opens what has been found so far.
             Button {
-                if fetch != nil { openFetched() } else { openRoute(.streams(action.target)) }
+                if fetch != nil { openFetched() } else { openStreams(action.target) }
             } label: {
                 ZStack {
                     Label(action.label, systemImage: "play.fill").opacity(fetch == nil ? 1 : 0)
@@ -806,7 +824,7 @@ struct DetailPage: View {
                 }
                 .animation(Motion.fade, value: fetch == nil)
             }
-            .buttonStyle(HeroPillStyle())
+            .buttonStyle(HeroPillStyle(place: playPlace))
             .accessibilityLabel(fetch == nil ? action.label : "Loading streams")
             .focused($focus, equals: .play)
             .onMoveDown { goToLower(meta) }
@@ -1092,12 +1110,15 @@ private struct SpokeSpinner: View {
 
 /// Play and Trailer: a tall pill of glass.
 private struct HeroPillStyle: ButtonStyle {
+    var place: ViewPlace? = nil
+
     func makeBody(configuration: Configuration) -> some View {
-        Pill(configuration: configuration)
+        Pill(configuration: configuration, place: place)
     }
 
     private struct Pill: View {
         let configuration: ButtonStyle.Configuration
+        let place: ViewPlace?
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
@@ -1107,6 +1128,7 @@ private struct HeroPillStyle: ButtonStyle {
                 .padding(.horizontal, 48)
                 .frame(height: DetailSize.button)
                 .glassControl(in: Capsule(), focused: isFocused)
+                .background(CardAnchor(isFocused: isFocused, corner: nil, place: place))
                 .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.06 : 1))
                 .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 16, y: 7)
                 .animation(Motion.button(isFocused), value: isFocused)
@@ -1769,7 +1791,7 @@ struct EpisodeCard: View {
     private func menu() -> [HoldMenuItem] {
         let core = app.core
         let route = Route.streams(StreamTarget(meta: meta, video: video))
-        var items = [HoldMenuItem(title: "Play", icon: "play.fill") { openRoute(route) }]
+        var items = [HoldMenuItem(title: "Play", icon: "play.fill") { CardExpand.shared.open(route) { openRoute(route) } }]
         if let onShowInfo {
             items.append(HoldMenuItem(title: "Full description", icon: "text.alignleft", action: onShowInfo))
         }

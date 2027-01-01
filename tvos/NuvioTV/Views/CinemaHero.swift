@@ -120,7 +120,7 @@ struct CinemaHero: View {
                         removal: .opacity.animation(.easeInOut(duration: 0.12))))
             }
             HStack(spacing: 24) {
-                Button { openRoute(.detailPlay(item)) } label: {
+                Button { CardExpand.shared.open(.detailPlay(item)) { openRoute(.detailPlay(item)) } } label: {
                     HStack(spacing: 16) {
                         Image(systemName: "play.fill")
                         Text("Play")

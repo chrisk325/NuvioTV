@@ -534,7 +534,7 @@ struct PlayerScreen: View {
 
     private func leaveAfterError() {
         cancelErrorClose()
-        dismiss()
+        CardExpand.shared.fade { dismiss() }
     }
 
     // MARK: Showing and hiding
@@ -624,7 +624,7 @@ struct PlayerScreen: View {
         } else if showsControls && !model.isPaused {
             hideControls()
         } else {
-            dismiss()
+            CardExpand.shared.fade { dismiss() }
         }
     }
 

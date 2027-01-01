@@ -69,6 +69,8 @@ struct DiscoverView: View {
     @State private var error: String?
     /// Changes with every new selection, so answers for an older one are dropped.
     @State private var requestId = 0
+    /// What [items] are of.
+    @State private var shownKey: String?
     /// Blurred artwork of the focused title behind the grid.
     @State private var backdrop: String?
     @State private var backdropTask: Task<Void, Never>?
@@ -166,7 +168,11 @@ struct DiscoverView: View {
         .onAppear(perform: refreshSlots)
         .onChange(of: app.serverLibraries.map(\.key)) { _, _ in refreshSlots() }
         .task(id: current?.id ?? "") { await loadServerGenres() }
-        .task(id: "\(current?.id ?? "")|\(genre)") { await restart() }
+        .task(id: listKey) {
+            // Also runs on the way back from a title, which has to find its card where it was.
+            guard shownKey != listKey || items.isEmpty else { return }
+            await restart()
+        }
     }
 
     /// Follows focus, after a short pause so fast scrolling doesn't load every title's artwork.
@@ -281,8 +287,11 @@ struct DiscoverView: View {
         genre = value
     }
 
+    private var listKey: String { "\(current?.id ?? "")|\(genre)" }
+
     @MainActor
     private func restart() async {
+        shownKey = listKey
         requestId += 1
         items = []
         nextSkip = 0

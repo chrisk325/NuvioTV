@@ -1,7 +1,73 @@
 import SwiftUI
 import NuvioShared
 
+/// The blurred artwork behind the streams: one small picture made ahead, which the page that grows
+/// out of Play shows as well.
+struct StreamsBackdrop: View {
+    let url: String?
+    @State private var image: UIImage?
+
+    /// Just enough for white text to read on bright artwork; a little more behind the left panel.
+    static let shade: [(alpha: CGFloat, place: CGFloat)] = [(0.42, 0), (0.28, 0.38), (0.22, 1)]
+    private static let blur = 16.0
+
+    static func ready(_ url: String) -> UIImage? { ImageLoader.shared.cachedBlur(url, radius: blur) }
+    static func load(_ url: String) async -> UIImage? { await ImageLoader.shared.blurred(url, radius: blur) }
+
+    /// Makes the picture while the title's page is open, so that it is there when Play is pressed.
+    static func prepare(_ url: String?) {
+        guard let url, ready(url) == nil else { return }
+        Task { _ = await load(url) }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color(uiColor: CardExpand.pageColor)
+                if let picture = image ?? url.flatMap({ Self.ready($0) }) {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .transition(.opacity)
+                }
+                LinearGradient(stops: Self.shade.map { .init(color: .black.opacity($0.alpha), location: $0.place) },
+                               startPoint: .leading, endPoint: .trailing)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .task(id: url) {
+            guard let url else { return }
+            if let ready = Self.ready(url) {
+                image = ready
+            } else if let loaded = await Self.load(url), !Task.isCancelled {
+                withAnimation(.easeInOut(duration: 0.25)) { image = loaded }
+            }
+        }
+    }
+}
+
+/// The results come in over the artwork once that has settled.
+private struct RisesIn: ViewModifier {
+    @State private var isUp = false
+
+    func body(content: Content) -> some View {
+        content
+            // Fully clear views can't hold focus.
+            .opacity(isUp ? 1 : 0.02)
+            .offset(y: isUp ? 0 : 36)
+            .onAppear {
+                withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.36)) { isUp = true }
+            }
+    }
+}
+
 private enum StreamsFocus: Hashable {
+    /// While the page is on its way.
+    case arriving
     case stateAction
     /// A stream card: add-on group index, then the card's index in that group.
     case stream(Int, Int)
@@ -10,6 +76,7 @@ private enum StreamsFocus: Hashable {
 struct StreamsView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openRoute) private var openRoute
     let target: StreamTarget
     @FocusState private var focus: StreamsFocus?
 
@@ -32,73 +99,31 @@ struct StreamsView: View {
     @State private var showSort = false
     /// The first stream card got focus for this load (later updates don't take focus away).
     @State private var focusedFirstStream = false
+    /// What the page came out of, for its way back.
+    @State private var origin: CardExpand.Origin?
+    @State private var hasOpened = false
+    /// The page has grown: the list, which is heavy to build, waits for that.
+    @State private var hasArrived = false
 
     var body: some View {
         ZStack {
-            // The title's artwork behind everything, dimmed toward the stream cards.
-            FullScreenBackdrop(url: target.meta.backdropUrl) {
-                LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.55), .black.opacity(0.75)],
-                               startPoint: .leading, endPoint: .trailing)
-            }
-
-            // Narrow info panel, wide cards: formatters with long file names get the room.
-            HStack(alignment: .top, spacing: 40) {
-                header
-                    .frame(width: 420, alignment: .topLeading)
-                    .padding(.top, 40)
-                    .focusSection()
-
-                Group {
-                    if let update, !update.groups.isEmpty {
-                        list(update)
-                    } else if let update, update.isComplete {
-                        // Always keep something focusable here: with nothing focused, focus falls
-                        // back to the tab bar and Menu exits the app instead of going back.
-                        VStack(spacing: 30) {
-                            MessageView(
-                                title: "No streams found",
-                                message: update.failedAddons.isEmpty
-                                    ? "None of your add-ons returned streams for this title."
-                                    : "Failed: \(update.failedAddons.joined(separator: ", "))",
-                                systemImage: "play.slash"
-                            )
-                            .frame(maxHeight: 420)
-                            HStack(spacing: 30) {
-                                Button {
-                                    retry()
-                                } label: {
-                                    Label("Try again", systemImage: "arrow.clockwise")
-                                }
-                                .focused($focus, equals: .stateAction)
-                                Button("Back") { dismiss() }
-                            }
-                        }
-                        .onAppear { focus = .stateAction }
-                    } else {
-                        VStack(spacing: 30) {
-                            LoadingView(label: "Finding streams…")
-                                .frame(maxHeight: 300)
-                            HStack(spacing: 30) {
-                                Button("Cancel") { dismiss() }
-                                    .focused($focus, equals: .stateAction)
-                                Button {
-                                    retry(keepAutoPlay: true)
-                                } label: {
-                                    Label("Reload", systemImage: "arrow.clockwise")
-                                }
-                            }
-                        }
-                        .onAppear { focus = .stateAction }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            }
-            .padding(.horizontal, 50)
-            .defaultFocus($focus, .stream(0, 0))
+            StreamsBackdrop(url: target.meta.backdropUrl)
+            if hasArrived { results.modifier(RisesIn()) } else { arriving }
         }
-        .onAppear(perform: start)
+        .onAppear {
+            start()
+            guard !hasOpened else { return }
+            hasOpened = true
+            origin = CardExpand.shared.takeOrigin(of: CardExpand.streamsKey(target))
+            CardExpand.shared.afterMotion { hasArrived = true }
+        }
+        .task {
+            // Whatever became of the motion.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            hasArrived = true
+        }
         // Menu always goes back to the details page.
-        .onExitCommand { dismiss() }
+        .onExitCommand { close() }
         // Full screen like details: no tab bar.
         .toolbar(.hidden, for: .tabBar)
         .onDisappear {
@@ -165,6 +190,84 @@ struct StreamsView: View {
         } message: { stream in
             Text(unplayableReason(stream))
         }
+    }
+
+    /// Takes focus from the page before, so nothing there is pressed twice.
+    private var arriving: some View {
+        Button {} label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            .buttonStyle(InvisibleButtonStyle())
+            .focused($focus, equals: .arriving)
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+            .onAppear { DispatchQueue.main.async { if !hasArrived { focus = .arriving } } }
+    }
+
+    /// Back into the button, episode or card the page came out of.
+    private func close() {
+        CardExpand.shared.closeStreams(to: origin) {
+            if let back = openRoute.back { back() } else { dismiss() }
+        }
+    }
+
+    private func present(_ request: PlaybackRequest) {
+        CardExpand.shared.afterMotion { CardExpand.shared.fade { playback = request } }
+    }
+
+    /// Narrow info panel, wide cards: formatters with long file names get the room.
+    private var results: some View {
+        HStack(alignment: .top, spacing: 40) {
+            header
+                .frame(width: 420, alignment: .topLeading)
+                .padding(.top, 40)
+                .focusSection()
+
+            Group {
+                if let update, !update.groups.isEmpty {
+                    list(update)
+                } else if let update, update.isComplete {
+                    // Always keep something focusable here: with nothing focused, focus falls
+                    // back to the tab bar and Menu exits the app instead of going back.
+                    VStack(spacing: 30) {
+                        MessageView(
+                            title: "No streams found",
+                            message: update.failedAddons.isEmpty
+                                ? "None of your add-ons returned streams for this title."
+                                : "Failed: \(update.failedAddons.joined(separator: ", "))",
+                            systemImage: "play.slash"
+                        )
+                        .frame(maxHeight: 420)
+                        HStack(spacing: 30) {
+                            Button {
+                                retry()
+                            } label: {
+                                Label("Try again", systemImage: "arrow.clockwise")
+                            }
+                            .focused($focus, equals: .stateAction)
+                            Button("Back") { close() }
+                        }
+                    }
+                    .onAppear { focus = .stateAction }
+                } else {
+                    VStack(spacing: 30) {
+                        LoadingView(label: "Finding streams…")
+                            .frame(maxHeight: 300)
+                        HStack(spacing: 30) {
+                            Button("Cancel") { close() }
+                                .focused($focus, equals: .stateAction)
+                            Button {
+                                retry(keepAutoPlay: true)
+                            } label: {
+                                Label("Reload", systemImage: "arrow.clockwise")
+                            }
+                        }
+                    }
+                    .onAppear { focus = .stateAction }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .padding(.horizontal, 50)
+        .defaultFocus($focus, .stream(0, 0))
     }
 
     /// Starts the search again. [keepAutoPlay]: a manual reload doesn't auto-play a stream again.
@@ -355,11 +458,11 @@ struct StreamsView: View {
             return
         }
         _ = url
-        playback = PlaybackRequest.make(
+        present(PlaybackRequest.make(
             stream: stream,
             target: target,
             resume: app.core.progressFor(videoId: target.videoId)
-        )
+        ))
     }
 
     /// Opens a Usenet release in the engine (falling back to the next ones when that's on), then plays it.
@@ -382,7 +485,7 @@ struct StreamsView: View {
                     return
                 }
                 preparingUsenet = nil
-                playback = UsenetOpener.request(opened, shown: shown, target: target, core: app.core)
+                present(UsenetOpener.request(opened, shown: shown, target: target, core: app.core))
             } catch {
                 guard preparingUsenet != nil else { return }
                 preparingUsenet = nil
@@ -405,11 +508,11 @@ struct StreamsView: View {
                     season: target.video?.season?.int32Value ?? 0,
                     episode: target.video?.episode?.int32Value ?? 0
                 )
-                playback = PlaybackRequest.make(
+                present(PlaybackRequest.make(
                     stream: playable,
                     target: target,
                     resume: app.core.progressFor(videoId: target.videoId)
-                )
+                ))
             } catch {
                 resolveError = error.localizedDescription
             }

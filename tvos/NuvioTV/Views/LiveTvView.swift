@@ -157,7 +157,8 @@ struct LiveTvView: View {
                 request.isLive = true
                 request.liveChannels = list
                 request.liveIndex = index
-                playback = request
+                let ready = request
+                CardExpand.shared.fade { playback = ready }
             } catch {
                 self.error = error.localizedDescription
             }
