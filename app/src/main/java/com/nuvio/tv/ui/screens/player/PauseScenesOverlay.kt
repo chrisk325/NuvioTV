@@ -29,31 +29,36 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nuvio.tv.R
 import com.nuvio.tv.core.cache.rememberBackgroundImageLoader
 import com.nuvio.tv.core.xray.SceneCastState
-import com.nuvio.tv.ui.components.rememberLiquidGlassBackdrop
+import com.nuvio.tv.ui.components.rememberStillGlass
 import kotlinx.coroutines.delay
 
 /** How long one scene holds before the next fades in. */
@@ -61,6 +66,11 @@ private const val SCENE_HOLD_MS = 7_000
 
 /** The crossfade from one scene to the next. */
 private const val SCENE_FADE_MS = 2_200
+
+/** How far a scene is enlarged as it comes up and as it goes, and on the way. */
+private const val SCENE_START_ZOOM = 1.06f
+private const val SCENE_END_ZOOM = 1.16f
+private const val SCENE_MEAN_ZOOM = (SCENE_START_ZOOM + SCENE_END_ZOOM) / 2f
 
 /** How long the resume hint stays before it fades away. */
 private const val RESUME_HINT_MS = 4_000L
@@ -94,10 +104,21 @@ internal fun PauseScenesOverlay(
             scenes.ifEmpty { listOfNotNull(fallbackBackdrop?.takeIf { it.isNotBlank() }) }
         }
         val showSceneCast = !sceneCast.isEmpty
-        // The cards' glass shows the scenes moving behind them.
-        val glass = rememberLiquidGlassBackdrop().takeIf { stills.isNotEmpty() }
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (stills.isEmpty()) {
+        val imageLoader = if (stills.isEmpty()) null else rememberBackgroundImageLoader()
+        var stillOnScreen by remember(stills) { mutableStateOf(stills.firstOrNull()) }
+        var bounds by remember { mutableStateOf(Rect.Zero) }
+        // The cards' glass shows the scene behind them, blurred once and not for every step of its drift.
+        val glass = if (showSceneCast && imageLoader != null) {
+            rememberStillGlass(stillOnScreen, bounds, SCENE_MEAN_ZOOM, PauseSceneCastBlur, imageLoader)
+        } else {
+            null
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { bounds = Rect(it.positionInRoot(), it.size.toSize()) }
+        ) {
+            if (imageLoader == null) {
                 // Nothing to show: dim the paused frame so the details still read.
                 Box(
                     modifier = Modifier
@@ -108,10 +129,9 @@ internal fun PauseScenesOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (glass != null && showSceneCast) Modifier.layerBackdrop(glass) else Modifier)
                         .background(Color.Black)
                 ) {
-                    SceneReel(stills = stills)
+                    SceneReel(stills = stills, imageLoader = imageLoader, onScene = { stillOnScreen = it })
                 }
             }
             PauseScenesScrims()
@@ -133,7 +153,7 @@ internal fun PauseScenesOverlay(
             PauseSceneCast(
                 state = sceneCast,
                 selection = sceneCastSelection,
-                backdrop = glass,
+                glass = glass,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 56.dp, bottom = 48.dp)
@@ -154,12 +174,12 @@ internal fun PauseScenesOverlay(
 
 /**
  * Plays [stills] one after another. The next still is fetched before it fades in, so a slow
- * network never fades a scene into black.
+ * network never fades a scene into black. [onScene] is told of each scene halfway through its fade.
  */
 @Composable
-private fun SceneReel(stills: List<String>) {
+private fun SceneReel(stills: List<String>, imageLoader: ImageLoader, onScene: (String) -> Unit) {
     val context = LocalContext.current
-    val imageLoader = rememberBackgroundImageLoader()
+    val currentOnScene by rememberUpdatedState(onScene)
     var index by remember(stills) { mutableIntStateOf(0) }
     // The scene on screen and the one fading out over it, each keyed by its place in the reel.
     var front by remember(stills) { mutableIntStateOf(0) }
@@ -189,6 +209,13 @@ private fun SceneReel(stills: List<String>) {
         }
     }
 
+    LaunchedEffect(stills, front) {
+        if (front > 0) {
+            delay(SCENE_FADE_MS / 2L)
+            currentOnScene(stills[front % stills.size])
+        }
+    }
+
     back?.let { place ->
         key(place) {
             DriftingScene(url = stills[place % stills.size], place = place, alpha = 1f, imageLoader = imageLoader)
@@ -215,7 +242,7 @@ private fun DriftingScene(
     url: String,
     place: Int,
     alpha: Float,
-    imageLoader: coil3.ImageLoader,
+    imageLoader: ImageLoader,
     loop: Boolean = false
 ) {
     val progress = remember { Animatable(0f) }
@@ -239,7 +266,7 @@ private fun DriftingScene(
             .fillMaxSize()
             .graphicsLayer {
                 val p = progress.value
-                val scale = lerp(1.06f, 1.16f, p)
+                val scale = lerp(SCENE_START_ZOOM, SCENE_END_ZOOM, p)
                 scaleX = scale
                 scaleY = scale
                 val travel = size.width * 0.03f

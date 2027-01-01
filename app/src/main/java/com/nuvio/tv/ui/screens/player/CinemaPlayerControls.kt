@@ -358,7 +358,7 @@ private fun ControlsSceneCast(
             state = uiState.sceneCast,
             selection = selection,
             // The video behind is on its own surface, which glass cannot bend.
-            backdrop = null,
+            glass = null,
             visible = visible,
             focused = focused
         )
