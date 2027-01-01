@@ -42,6 +42,9 @@ private const val UPCOMING_FETCH_TIMEOUT_MS = 30_000L
 private const val UPCOMING_FETCH_BATCH = 4
 private const val UPCOMING_MAX_RELEASES = 12
 
+/** Raised when titles looked up by an older version are missing something; those are looked up again. */
+private const val UPCOMING_LOOKUP_VERSION = 1
+
 private val UPCOMING_SERIES_TYPES = setOf("series", "tv", "show", "tvshow", "anime")
 
 /** An unreleased episode of a library show, or an unreleased library movie (season and episode 0). */
@@ -65,7 +68,8 @@ internal data class LibraryUpcomingTitle(
     @SerializedName("landscapePoster") val landscapePoster: String? = null,
     @SerializedName("logo") val logo: String? = null,
     @SerializedName("releases") val releases: List<LibraryUpcomingRelease> = emptyList(),
-    @SerializedName("checkedAtMs") val checkedAtMs: Long
+    @SerializedName("checkedAtMs") val checkedAtMs: Long,
+    @SerializedName("lookupVersion") val lookupVersion: Int = 0
 )
 
 private fun LibraryEntry.isUpcomingSeries(): Boolean = type.trim().lowercase() in UPCOMING_SERIES_TYPES
@@ -122,7 +126,8 @@ internal fun upcomingReleasesOf(entry: LibraryEntry, meta: Meta, nowMs: Long): L
             season = season,
             episode = episode,
             title = video.title.takeIf { it.isNotBlank() },
-            thumbnail = video.thumbnail,
+            // Providers repeat the title's background for an episode without a picture of its own.
+            thumbnail = video.thumbnail?.takeUnless { it.isBlank() || it == meta.background },
             overview = video.overview
         )
     }
@@ -307,7 +312,7 @@ private suspend fun HomeViewModel.checkLibraryUpcoming(
     val nowMs = System.currentTimeMillis()
     val checked = libraryUpcomingTitles.value
     val due = candidates.filter { entry ->
-        val lastCheck = checked[entry.id]?.checkedAtMs
+        val lastCheck = checked[entry.id]?.takeIf { it.lookupVersion == UPCOMING_LOOKUP_VERSION }?.checkedAtMs
         val lastFailure = failedAtMs[entry.id]
         (lastCheck == null || nowMs - lastCheck >= UPCOMING_RECHECK_MS) &&
             (lastFailure == null || nowMs - lastFailure >= UPCOMING_FAILURE_RETRY_MS)
@@ -349,7 +354,8 @@ private suspend fun HomeViewModel.lookUpLibraryUpcoming(entry: LibraryEntry): Li
         contentId = entry.id,
         contentType = entry.type,
         name = entry.name.ifBlank { meta.name },
-        checkedAtMs = nowMs
+        checkedAtMs = nowMs,
+        lookupVersion = UPCOMING_LOOKUP_VERSION
     )
     val releases = upcomingReleasesOf(entry, meta, nowMs)
     if (releases.isEmpty()) return title

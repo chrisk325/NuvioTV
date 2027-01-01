@@ -427,11 +427,7 @@ internal object AioMetaEngine {
                 }
                 val still = episode.str("still_path")?.let { tmdbImage(it, "w500") }
                 val fallbackThumb = art.background ?: seasonPosters[seasonNumber]
-                val thumbnail = when {
-                    settings.blurThumbs -> fallbackThumb
-                    !aired -> fallbackThumb
-                    else -> still ?: fallbackThumb
-                }
+                val thumbnail = if (settings.blurThumbs) fallbackThumb else still ?: fallbackThumb
                 buildJsonObject {
                     put("id", videoId)
                     put("title", episode.str("name") ?: "Episode $number")
@@ -684,7 +680,7 @@ internal object AioMetaEngine {
             val aired = episode.str("aired")
             val available = aired != null && aired <= today
             val still = episode.str("image")?.tvdbImageUrl()
-            val thumbnail = if (settings.blurThumbs || !available) art.background ?: still else still ?: art.background
+            val thumbnail = if (settings.blurThumbs) art.background ?: still else still ?: art.background
             buildJsonObject {
                 put("id", "$videoBase:$season:$number")
                 put("title", episode.str("name") ?: "Episode $number")
@@ -883,7 +879,7 @@ internal object AioMetaEngine {
                         val airdate = episode.str("airdate")
                         val available = airdate != null && airdate <= today
                         val still = episode.obj("image")?.let { it.str("original") ?: it.str("medium") }
-                        val thumbnail = if (settings.blurThumbs || !available) art.background ?: still else still ?: art.background
+                        val thumbnail = if (settings.blurThumbs) art.background ?: still else still ?: art.background
                         addJsonObject {
                             put("id", "$videoBase:$season:$number")
                             put("title", episode.str("name") ?: "Episode $number")
@@ -1258,7 +1254,7 @@ internal object AioMetaEngine {
             val season = if (settings.animeIdProvider == AioAnimeIdProvider.IMDB && ids.imdbId != null) imdbSeason else 1
             val still = episode?.obj("thumbnail")?.str("original")
             val available = aired != null && aired <= today
-            val thumbnail = if (settings.blurThumbs || !available) art.background ?: still else still ?: art.background
+            val thumbnail = if (settings.blurThumbs) art.background ?: still else still ?: art.background
             buildJsonObject {
                 put("id", videoId)
                 put("title", episode?.obj("titles")?.let { it.str("en") ?: it.str("en_us") ?: it.str("en_jp") } ?: episode?.str("canonicalTitle") ?: "Episode $number")

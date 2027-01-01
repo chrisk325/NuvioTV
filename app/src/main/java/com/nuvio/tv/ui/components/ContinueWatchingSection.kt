@@ -401,6 +401,8 @@ internal fun continueWatchingImageModel(
     return when {
         nextUp != null && !nextUp.hasAired ->
             firstNonBroken(
+                // A provider may only repeat the title's background for an episode without a picture of its own.
+                nextUp.thumbnail.takeIf { useEpisodeThumbnails && it != nextUp.backdrop },
                 customLandscape,
                 nextUp.backdrop,
                 nextUp.poster,
