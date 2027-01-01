@@ -651,7 +651,7 @@ private fun RailFadeIn(
         )
     }
 
-    Box(modifier = Modifier.graphicsLayer(alpha = alpha.value)) {
+    Box(modifier = Modifier.graphicsLayer { this.alpha = alpha.value }) {
         content()
     }
 }

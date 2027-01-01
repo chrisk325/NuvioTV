@@ -70,6 +70,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawBehind
@@ -3846,6 +3847,12 @@ private fun BackdropLayer(
         Modifier.cinemaFrame(motion).graphicsLayer { alpha = if (motion.low.value >= 1f) 0f else 1f }
     }
     val pictureModifier = if (motion == null) artworkModifier else artworkModifier.cinemaParallax(motion)
+    // Read while drawing, so that a fade does not compose the backdrop for each frame. On the picture
+    // itself, as an alpha of the image would be, and so without a screen-sized buffer.
+    val pictureAlpha = Modifier.graphicsLayer {
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+        alpha = if (leaving) 1f else backdropAlphaState.value
+    }
     val configuration = LocalConfiguration.current
     val rtl = isRtlLayout()
     val scrim = remember(motion != null, rtl) { if (motion != null) cinemaScrim(rtl) else null }
@@ -3874,8 +3881,7 @@ private fun BackdropLayer(
                 // Background artwork cache (when it is enabled).
                 imageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader(),
                 contentDescription = null,
-                modifier = pictureModifier.fillMaxSize(),
-                alpha = if (leaving) 1f else backdropAlphaState.value,
+                modifier = pictureModifier.fillMaxSize().then(pictureAlpha),
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopEnd
             )
@@ -3885,8 +3891,7 @@ private fun BackdropLayer(
             // Background artwork cache (when it is enabled).
             imageLoader = com.nuvio.tv.core.cache.rememberBackgroundImageLoader(),
             contentDescription = null,
-            modifier = pictureModifier.fillMaxSize(),
-            alpha = if (leaving) 1f else backdropAlphaState.value,
+            modifier = pictureModifier.fillMaxSize().then(pictureAlpha),
             onSuccess = {
                 showHeroBackdropUnderlay = false
                 artworkReady?.invoke()
