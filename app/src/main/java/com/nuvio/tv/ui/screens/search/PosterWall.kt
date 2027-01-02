@@ -99,21 +99,19 @@ internal fun rememberPosterWallPosters(
 
 /**
  * A tilted wall of posters whose columns slowly drift past each other. It is a single drawing,
- * so a frame of movement costs no recomposition or layout. [lightweight] halves how often it moves,
- * and so does [pageScrolling], which leaves those frames to the posters scrolling over the wall.
+ * so a frame of movement costs no recomposition or layout. It moves less than half a pixel in a frame, so it is drawn
+ * on every other one, and on fewer yet with [pageScrolling], which leaves those to the posters scrolling over the wall.
  */
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
 internal fun PosterWall(
     posters: List<PosterWallPoster>,
-    lightweight: Boolean,
     modifier: Modifier = Modifier,
     posterWidth: Dp = 104.dp,
     pageScrolling: () -> Boolean = { false },
 ) {
     val drift = rememberPosterWallDrift(
         moving = posters.isNotEmpty(),
-        lightweight = lightweight,
         pageScrolling = pageScrolling
     )
     // Crossfades between walls of different titles; new artwork for the same ones just loads in.
@@ -176,24 +174,20 @@ private fun PosterWallGrid(posters: List<PosterWallPoster>, posterWidth: Dp, dri
 @Composable
 private fun rememberPosterWallDrift(
     moving: Boolean,
-    lightweight: Boolean,
     pageScrolling: () -> Boolean,
 ): FloatState {
     val drift = remember { mutableFloatStateOf(0f) }
     val speed = with(LocalDensity.current) { PosterWallSpeed.toPx() }
-    LaunchedEffect(moving, speed, lightweight, pageScrolling) {
+    LaunchedEffect(moving, speed, pageScrolling) {
         if (!moving) return@LaunchedEffect
-        // The wall drifts whatever the device's animation setting, and on weak devices too. There
-        // it is redrawn on every other frame, which at this speed looks the same.
+        // The wall drifts whatever the device's animation setting. Each time it does, all of the
+        // screen is put together again, so it is redrawn on every other frame, which at this
+        // speed looks the same.
         // The distance follows the clock, so the speed is the same however often it is redrawn.
         var last = 0L
         while (true) {
             withFrameNanos { now ->
-                val step = when {
-                    pageScrolling() -> if (lightweight) PosterWallLightScrollStepNanos else PosterWallLightStepNanos
-                    lightweight -> PosterWallLightStepNanos
-                    else -> 0L
-                }
+                val step = if (pageScrolling()) PosterWallScrollStepNanos else PosterWallStepNanos
                 if (last == 0L) {
                     last = now
                 } else if (now - last >= step) {
@@ -287,6 +281,6 @@ private val PosterWallGap = 8.dp
 private val PosterWallCorner = 9.dp
 private val PosterWallSpeed = 10.dp
 /** Just under two frames at 60 Hz, so a frame that comes a little early still counts. */
-private const val PosterWallLightStepNanos = 30_000_000L
+private const val PosterWallStepNanos = 30_000_000L
 /** Likewise for four frames. */
-private const val PosterWallLightScrollStepNanos = 62_000_000L
+private const val PosterWallScrollStepNanos = 62_000_000L
