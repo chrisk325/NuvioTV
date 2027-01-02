@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.profile
 import androidx.compose.ui.graphics.ColorProducer
 import com.nuvio.tv.ui.components.animatedBorder
 import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedOutline
 import com.nuvio.tv.ui.components.animatedScale
 import com.nuvio.tv.ui.components.animatedSize
 import com.nuvio.tv.ui.components.animatedWidth
@@ -45,7 +46,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -2561,19 +2561,18 @@ private fun ProfilePinBoxes(
                 animationSpec = tween(140),
                 label = "pinBoxBorderWidth"
             )
+            val activeBrush = if (isActive && !isErrorState) NuvioTheme.focusRing.brush() else null
+            val cornerRadius = NuvioTheme.radii.xxs
 
             Box(
                 modifier = Modifier
                     .animatedSize { boxSize }
                     .clip(RoundedCornerShape(NuvioTheme.radii.xxs))
-                    .background(backgroundColor)
-                    .border(
-                        border = if (isActive && !isErrorState) {
-                            NuvioTheme.focusRing.border(borderWidth)
-                        } else {
-                            BorderStroke(borderWidth, borderColor)
-                        },
-                        shape = RoundedCornerShape(NuvioTheme.radii.xxs)
+                    .drawBehind { drawRect(backgroundColor) }
+                    .animatedOutline(
+                        width = { borderWidth },
+                        brush = { activeBrush ?: SolidColor(borderColor) },
+                        radius = { cornerRadius.toPx() }
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -2635,19 +2634,18 @@ private fun ProfileNameField(
         animationSpec = tween(120),
         label = "profileNameBorderWidth"
     )
+    val borderColor = NuvioTheme.colors.Border
+    val borderBrush = if (isFocused) NuvioTheme.focusRing.brush() else SolidColor(borderColor)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(ProfileSelectionSpacing.EditorFieldRadius))
-            .background(backgroundColor)
-            .border(
-                border = if (isFocused) {
-                    NuvioTheme.focusRing.border(borderWidth)
-                } else {
-                    BorderStroke(borderWidth, NuvioTheme.colors.Border)
-                },
-                shape = RoundedCornerShape(ProfileSelectionSpacing.EditorFieldRadius)
+            .drawBehind { drawRect(backgroundColor) }
+            .animatedOutline(
+                width = { borderWidth },
+                brush = { borderBrush },
+                radius = { ProfileSelectionSpacing.EditorFieldRadius.toPx() }
             )
             .padding(horizontal = NuvioTheme.spacing.lg, vertical = 14.dp)
     ) {
@@ -2736,6 +2734,8 @@ private fun OverlayButton(
         animationSpec = tween(120),
         label = "btnBorderWidth"
     )
+    val focusBrush = if (isFocused && enabled) NuvioTheme.focusRing.brush() else null
+    val cornerRadius = NuvioTheme.radii.md
     val textColor = when {
         !enabled -> NuvioTheme.colors.TextSecondary
         isPrimary && isFocused -> NuvioTheme.colors.OnSecondaryVariant
@@ -2748,14 +2748,11 @@ private fun OverlayButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(NuvioTheme.radii.md))
-            .background(bgColor)
-            .border(
-                border = if (isFocused && enabled) {
-                    NuvioTheme.focusRing.border(borderWidth)
-                } else {
-                    BorderStroke(borderWidth, borderColor)
-                },
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
+            .drawBehind { drawRect(bgColor) }
+            .animatedOutline(
+                width = { borderWidth },
+                brush = { focusBrush ?: SolidColor(borderColor) },
+                radius = { cornerRadius.toPx() }
             )
             .onFocusChanged { isFocused = it.isFocused }
             .cinemaFocusShape(RoundedCornerShape(NuvioTheme.radii.md))

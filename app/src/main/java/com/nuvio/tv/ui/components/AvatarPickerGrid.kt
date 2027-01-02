@@ -1,14 +1,13 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.drawBehind
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -252,6 +251,7 @@ private fun CategoryTab(
         animationSpec = tween(150),
         label = "categoryText"
     )
+    val focusBrush = if (isFocused) NuvioTheme.focusRing.brush() else null
 
     Box(
         modifier = Modifier
@@ -261,14 +261,11 @@ private fun CategoryTab(
                 if (leftFocusRequester != null) left = leftFocusRequester
             }
             .clip(RoundedCornerShape(20.dp))
-            .background(bgColor)
-            .border(
-                border = if (isFocused) {
-                    NuvioTheme.focusRing.border(borderWidth)
-                } else {
-                    BorderStroke(borderWidth, borderColor)
-                },
-                shape = RoundedCornerShape(20.dp)
+            .drawBehind { drawRect(bgColor) }
+            .animatedOutline(
+                width = { borderWidth },
+                brush = { focusBrush ?: SolidColor(borderColor) },
+                radius = { 20.dp.toPx() }
             )
             .onFocusChanged { isFocused = it.isFocused }
             .cinemaFocusShape(RoundedCornerShape(20.dp))
@@ -284,13 +281,19 @@ private fun CategoryTab(
             .padding(horizontal = 18.dp, vertical = NuvioTheme.spacing.sm),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 13.sp,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-        )
+        CategoryTabLabel(label = label, color = { textColor }, isSelected = isSelected)
     }
+}
+
+/** Apart from the tab, as only this is composed for each frame of its [color]. */
+@Composable
+private fun CategoryTabLabel(label: String, color: () -> Color, isSelected: Boolean) {
+    Text(
+        text = label,
+        color = color(),
+        fontSize = 13.sp,
+        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+    )
 }
 
 @Composable
@@ -321,6 +324,7 @@ private fun AvatarGridItem(
         animationSpec = tween(120),
         label = "avatarBorder"
     )
+    val ringBrush = if (isSelected || isFocused) NuvioTheme.focusRing.brush() else null
     Box(
         modifier = Modifier
             .requiredSize(80.dp)
@@ -339,13 +343,16 @@ private fun AvatarGridItem(
                 onFocused(it.isFocused)
             }
             .clip(CircleShape)
-            .border(
-                border = if (isSelected || isFocused) {
-                    NuvioTheme.focusRing.border(borderWidth)
+            .then(
+                if (ringBrush == null) {
+                    Modifier
                 } else {
-                    BorderStroke(borderWidth, Color.Transparent)
-                },
-                shape = CircleShape
+                    Modifier.animatedOutline(
+                        width = { borderWidth },
+                        brush = { ringBrush },
+                        radius = { size.minDimension / 2f }
+                    )
+                }
             )
             .cinemaFocusShape(CircleShape)
             .clickable(

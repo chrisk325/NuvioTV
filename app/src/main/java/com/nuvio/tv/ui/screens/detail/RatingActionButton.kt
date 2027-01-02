@@ -11,6 +11,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -149,7 +150,8 @@ internal fun RatingActionButton(
                 transitionSpec = {
                     (slideInVertically { it / 2 } + fadeIn(tween(160))) togetherWith
                         (slideOutVertically { -it / 2 } + fadeOut(tween(120))) using
-                        SizeTransform(clip = false)
+                        // The button around it animates the size.
+                        SizeTransform(clip = false) { _, _ -> snap() }
                 },
                 label = "rating_action_value"
             ) { value ->

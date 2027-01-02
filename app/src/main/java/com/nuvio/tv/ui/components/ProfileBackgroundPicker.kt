@@ -1,12 +1,11 @@
 package com.nuvio.tv.ui.components
 
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -118,6 +117,20 @@ fun ProfileBackgroundPicker(
     }
 }
 
+/** Apart from the item, as only this is composed for each frame of its [color]. */
+@Composable
+private fun ProfileBackgroundLabel(label: String, color: () -> Color, isSelected: Boolean) {
+    Text(
+        text = label,
+        color = color(),
+        fontSize = 13.sp,
+        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
 @Composable
 private fun ProfileBackgroundItem(
     label: String,
@@ -142,6 +155,8 @@ private fun ProfileBackgroundItem(
         animationSpec = tween(120),
         label = "profileBackgroundLabel"
     )
+    val borderColor = NuvioTheme.colors.Border
+    val borderBrush = if (isSelected || isFocused) NuvioTheme.focusRing.brush() else SolidColor(borderColor)
     val shape = RoundedCornerShape(12.dp)
 
     Column(
@@ -171,27 +186,16 @@ private fun ProfileBackgroundItem(
                 .height(86.dp)
                 .clip(shape)
                 .background(NuvioTheme.colors.BackgroundCard)
-                .border(
-                    border = if (isSelected || isFocused) {
-                        NuvioTheme.focusRing.border(borderWidth)
-                    } else {
-                        BorderStroke(borderWidth, NuvioTheme.colors.Border)
-                    },
-                    shape = shape
+                .animatedOutline(
+                    width = { borderWidth },
+                    brush = { borderBrush },
+                    radius = { 12.dp.toPx() }
                 )
         ) {
             content()
         }
 
-        Text(
-            text = label,
-            color = labelColor,
-            fontSize = 13.sp,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        ProfileBackgroundLabel(label = label, color = { labelColor }, isSelected = isSelected)
     }
 }
 

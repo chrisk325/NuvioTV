@@ -2,7 +2,9 @@ package com.nuvio.tv.ui.screens.party
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -377,7 +379,9 @@ fun PartyStatusPill(
                 targetState = message,
                 transitionSpec = {
                     (fadeIn(tween(200)) + slideInVertically(tween(240, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { it / 2 }) togetherWith
-                        (fadeOut(tween(120)) + slideOutVertically(tween(160, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it / 2 })
+                        (fadeOut(tween(120)) + slideOutVertically(tween(160, easing = com.nuvio.tv.ui.theme.NuvioGlideEasing)) { -it / 2 }) using
+                        // The pill around it animates the size.
+                        SizeTransform(clip = false) { _, _ -> snap() }
                 },
                 label = "partyStatusMessage",
             ) { text ->

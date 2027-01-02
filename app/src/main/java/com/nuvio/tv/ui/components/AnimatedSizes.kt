@@ -137,16 +137,29 @@ internal fun Modifier.animatedBorder(
     radius: DrawScope.() -> Float
 ): Modifier = drawWithContent {
     drawContent()
-    val strength = alpha().coerceIn(0f, 1f)
-    if (strength <= 0f || size.minDimension <= 0f) return@drawWithContent
-    val stroke = minOf(ceil(width().toPx()), ceil(size.minDimension / 2f))
+    drawRoundBorder(brush, width(), alpha().coerceIn(0f, 1f), radius())
+}
+
+/** [animatedBorder] in a [brush] that is being animated too. */
+internal fun Modifier.animatedOutline(
+    width: () -> Dp,
+    brush: () -> Brush,
+    radius: DrawScope.() -> Float
+): Modifier = drawWithContent {
+    drawContent()
+    drawRoundBorder(brush(), width(), 1f, radius())
+}
+
+private fun DrawScope.drawRoundBorder(brush: Brush, width: Dp, alpha: Float, radius: Float) {
+    if (alpha <= 0f || size.minDimension <= 0f) return
+    val stroke = minOf(ceil(width.toPx()), ceil(size.minDimension / 2f))
     val half = stroke / 2f
     drawRoundRect(
         brush = brush,
         topLeft = Offset(half, half),
         size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = CornerRadius((radius() - half).coerceAtLeast(0f)),
-        alpha = strength,
+        cornerRadius = CornerRadius((radius - half).coerceAtLeast(0f)),
+        alpha = alpha,
         style = Stroke(stroke)
     )
 }
