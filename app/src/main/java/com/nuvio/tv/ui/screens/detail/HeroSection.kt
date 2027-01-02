@@ -4,6 +4,7 @@ import com.nuvio.tv.ui.components.animatedBottomPadding
 import com.nuvio.tv.ui.components.animatedFillWidth
 import com.nuvio.tv.ui.components.animatedMinHeight
 import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedHeightFromBottom
 import com.nuvio.tv.ui.v2.components.nuvioControlSurface
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -225,8 +226,9 @@ fun HeroContentSection(
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val page = LocalCinemaPage.current
     val heroRest = if (cinema) screenHeight - CinemaDetailSize.HeroShort else 540.dp
+    val settledHeroHeight = if (isTrailerPlaying) maxOf(540.dp, screenHeight) else heroRest
     val heroHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) maxOf(540.dp, screenHeight) else heroRest,
+        targetValue = settledHeroHeight,
         animationSpec = tween(600),
         label = "heroHeight"
     )
@@ -235,7 +237,13 @@ fun HeroContentSection(
             .fillMaxWidth()
             // A minimum, not a fixed height: a long tagline or synopsis grows the hero instead
             // of squeezing the meta row at its bottom (the age/status badge got clipped).
-            .then(if (cinema) Modifier.animatedHeight { heroHeight } else Modifier.animatedMinHeight { heroHeight })
+            .then(
+                if (cinema) {
+                    Modifier.animatedHeightFromBottom(settledHeroHeight) { heroHeight }
+                } else {
+                    Modifier.animatedMinHeight { heroHeight }
+                }
+            )
             .then(
                 if (page == null) Modifier else Modifier.graphicsLayer {
                     // In by the card's own margin while the page is a card, and gone once the rows are up.

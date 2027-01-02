@@ -38,6 +38,43 @@ internal fun Modifier.animatedHeight(height: () -> Dp): Modifier = layout { meas
     measureIn(measurable, constraints.constrain(Constraints(minHeight = px, maxHeight = px)))
 }
 
+/**
+ * [animatedHeight] for content that is laid out from the bottom. That is laid out once, in the [settled]
+ * height the animation ends at, and then only moves along with the bottom edge.
+ */
+internal fun Modifier.animatedHeightFromBottom(
+    settled: Dp,
+    height: () -> Dp
+): Modifier = layout { measurable, constraints ->
+    val shown = constraints.constrainHeight(height().roundToPx().coerceAtLeast(0))
+    val full = constraints.constrainHeight(settled.roundToPx().coerceAtLeast(0))
+    val placeable = measurable.measure(constraints.copy(minHeight = full, maxHeight = full))
+    layout(placeable.width, shown) { placeable.placeRelative(0, shown - placeable.height) }
+}
+
+/**
+ * Takes up [scale] times the room of the element and draws it that much larger. For text whose size is
+ * being animated: its lines are laid out once, and not anew for every size on the way.
+ */
+internal fun Modifier.animatedScale(scale: () -> Float): Modifier = layout { measurable, constraints ->
+    val now = scale()
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val width = constraints.constrainWidth((placeable.width * now).roundToInt())
+    val height = constraints.constrainHeight((placeable.height * now).roundToInt())
+    layout(width, height) {
+        val x = (width - placeable.width) / 2
+        val y = (height - placeable.height) / 2
+        if (now == 1f) {
+            placeable.placeRelative(x, y)
+        } else {
+            placeable.placeRelativeWithLayer(x, y) {
+                scaleX = now
+                scaleY = now
+            }
+        }
+    }
+}
+
 internal fun Modifier.animatedMinHeight(height: () -> Dp): Modifier = layout { measurable, constraints ->
     val px = height().roundToPx().coerceAtLeast(0)
     measureIn(measurable, constraints.constrain(Constraints(minHeight = px)))
