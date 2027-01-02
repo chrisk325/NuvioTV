@@ -668,6 +668,8 @@
     <string name="advanced_clear_cw_cache">Clear Continue Watching Cache</string>
     <string name="advanced_clear_cw_cache_subtitle">Remove cached thumbnails, titles, and enrichment data for Continue Watching</string>
     <string name="advanced_clear_cw_cache_done">Cache cleared</string>
+    <string name="advanced_clear_upcoming_cache">Clear Upcoming Cache</string>
+    <string name="advanced_clear_upcoming_cache_subtitle">Remove the Upcoming row\'s cached episodes and artwork, then fetch them again</string>
     <string name="settings_content_cache_title">Content cache</string>
     <string name="settings_content_cache_description">Keep offline copies of posters, background artwork and metadata so screens load instantly and use less data.</string>
     <string name="settings_poster_cache_enabled">Cache posters</string>

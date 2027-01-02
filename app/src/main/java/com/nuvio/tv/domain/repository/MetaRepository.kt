@@ -29,4 +29,7 @@ interface MetaRepository {
     fun getCachedMeta(type: String, id: String): Meta?
     
     fun clearCache()
+
+    /** Forgets [ids], and has the next lookup of each ask the addon itself. */
+    fun refetchMeta(ids: Set<String>)
 }

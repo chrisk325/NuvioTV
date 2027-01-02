@@ -170,6 +170,7 @@ class HomeEnrichmentRepositoryBoundaryTest {
         val cwEnrichmentCache =
             mockk<com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache>(relaxed = true) {
                 every { cacheCleared } returns MutableStateFlow(0)
+                every { upcomingCleared } returns MutableStateFlow(0)
             }
         val watchProgressRepository =
             mockk<com.nuvio.tv.domain.repository.WatchProgressRepository>(relaxed = true) {

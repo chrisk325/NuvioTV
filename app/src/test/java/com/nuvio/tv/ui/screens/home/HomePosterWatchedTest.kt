@@ -107,6 +107,7 @@ class HomePosterWatchedTest {
         val cwEnrichmentCache =
             mockk<com.nuvio.tv.data.local.ContinueWatchingEnrichmentCache>(relaxed = true) {
                 every { cacheCleared } returns MutableStateFlow(0)
+                every { upcomingCleared } returns MutableStateFlow(0)
             }
         val viewModel = HomeViewModel(
             episodeShuffleStore = mockk(relaxed = true),

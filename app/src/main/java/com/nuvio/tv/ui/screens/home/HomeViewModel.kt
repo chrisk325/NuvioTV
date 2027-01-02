@@ -322,6 +322,8 @@ class HomeViewModel @Inject constructor(
     internal val libraryPremiereSeries = MutableStateFlow<Map<String, LibraryPremiereSeries>>(emptyMap())
     internal val libraryPremiereRecompute = MutableStateFlow(0)
     internal val libraryUpcomingTitles = MutableStateFlow<Map<String, LibraryUpcomingTitle>>(emptyMap())
+    /** Bumped to look library titles' upcoming releases up again (e.g. after cache clear). */
+    internal val libraryUpcomingReset = MutableStateFlow(0)
     internal var lastLibraryPremiereRefreshAtMs = 0L
     /** Tracks the active CW pipeline coroutine so it can be cancelled on profile switch. */
     internal var cwPipelineJob: Job? = null
@@ -514,9 +516,18 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            var lastSeen = cwEnrichmentCache.upcomingCleared.value
+            cwEnrichmentCache.upcomingCleared.collect { version ->
+                if (version != lastSeen) {
+                    lastSeen = version
+                    reloadUpcomingRow()
+                }
+            }
+        }
     }
 
-    private fun clearAllCwInMemoryCaches() {
+    internal fun clearAllCwInMemoryCaches() {
         cwMetaCache.clear()
         cwMetaNegativeCacheTimestamps.clear()
         cwBadgeEpisodeCache.clear()

@@ -1295,6 +1295,7 @@ fun ClassicHomeContent(
                     },
                     blurUnwatchedEpisodes = uiState.blurUnwatchedEpisodes,
                     useEpisodeThumbnails = uiState.useEpisodeThumbnailsInCw,
+                    isUpcomingRow = true,
                     focusRequesters = upcomingItemFocusRequesters,
                     rowFocusRequester = upcomingRowFocusRequester,
                     lastFocusedIndexState = lastFocusedUpcomingIndex,

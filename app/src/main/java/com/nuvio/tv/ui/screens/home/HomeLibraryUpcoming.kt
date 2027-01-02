@@ -4,7 +4,12 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import com.nuvio.tv.core.aiometadata.AioMetadataEngine
+import com.nuvio.tv.core.cache.ImageCache
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.poster.CustomPosterScreen
+import com.nuvio.tv.core.poster.patternForScreen
+import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.tracking.TrackingListStatus
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.core.util.parseEpisodeReleaseLocalDate
@@ -12,6 +17,8 @@ import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
 import com.nuvio.tv.domain.model.LibraryEntry
 import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.Video
+import com.nuvio.tv.ui.components.brokenImageUrls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,7 +50,7 @@ private const val UPCOMING_FETCH_BATCH = 4
 private const val UPCOMING_MAX_RELEASES = 12
 
 /** Raised when titles looked up by an older version are missing something; those are looked up again. */
-private const val UPCOMING_LOOKUP_VERSION = 1
+private const val UPCOMING_LOOKUP_VERSION = 2
 
 private val UPCOMING_SERIES_TYPES = setOf("series", "tv", "show", "tvshow", "anime")
 
@@ -116,6 +123,12 @@ internal fun upcomingReleasesOf(entry: LibraryEntry, meta: Meta, nowMs: Long): L
         return listOf(LibraryUpcomingRelease(videoId = entry.id, released = released))
     }
 
+    // Providers repeat the title's background for an episode without a picture of its own.
+    fun Video.ownThumbnail(): String? = thumbnail?.takeUnless { it.isBlank() || it == meta.background }
+
+    fun listedEpisode(season: Int, episode: Int): Video? =
+        meta.videos.firstOrNull { it.season == season && it.episode == episode }
+
     val episodes = meta.videos.mapNotNull { video ->
         val season = video.season?.takeIf { it > 0 } ?: return@mapNotNull null
         val episode = video.episode ?: return@mapNotNull null
@@ -126,8 +139,7 @@ internal fun upcomingReleasesOf(entry: LibraryEntry, meta: Meta, nowMs: Long): L
             season = season,
             episode = episode,
             title = video.title.takeIf { it.isNotBlank() },
-            // Providers repeat the title's background for an episode without a picture of its own.
-            thumbnail = video.thumbnail?.takeUnless { it.isBlank() || it == meta.background },
+            thumbnail = video.ownThumbnail(),
             overview = video.overview
         )
     }
@@ -141,20 +153,30 @@ internal fun upcomingReleasesOf(entry: LibraryEntry, meta: Meta, nowMs: Long): L
             .take(UPCOMING_MAX_RELEASES)
     }
     meta.nextEpisodeToAir?.takeIf { it.season > 0 && isAhead(it.airDate) }?.let { next ->
+        // The addon may list the episode without its date.
+        val listed = listedEpisode(next.season, next.episode)
         return listOf(
             LibraryUpcomingRelease(
                 videoId = "${entry.id}:${next.season}:${next.episode}",
                 released = next.airDate,
                 season = next.season,
                 episode = next.episode,
-                title = next.title
+                title = next.title,
+                thumbnail = listed?.ownThumbnail(),
+                overview = listed?.overview
             )
         )
     }
     // An announced show without an episode list yet: its first air date is its first episode's.
     val firstAired = meta.released?.takeIf { isAhead(it) } ?: return emptyList()
     return listOf(
-        LibraryUpcomingRelease(videoId = "${entry.id}:1:1", released = firstAired, season = 1, episode = 1)
+        LibraryUpcomingRelease(
+            videoId = "${entry.id}:1:1",
+            released = firstAired,
+            season = 1,
+            episode = 1,
+            thumbnail = listedEpisode(1, 1)?.ownThumbnail()
+        )
     )
 }
 
@@ -291,7 +313,7 @@ internal fun HomeViewModel.libraryUpcomingCardsFlow(): Flow<List<ContinueWatchin
 /** Looks up what is still to be released of library titles once Continue Watching shows, and when they are due. */
 internal fun HomeViewModel.observeLibraryUpcoming() {
     viewModelScope.launch {
-        profileManager.activeProfileId.collectLatest { profileId ->
+        combine(profileManager.activeProfileId, libraryUpcomingReset) { profileId, _ -> profileId }.collectLatest { profileId ->
             libraryUpcomingTitles.value = emptyMap()
             libraryUpcomingTitles.value = withContext(Dispatchers.IO) { loadLibraryUpcoming(profileId) }
             initialCwResolved.first { it }
@@ -302,6 +324,49 @@ internal fun HomeViewModel.observeLibraryUpcoming() {
                 .collectLatest { candidates -> checkLibraryUpcoming(profileId, candidates, failedAtMs) }
         }
     }
+}
+
+/**
+ * Follows the Upcoming row's cache being cleared in the settings: deletes the artwork it shows, then looks
+ * its titles up again past the metadata cache, so new episode thumbnails are picked up.
+ */
+internal suspend fun HomeViewModel.reloadUpcomingRow() {
+    val state = uiState.value
+    val posterPattern = patternForScreen(
+        state.customPosterUrlPattern,
+        CustomPosterScreen.CONTINUE_WATCHING,
+        state.customPosterEnabledScreens
+    )
+    val shown = (state.upcomingItems + state.upcomingItems.withCustomPosterUrls(posterPattern))
+        .filterIsInstance<ContinueWatchingItem.NextUp>()
+    val titles = libraryUpcomingTitles.value.values.filter { it.releases.isNotEmpty() }
+    val imageUrls = buildSet<String?> {
+        shown.forEach { item ->
+            add(item.info.thumbnail)
+            add(item.info.poster)
+            add(item.info.backdrop)
+            add(item.info.logo)
+            add(item.customLandscapePoster)
+            add(item.originalPoster)
+        }
+        titles.forEach { title ->
+            add(title.poster)
+            add(title.background)
+            add(title.landscapePoster)
+            add(title.logo)
+            title.releases.forEach { add(it.thumbnail) }
+        }
+    }.filterNotNull().filter { it.isNotBlank() }
+
+    // The built-in AIOMetadata addon keeps its providers' responses itself.
+    AioMetadataEngine.clearCaches()
+    metaRepository.refetchMeta(
+        shown.mapTo(HashSet()) { it.info.contentId } + titles.map { it.contentId }
+    )
+    brokenImageUrls.removeAll(imageUrls.toSet())
+    ImageCache.remove(imageUrls, appContext)
+    clearAllCwInMemoryCaches()
+    libraryUpcomingReset.update { it + 1 }
 }
 
 private suspend fun HomeViewModel.checkLibraryUpcoming(
@@ -369,7 +434,7 @@ private suspend fun HomeViewModel.lookUpLibraryUpcoming(entry: LibraryEntry): Li
 }
 
 private fun HomeViewModel.libraryUpcomingFile(profileId: Int): File =
-    File(File(appContext.filesDir, "cw_enrichment").apply { mkdirs() }, "library_upcoming_$profileId.json")
+    cwEnrichmentCache.libraryUpcomingFile(profileId)
 
 private fun HomeViewModel.loadLibraryUpcoming(profileId: Int): Map<String, LibraryUpcomingTitle> = try {
     val file = libraryUpcomingFile(profileId)

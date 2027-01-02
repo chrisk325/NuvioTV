@@ -151,6 +151,7 @@ fun ContinueWatchingSection(
     onItemFocused: (itemIndex: Int) -> Unit = {},
     blurUnwatchedEpisodes: Boolean = false,
     useEpisodeThumbnails: Boolean = true,
+    isUpcomingRow: Boolean = false,
     downFocusRequester: FocusRequester? = null,
     entryFocusRequester: FocusRequester? = null,
     focusRequesters: MutableMap<Int, FocusRequester> = remember { mutableMapOf() },
@@ -277,6 +278,7 @@ fun ContinueWatchingSection(
                     onLongPress = stableOnLongPress,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
                     useEpisodeThumbnails = useEpisodeThumbnails,
+                    isUpcomingRow = isUpcomingRow,
                     cardWidth = cardWidth,
                     imageHeight = imageHeight,
                     cardStyle = cardStyle,
@@ -364,10 +366,12 @@ fun ContinueWatchingSection(
 }
 
 // Poster cards always show poster art, so the episode thumbnail setting does not apply to them.
+// The Upcoming row shows its episodes' pictures in every style.
 internal fun continueWatchingUsesEpisodeThumbnails(
     cardStyle: ContinueWatchingCardStyle,
-    useEpisodeThumbnails: Boolean
-): Boolean = useEpisodeThumbnails && cardStyle != ContinueWatchingCardStyle.POSTER
+    useEpisodeThumbnails: Boolean,
+    isUpcomingRow: Boolean = false
+): Boolean = isUpcomingRow || (useEpisodeThumbnails && cardStyle != ContinueWatchingCardStyle.POSTER)
 
 // Selects the primary Continue Watching image URL, shared by the card and the home-row prefetch so both request the same model.
 internal fun continueWatchingImageModel(
@@ -385,7 +389,8 @@ internal fun continueWatchingImageModel(
         val posterNextUp = (item as? ContinueWatchingItem.NextUp)?.info
         val poster = posterNextUp?.poster ?: posterProgress?.poster
         val backdrop = posterNextUp?.backdrop ?: posterProgress?.backdrop
-        val thumbnail = posterNextUp?.thumbnail
+        // A provider may only repeat the title's background for an episode without a picture of its own.
+        val thumbnail = posterNextUp?.let { info -> info.thumbnail.takeIf { info.hasAired || it != info.backdrop } }
             ?: (item as? ContinueWatchingItem.InProgress)?.episodeThumbnail
         fun firstUsable(vararg candidates: String?): String? =
             candidates.firstOrNull { !it.isNullOrBlank() && it !in brokenImageUrls }?.trim()
@@ -478,7 +483,9 @@ fun ContinueWatchingCard(
     posterTitleOverride: TextStyle? = null,
     focusedScale: Float = 1f,
     // The title's landscape poster (AIOMetadata's, in Cinema mode) wins over the episode thumbnail.
-    preferLandscapePoster: Boolean = false
+    preferLandscapePoster: Boolean = false,
+    /** On the Upcoming row, which shows the episode's picture whatever the style and settings. */
+    isUpcomingRow: Boolean = false
 ) {
     val isPosterStyle = cardStyle == ContinueWatchingCardStyle.POSTER
     val isWideStyle = cardStyle == ContinueWatchingCardStyle.WIDE
@@ -487,7 +494,7 @@ fun ContinueWatchingCard(
         is ContinueWatchingItem.NextUp -> !item.customLandscapePoster.isNullOrBlank()
     }
     val effectiveEpisodeThumbnails =
-        continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails) &&
+        continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails, isUpcomingRow) &&
             !(preferLandscapePoster && hasLandscapePoster)
     // The wide card shows its art in a poster shaped strip, so it resolves artwork the same way a poster card does.
     val usePosterArtwork = isPosterStyle || isWideStyle
