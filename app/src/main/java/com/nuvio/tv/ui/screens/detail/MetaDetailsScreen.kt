@@ -1695,6 +1695,22 @@ private fun MetaDetailsContent(
     ) {
         mutableStateOf<String?>(null)
     }
+    // The rows wait until the hero is on screen and its words are in: made together with it, they would
+    // hold that up. Saved, as a page returned to needs them at once to give a card its focus back.
+    val rowsBuilt = rememberSaveable { mutableStateOf(detailReturnEpisodeFocusRequest != null) }
+    val wordsIn = com.nuvio.tv.ui.navigation.LocalCardInfo.current
+    LaunchedEffect(Unit) {
+        if (rowsBuilt.value) return@LaunchedEffect
+        kotlinx.coroutines.withTimeoutOrNull(ROWS_HELD_AT_MOST_MS) {
+            snapshotFlow { wordsIn?.value ?: 1f }.first { it >= 1f }
+        }
+        repeat(2) { withFrameNanos { } }
+        rowsBuilt.value = true
+    }
+    LaunchedEffect(pendingRestoreType) {
+        if (pendingRestoreType != null && pendingRestoreType != RestoreTarget.HERO) rowsBuilt.value = true
+    }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val childClosedEpoch = LocalDetailChildClosedEpoch.current
@@ -2748,6 +2764,15 @@ private fun MetaDetailsContent(
                                 tapScroll.lastKey = native.keyCode
                             }
                         }
+                        if (native.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !rowsBuilt.value) {
+                            // The row it goes to isn't there yet, so that is made first.
+                            rowsBuilt.value = true
+                            coroutineScope.launch {
+                                repeat(2) { withFrameNanos { } }
+                                focusManager.moveFocus(FocusDirection.Down)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
                         if (native.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && native.repeatCount == 0) {
                             val now = SystemClock.uptimeMillis()
                             tapScroll.rapidDown = now - tapScroll.lastDownAt <= RAPID_DOWN_TAP_MS
@@ -2968,7 +2993,7 @@ private fun MetaDetailsContent(
             val showSeasonTabs = isSeries && seasons.isNotEmpty() && !(seasons.size == 1 && meta.apiType.equals("other", ignoreCase = true))
             val showEpisodesRow = isSeries && seasons.isNotEmpty()
             if (showSeasonTabs) {
-                item(key = "season_tabs", contentType = "season_tabs") {
+                rowItem(rowsBuilt, key = "season_tabs", contentType = "season_tabs") {
                     Box(
                         modifier = Modifier
                             .onSizeChanged { seasonTabsHeightPx = it.height }
@@ -2997,7 +3022,7 @@ private fun MetaDetailsContent(
                 }
             }
             if (showEpisodesRow) {
-                item(key = "episodes_$selectedSeason", contentType = "episodes") {
+                rowItem(rowsBuilt, key = "episodes_$selectedSeason", contentType = "episodes") {
                     val visibleEpisodeRestoreId = if (pendingRestoreType == RestoreTarget.EPISODE) {
                         resolveVisibleEpisodeRestoreId(
                             requestedId = pendingRestoreEpisodeId,
@@ -3101,7 +3126,7 @@ private fun MetaDetailsContent(
         // Cast / More like this section
         if (hasVisiblePeopleSection) {
                 if (hasVisiblePeopleTabs && !cinema) {
-                    item(key = "cast_more_like_tabs", contentType = "horizontal_row") {
+                    rowItem(rowsBuilt, key = "cast_more_like_tabs", contentType = "horizontal_row") {
                         PeopleSectionTabs(
                             activeTab = activePeopleTab,
                             tabs = visiblePeopleTabItems,
@@ -3309,7 +3334,7 @@ private fun MetaDetailsContent(
                 if (cinema) {
                     cinemaPeopleTabItems
                         .forEachIndexed { index, entry ->
-                            item(key = "people_${entry.tab.name}", contentType = "people_${entry.tab.name}") {
+                            rowItem(rowsBuilt, key = "people_${entry.tab.name}", contentType = "people_${entry.tab.name}") {
                                 Box(Modifier.onFocusChanged { if (it.hasFocus) activePeopleTab = entry.tab }) {
                                     peopleSection(
                                         entry.tab,
@@ -3325,12 +3350,12 @@ private fun MetaDetailsContent(
                             }
                         }
                 } else {
-                    item(key = "cast_or_more_like", contentType = "horizontal_row") { peopleSection(null, null, false) }
+                    rowItem(rowsBuilt, key = "cast_or_more_like", contentType = "horizontal_row") { peopleSection(null, null, false) }
                 }
             }
 
             if (cinema) {
-                item(key = "how_to_watch", contentType = "panel") {
+                rowItem(rowsBuilt, key = "how_to_watch", contentType = "panel") {
                     CinemaHowToWatch(
                         meta = meta,
                         season = heroVideo?.season ?: selectedSeason.takeIf { isSeries },
@@ -3342,7 +3367,7 @@ private fun MetaDetailsContent(
 
             // Collection as separate section when there are too many tabs
             if (shouldSplitCollection && collection.isNotEmpty()) {
-                item(key = "collection_section", contentType = "horizontal_row") {
+                rowItem(rowsBuilt, key = "collection_section", contentType = "horizontal_row") {
                     CollectionSection(
                         items = collection,
                         listState = collectionListState,
@@ -3387,7 +3412,7 @@ private fun MetaDetailsContent(
             }
 
             if (shouldShowCommentsSection) {
-                item(key = "trakt_comments", contentType = "horizontal_row") {
+                rowItem(rowsBuilt, key = "trakt_comments", contentType = "horizontal_row") {
                     CommentsSection(
                         comments = comments,
                         commentsMode = commentsMode,
@@ -3422,7 +3447,7 @@ private fun MetaDetailsContent(
 
             if (isTvShow) {
                 if (meta.networks.isNotEmpty()) {
-                    item(key = "networks", contentType = "horizontal_row") {
+                    rowItem(rowsBuilt, key = "networks", contentType = "horizontal_row") {
                         CompanyLogosSection(
                             title = stringResource(R.string.detail_section_network),
                             companies = meta.networks,
@@ -3452,7 +3477,7 @@ private fun MetaDetailsContent(
                 }
 
                 if (meta.productionCompanies.isNotEmpty()) {
-                    item(key = "production", contentType = "horizontal_row") {
+                    rowItem(rowsBuilt, key = "production", contentType = "horizontal_row") {
                         CompanyLogosSection(
                             title = stringResource(R.string.detail_section_production),
                             companies = meta.productionCompanies,
@@ -3482,7 +3507,7 @@ private fun MetaDetailsContent(
                 }
             } else {
                 if (meta.productionCompanies.isNotEmpty()) {
-                    item(key = "production", contentType = "horizontal_row") {
+                    rowItem(rowsBuilt, key = "production", contentType = "horizontal_row") {
                         CompanyLogosSection(
                             title = stringResource(R.string.detail_section_production),
                             companies = meta.productionCompanies,
@@ -3512,7 +3537,7 @@ private fun MetaDetailsContent(
                 }
 
                 if (meta.networks.isNotEmpty()) {
-                    item(key = "networks", contentType = "horizontal_row") {
+                    rowItem(rowsBuilt, key = "networks", contentType = "horizontal_row") {
                         CompanyLogosSection(
                             title = stringResource(R.string.detail_section_network),
                             companies = meta.networks,
@@ -3542,7 +3567,7 @@ private fun MetaDetailsContent(
                 }
             }
             if (cinema) {
-                item(key = "about", contentType = "about") {
+                rowItem(rowsBuilt, key = "about", contentType = "about") {
                     CinemaAbout(
                         meta = meta,
                         runtime = remember(meta.runtime) { meta.runtime?.let(::formatRuntime) },
@@ -3731,6 +3756,22 @@ private fun PlaybackHandoffBackdrop(backdropUrl: String?) {
             )
         }
     }
+}
+
+/** How long the rows wait for the page's words, should those never say that they are in. */
+private const val ROWS_HELD_AT_MOST_MS = 800L
+
+/** Taller than any screen, so that nothing after a row that is still to come is made either. */
+private val HeldRowHeight = 2000.dp
+
+/** An item of the page below its hero, which is only made once the rows are [built]. */
+private fun androidx.compose.foundation.lazy.LazyListScope.rowItem(
+    built: State<Boolean>,
+    key: Any,
+    contentType: Any,
+    content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit
+) = item(key = key, contentType = contentType) {
+    if (built.value) content() else Spacer(Modifier.height(HeldRowHeight))
 }
 
 /**

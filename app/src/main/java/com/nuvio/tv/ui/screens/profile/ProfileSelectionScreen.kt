@@ -2,7 +2,11 @@ package com.nuvio.tv.ui.screens.profile
 
 import androidx.compose.ui.graphics.ColorProducer
 import com.nuvio.tv.ui.components.animatedBorder
+import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedOutline
+import com.nuvio.tv.ui.components.animatedScale
 import com.nuvio.tv.ui.components.animatedSize
+import com.nuvio.tv.ui.components.animatedWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.draw.drawBehind
 import androidx.tv.material3.MaterialTheme
@@ -42,7 +46,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -2202,18 +2205,17 @@ private fun ProfilePinOverlay(
     val isErrorState = !resolvedErrorMessage.isNullOrEmpty()
     val mismatchMessage = stringResource(R.string.profile_pin_overlay_mismatch)
     val shouldUseCompactLayout = keyboardState.isVisible
+    // The sizes below are read only where they are laid out. The text is set in the size it is going
+    // to have, and scaled until it is there.
+    val settledHeaderFontSize = if (shouldUseCompactLayout) 28f else 42f
+    val settledSupportFontSize = if (shouldUseCompactLayout) 16f else 18f
     val headerFontSize by animateFloatAsState(
-        targetValue = if (shouldUseCompactLayout) 28f else 42f,
+        targetValue = settledHeaderFontSize,
         animationSpec = tween(NuvioMotion.tokens.durations.fast),
         label = "pinHeaderFontSize"
     )
-    val headerLineHeight by animateFloatAsState(
-        targetValue = if (shouldUseCompactLayout) 34f else 48f,
-        animationSpec = tween(NuvioMotion.tokens.durations.fast),
-        label = "pinHeaderLineHeight"
-    )
     val supportFontSize by animateFloatAsState(
-        targetValue = if (shouldUseCompactLayout) 16f else 18f,
+        targetValue = settledSupportFontSize,
         animationSpec = tween(NuvioMotion.tokens.durations.fast),
         label = "pinSupportFontSize"
     )
@@ -2388,20 +2390,21 @@ private fun ProfilePinOverlay(
             verticalArrangement = if (shouldUseCompactLayout) Arrangement.Top else Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(topPadding))
+            Spacer(modifier = Modifier.animatedHeight { topPadding })
 
-            Spacer(modifier = Modifier.height(headingGap))
+            Spacer(modifier = Modifier.animatedHeight { headingGap })
 
             Text(
                 text = headingText,
+                modifier = Modifier.animatedScale { headerFontSize / settledHeaderFontSize },
                 color = NuvioTheme.colors.TextPrimary,
-                fontSize = headerFontSize.sp,
-                lineHeight = headerLineHeight.sp,
+                fontSize = settledHeaderFontSize.sp,
+                lineHeight = if (shouldUseCompactLayout) 34.sp else 48.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(boxesGap))
+            Spacer(modifier = Modifier.animatedHeight { boxesGap })
 
             ProfilePinBoxes(
                 value = pin,
@@ -2415,15 +2418,16 @@ private fun ProfilePinOverlay(
                 }
             )
 
-            Spacer(modifier = Modifier.height(supportGap))
+            Spacer(modifier = Modifier.animatedHeight { supportGap })
 
             Text(
                 text = supportText,
                 modifier = Modifier
+                    .animatedScale { supportFontSize / settledSupportFontSize }
                     .widthIn(max = ProfileSelectionSpacing.PinSupportMaxWidth)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 color = supportTextColor,
-                fontSize = supportFontSize.sp,
+                fontSize = settledSupportFontSize.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 lineHeight = 24.sp
@@ -2446,7 +2450,7 @@ private fun ProfilePinOverlay(
                 )
             }
 
-            Spacer(modifier = Modifier.height(backHintGap))
+            Spacer(modifier = Modifier.animatedHeight { backHintGap })
 
             Text(
                 text = stringResource(R.string.profile_pin_overlay_back_hint),
@@ -2523,10 +2527,10 @@ private fun ProfilePinBoxes(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(boxGap),
         verticalAlignment = Alignment.CenterVertically
     ) {
         repeat(ProfilePinLength) { index ->
+            if (index > 0) Spacer(modifier = Modifier.animatedWidth { boxGap })
             val isFilled = index < value.length
             val isActive = index == value.length.coerceAtMost(ProfilePinLength - 1) &&
                 value.length < ProfilePinLength &&
@@ -2557,19 +2561,18 @@ private fun ProfilePinBoxes(
                 animationSpec = tween(140),
                 label = "pinBoxBorderWidth"
             )
+            val activeBrush = if (isActive && !isErrorState) NuvioTheme.focusRing.brush() else null
+            val cornerRadius = NuvioTheme.radii.xxs
 
             Box(
                 modifier = Modifier
-                    .size(boxSize)
+                    .animatedSize { boxSize }
                     .clip(RoundedCornerShape(NuvioTheme.radii.xxs))
-                    .background(backgroundColor)
-                    .border(
-                        border = if (isActive && !isErrorState) {
-                            NuvioTheme.focusRing.border(borderWidth)
-                        } else {
-                            BorderStroke(borderWidth, borderColor)
-                        },
-                        shape = RoundedCornerShape(NuvioTheme.radii.xxs)
+                    .drawBehind { drawRect(backgroundColor) }
+                    .animatedOutline(
+                        width = { borderWidth },
+                        brush = { activeBrush ?: SolidColor(borderColor) },
+                        radius = { cornerRadius.toPx() }
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -2577,7 +2580,7 @@ private fun ProfilePinBoxes(
                     isFilled -> {
                         Box(
                             modifier = Modifier
-                                .size(dotSize)
+                                .animatedSize { dotSize }
                                 .clip(CircleShape)
                                 .background(Color.White)
                         )
@@ -2587,7 +2590,7 @@ private fun ProfilePinBoxes(
                         Box(
                             modifier = Modifier
                                 .width(NuvioTheme.spacing.xxs)
-                                .height(activeCursorHeight)
+                                .animatedHeight { activeCursorHeight }
                                 .graphicsLayer { alpha = cursorAlpha() }
                                 .background(Color.White)
                         )
@@ -2631,19 +2634,18 @@ private fun ProfileNameField(
         animationSpec = tween(120),
         label = "profileNameBorderWidth"
     )
+    val borderColor = NuvioTheme.colors.Border
+    val borderBrush = if (isFocused) NuvioTheme.focusRing.brush() else SolidColor(borderColor)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(ProfileSelectionSpacing.EditorFieldRadius))
-            .background(backgroundColor)
-            .border(
-                border = if (isFocused) {
-                    NuvioTheme.focusRing.border(borderWidth)
-                } else {
-                    BorderStroke(borderWidth, NuvioTheme.colors.Border)
-                },
-                shape = RoundedCornerShape(ProfileSelectionSpacing.EditorFieldRadius)
+            .drawBehind { drawRect(backgroundColor) }
+            .animatedOutline(
+                width = { borderWidth },
+                brush = { borderBrush },
+                radius = { ProfileSelectionSpacing.EditorFieldRadius.toPx() }
             )
             .padding(horizontal = NuvioTheme.spacing.lg, vertical = 14.dp)
     ) {
@@ -2732,6 +2734,8 @@ private fun OverlayButton(
         animationSpec = tween(120),
         label = "btnBorderWidth"
     )
+    val focusBrush = if (isFocused && enabled) NuvioTheme.focusRing.brush() else null
+    val cornerRadius = NuvioTheme.radii.md
     val textColor = when {
         !enabled -> NuvioTheme.colors.TextSecondary
         isPrimary && isFocused -> NuvioTheme.colors.OnSecondaryVariant
@@ -2744,14 +2748,11 @@ private fun OverlayButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(NuvioTheme.radii.md))
-            .background(bgColor)
-            .border(
-                border = if (isFocused && enabled) {
-                    NuvioTheme.focusRing.border(borderWidth)
-                } else {
-                    BorderStroke(borderWidth, borderColor)
-                },
-                shape = RoundedCornerShape(NuvioTheme.radii.md)
+            .drawBehind { drawRect(bgColor) }
+            .animatedOutline(
+                width = { borderWidth },
+                brush = { focusBrush ?: SolidColor(borderColor) },
+                radius = { cornerRadius.toPx() }
             )
             .onFocusChanged { isFocused = it.isFocused }
             .cinemaFocusShape(RoundedCornerShape(NuvioTheme.radii.md))

@@ -1,9 +1,10 @@
 package com.nuvio.tv.ui.screens.detail
 
-import com.nuvio.tv.ui.components.animatedBottomPadding
-import com.nuvio.tv.ui.components.animatedFillWidth
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.TransformOrigin
 import com.nuvio.tv.ui.components.animatedMinHeight
-import com.nuvio.tv.ui.components.animatedHeight
+import com.nuvio.tv.ui.components.animatedHeightFromBottom
 import com.nuvio.tv.ui.v2.components.nuvioControlSurface
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 
@@ -204,19 +205,25 @@ fun HeroContentSection(
         }
     }
 
-    // Animate logo properties for trailer mode
+    // Animate logo properties for trailer mode. The logo is laid out in the size it ends up with and only
+    // drawn in the one on the way there: the column around it animates its own size, and would start that
+    // again for each frame in which the logo changes.
+    val settledLogoHeight = if (isTrailerPlaying) 76.dp else 136.dp
+    val settledLogoPadding = if (isTrailerPlaying) NuvioTheme.spacing.xl else NuvioTheme.spacing.lg
+    val settledLogoWidth = if (isTrailerPlaying) 0.32f else 0.52f
+    val logoStartEdge = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else 0f
     val logoHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) 76.dp else 136.dp,
+        targetValue = settledLogoHeight,
         animationSpec = tween(600),
         label = "logoHeight"
     )
     val logoBottomPadding by animateDpAsState(
-        targetValue = if (isTrailerPlaying) NuvioTheme.spacing.xl else NuvioTheme.spacing.lg,
+        targetValue = settledLogoPadding,
         animationSpec = tween(600),
         label = "logoPadding"
     )
     val logoMaxWidth by animateFloatAsState(
-        targetValue = if (isTrailerPlaying) 0.32f else 0.52f,
+        targetValue = settledLogoWidth,
         animationSpec = tween(600),
         label = "logoWidth"
     )
@@ -225,8 +232,9 @@ fun HeroContentSection(
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val page = LocalCinemaPage.current
     val heroRest = if (cinema) screenHeight - CinemaDetailSize.HeroShort else 540.dp
+    val settledHeroHeight = if (isTrailerPlaying) maxOf(540.dp, screenHeight) else heroRest
     val heroHeight by animateDpAsState(
-        targetValue = if (isTrailerPlaying) maxOf(540.dp, screenHeight) else heroRest,
+        targetValue = settledHeroHeight,
         animationSpec = tween(600),
         label = "heroHeight"
     )
@@ -235,7 +243,13 @@ fun HeroContentSection(
             .fillMaxWidth()
             // A minimum, not a fixed height: a long tagline or synopsis grows the hero instead
             // of squeezing the meta row at its bottom (the age/status badge got clipped).
-            .then(if (cinema) Modifier.animatedHeight { heroHeight } else Modifier.animatedMinHeight { heroHeight })
+            .then(
+                if (cinema) {
+                    Modifier.animatedHeightFromBottom(settledHeroHeight) { heroHeight }
+                } else {
+                    Modifier.animatedMinHeight { heroHeight }
+                }
+            )
             .then(
                 if (page == null) Modifier else Modifier.graphicsLayer {
                     // In by the card's own margin while the page is a card, and gone once the rows are up.
@@ -271,14 +285,25 @@ fun HeroContentSection(
                         .then(
                             if (cinema) {
                                 Modifier
-                                    .then(if (isTrailerPlaying) Modifier.animatedBottomPadding { logoBottomPadding } else Modifier.padding(bottom = 14.dp))
+                                    .padding(bottom = if (isTrailerPlaying) NuvioTheme.spacing.xl else 14.dp)
                                     .height(if (isTrailerPlaying) 80.dp else 110.dp)
                                     .width(if (isTrailerPlaying) 300.dp else 420.dp)
                             } else {
                                 Modifier
-                                    .animatedHeight { logoHeight }
-                                    .animatedFillWidth { logoMaxWidth }
-                                    .animatedBottomPadding { logoBottomPadding }
+                                    .height(settledLogoHeight)
+                                    .fillMaxWidth(settledLogoWidth)
+                                    .padding(bottom = settledLogoPadding)
+                                    .graphicsLayer {
+                                        val shown = Size(
+                                            size.width * logoMaxWidth / settledLogoWidth,
+                                            (logoHeight - logoBottomPadding).toPx()
+                                        )
+                                        val scale = logoScale(settled = size, shown = shown, intrinsic = logoIntrinsicSize)
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationY = (shown.height - size.height) / 2f
+                                        transformOrigin = TransformOrigin(logoStartEdge, 0.5f)
+                                    }
                             }
                         )
                         .onSizeChanged { logoBoxSize = it },
@@ -652,6 +677,14 @@ private fun TrailerSoundPill(muted: Boolean) {
             color = CinemaTokens.TextOnLight
         )
     }
+}
+
+/** How much larger the logo is in a box of [shown] than in the one it is laid out in, [settled]. */
+private fun logoScale(settled: Size, shown: Size, intrinsic: Size): Float {
+    if (intrinsic.isUnspecified || intrinsic.width <= 0f || intrinsic.height <= 0f) return 1f
+    if (settled.width <= 0f || settled.height <= 0f) return 1f
+    fun fit(box: Size) = minOf(box.width / intrinsic.width, box.height / intrinsic.height)
+    return fit(shown) / fit(settled)
 }
 
 /** Width of a ContentScale.Fit image as drawn in [box]; the box's width until the image is known. */
