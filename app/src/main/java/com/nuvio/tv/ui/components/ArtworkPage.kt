@@ -110,7 +110,9 @@ internal fun ArtworkPage(
     livingBackground: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val source = rememberLiquidGlassSource(shared = PageGlass)
+    // Sharing one blur of all the page pays off while that stays as it is. With something moving on it, that would be
+    // all of the page blurred in every frame for a few pills, so each blurs just what lies behind it.
+    val source = rememberLiquidGlassSource(shared = PageGlass.takeUnless { livingBackground })
     val still = remember(source, livingBackground) {
         if (source == null || livingBackground) null else StillGlass()
     }

@@ -6,6 +6,7 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.artworkAround
 import com.nuvio.tv.ui.components.focusBackdropUrl
 import com.nuvio.tv.ui.components.ArtworkPage
+import com.nuvio.tv.ui.glass.keptSoft
 import com.nuvio.tv.ui.theme.CinemaGlyphs
 import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.screens.library.LibraryPoster
@@ -38,8 +39,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import com.nuvio.tv.ui.theme.CinemaDevice
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -197,6 +196,8 @@ private fun DiscoverFocusBackdrop(items: List<MetaPreview>, focusedItemIndex: ()
     val title = items.getOrNull(index)
     com.nuvio.tv.ui.components.CinemaFocusBackdrop(
         url = title?.focusBackdropUrl() ?: HeroBackdropState.fallbackArtwork,
+        // The wall moves in front of it all the time.
+        modifier = Modifier.keptSoft(),
         poster = title?.poster,
         nearby = remember(items, index) { items.artworkAround(index) { it.focusBackdropUrl() } }
     )
@@ -210,7 +211,6 @@ private fun DiscoverPosterWall(
     gridState: LazyGridState,
     showsTitle: Boolean
 ) {
-    val context = LocalContext.current
     val posters = rememberPosterWallPosters(
         selection = filterKey,
         items = uiState.discoverResults,
@@ -218,7 +218,6 @@ private fun DiscoverPosterWall(
     )
     PosterWall(
         posters = posters,
-        lightweight = CinemaDevice.isLowEnd(context),
         pageScrolling = remember(gridState) { { gridState.isScrollInProgress } },
         modifier = Modifier
             .fillMaxWidth()
