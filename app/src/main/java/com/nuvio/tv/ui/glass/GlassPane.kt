@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.glass
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -178,6 +179,7 @@ internal class GlassPaneNode(
 
     /** Draws the pane again if it has come to lie over another part of the source. */
     fun onMoved() {
+        if (Snapshot.withoutReadObservation { source.hidden }) return
         val at = coordinates?.let { own -> source.areas.firstOrNull()?.placeOf(own) } ?: return
         if (at.isSpecified && drawnAt.isSpecified && (at - drawnAt).getDistanceSquared() < StillEnough) return
         invalidateDraw()
@@ -189,6 +191,11 @@ internal class GlassPaneNode(
     }
 
     private fun DrawScope.drawGlass() {
+        // Read before anything else, for the pane to be drawn again once it can be seen.
+        if (source.hidden) {
+            drawnAt = Offset.Unspecified
+            return
+        }
         val own = coordinates ?: return
         val share = strength().coerceIn(0f, 1f)
         // Read here, and not just where the layers are made, for another one to have the pane drawn again.

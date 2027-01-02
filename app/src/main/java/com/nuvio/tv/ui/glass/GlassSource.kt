@@ -67,6 +67,9 @@ internal class GlassSource(
 
     internal val panes = ArrayList<GlassPaneNode>(4)
 
+    /** Set while none of the panes can be seen. They aren't drawn then, nor drawn again as they move. */
+    var hidden by mutableStateOf(false)
+
     internal val isReady: Boolean get() = areas.any { it.layer != null }
 
     /** An area moved, or there are others. */

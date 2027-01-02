@@ -154,6 +154,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
 private enum class RestoreTarget {
@@ -1605,7 +1606,12 @@ private fun MetaDetailsContent(
     }
     // Each list gets its own state and prefetch strategy: these used to share one strategy
     // instance, whose per-list bookkeeping made the lists cancel and skip each other's prefetches.
-    val listState = com.nuvio.tv.ui.components.rememberRowsListState()
+    // Under a hero that fills the screen, as on the Cinema home: the next row is there before it is scrolled to.
+    val listState = if (cinema) {
+        com.nuvio.tv.ui.components.rememberHomeRowsListState()
+    } else {
+        com.nuvio.tv.ui.components.rememberRowsListState()
+    }
     val castRowListState = com.nuvio.tv.ui.components.rememberCardRowState()
     val crewRowListState = com.nuvio.tv.ui.components.rememberCardRowState()
     val moreLikeThisListState = com.nuvio.tv.ui.components.rememberCardRowState()
@@ -1625,9 +1631,10 @@ private fun MetaDetailsContent(
     var savedRestoreScrollOffset by rememberSaveable(meta.id) { mutableIntStateOf(0) }
     var pinnedPageIndex by remember { mutableIntStateOf(-1) }
     var pinnedPageOffset by remember { mutableIntStateOf(0) }
-    var detailFastScrolling by remember { mutableStateOf(false) }
+    // Neither this nor the last key is read while composing, which would be all of the page for every press.
+    val detailFastScrollingState = remember { mutableStateOf(false) }
+    var detailFastScrolling by detailFastScrollingState
     var detailFastScrollToken by remember { mutableIntStateOf(0) }
-    val detailFastScrollingState = rememberUpdatedState(detailFastScrolling)
     // Suppress auto-scroll when hero buttons get focus
     val heroNoScrollResponder = remember {
         object : BringIntoViewResponder {
@@ -1697,7 +1704,7 @@ private fun MetaDetailsContent(
     }
     // The rows wait until the hero is on screen and its words are in: made together with it, they would
     // hold that up. Saved, as a page returned to needs them at once to give a card its focus back.
-    val rowsBuilt = rememberSaveable { mutableStateOf(detailReturnEpisodeFocusRequest != null) }
+    val rowsBuilt = rememberSaveable { mutableStateOf(detailReturnEpisodeFocusRequest?.season != null) }
     val wordsIn = com.nuvio.tv.ui.navigation.LocalCardInfo.current
     LaunchedEffect(Unit) {
         if (rowsBuilt.value) return@LaunchedEffect
@@ -1760,7 +1767,7 @@ private fun MetaDetailsContent(
     }
     var lastDetailDpadKey by rememberSaveable(meta.id) { mutableIntStateOf(0) }
     val tapScroll = remember { DetailTapScroll() }
-    val episodeRowStayVerticalResponder = remember(lastDetailDpadKey, pendingRestoreType) {
+    val episodeRowStayVerticalResponder = remember(meta.id) {
         object : BringIntoViewResponder {
             override fun calculateRectForParent(localRect: Rect): Rect {
                 val stayVertical = pendingRestoreType == RestoreTarget.EPISODE ||
@@ -2144,23 +2151,36 @@ private fun MetaDetailsContent(
                 onScrolledTop()
             }
         }
-        LaunchedEffect(cinemaMotion?.framed) {
-            if (cinemaMotion?.framed == true && isScrolledPastHero) listState.scrollToItem(0)
+        LaunchedEffect(cinemaMotion) {
+            snapshotFlow { cinemaMotion?.framed == true }.collect { framed ->
+                if (framed && isScrolledPastHero) listState.scrollToItem(0)
+            }
         }
     }
 
     // The row peeking under a card waits for its pictures, so nothing flashes.
-    var rowsReady by remember { mutableStateOf(cinemaMotion == null) }
+    // Followed from here, as the card opens out at the press that scrolls: composing the page then held that up.
+    val rowsReady = remember { mutableStateOf(cinemaMotion == null) }
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(700)
-        rowsReady = true
+        delay(700)
+        rowsReady.value = true
     }
-    val peekHidden = cinemaMotion?.framed == true && !rowsReady
-    val belowHeroFade = animateFloatAsState(
-        targetValue = if (isTrailerPlaying || peekHidden) 0f else 1f,
-        animationSpec = tween(NuvioMotion.tokens.durations.overlay),
-        label = "belowHeroFade"
-    )
+    val trailerFillsPage = rememberUpdatedState(isTrailerPlaying)
+    val belowHeroFade = remember(cinemaMotion) {
+        val hidden = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            isTrailerPlaying || (cinemaMotion?.framed == true && !rowsReady.value)
+        }
+        Animatable(if (hidden) 0f else 1f)
+    }
+    LaunchedEffect(belowHeroFade, cinemaMotion) {
+        snapshotFlow { trailerFillsPage.value || (cinemaMotion?.framed == true && !rowsReady.value) }
+            .collectLatest { hidden ->
+                val target = if (hidden) 0f else 1f
+                if (belowHeroFade.value != target) {
+                    belowHeroFade.animateTo(target, tween(NuvioMotion.tokens.durations.overlay))
+                }
+            }
+    }
     // It goes as a slide starts. Only drawing reads this, so the page is not rebuilt for it.
     val belowHeroAlpha = remember(belowHeroFade, cinemaMotion) {
         derivedStateOf {
@@ -2692,6 +2712,12 @@ private fun MetaDetailsContent(
         rememberCinemaDetailSpec(detailFastScrollingState) { listState.canScrollBackward }
     } else null
     val buttonBackdrop = com.nuvio.tv.ui.components.rememberButtonBackdrop(cinema && !isTrailerPlaying && !isBackgroundTrailerPlaying)
+    if (buttonBackdrop != null && cinemaMotion != null) {
+        // The hero's buttons are gone once the rows are up, and with them goes their glass.
+        LaunchedEffect(buttonBackdrop, cinemaMotion) {
+            snapshotFlow { cinemaMotion.low.value >= 1f }.collect { buttonBackdrop.hidden = it }
+        }
+    }
     val contentBackgroundTrailerController = LocalBackgroundTrailerController.current
     Box(
         modifier = modifier
@@ -2722,13 +2748,18 @@ private fun MetaDetailsContent(
             onTrailerControlKey = onTrailerControlKey,
             onTrailerProgressChanged = onTrailerProgressChanged,
             onTrailerEnded = onTrailerEnded,
-            scrolledPastHero = { isScrolledPastHero },
+            // Cinema's artwork only needs it for a trailer, and isn't composed again in mid-scroll without one.
+            scrolledPastHero = {
+                (cinemaMotion == null || isTrailerPlaying || isBackgroundTrailerPlaying) && isScrolledPastHero
+            },
             leftGradient = leftGradientBitmap,
             bottomGradient = bottomGradientBitmap,
             motion = cinemaMotion,
             neighbours = neighbours,
             artworkUrl = backdropDataUrl,
         )
+        // Not in the backdrop, which the buttons' glass shows: that would be blurred again for each frame of this.
+        if (cinemaMotion != null) CinemaRowsBackdrop(backdropDataUrl, cinemaMotion)
 
         // Single scrollable column with hero + content
         CompositionLocalProvider(
@@ -3998,29 +4029,6 @@ private fun BackdropLayer(
                 drawCinemaCardShade(scrim, motion, 0, gradientAlphaState.value * (cardInfo?.value ?: 1f))
             })
             if (motion.framed && isBackgroundTrailerVisible && isTrailerRendered && !leaving) CinemaPressUpHint()
-            val rowsShown by remember(motion) { derivedStateOf { motion.low.value > 0f } }
-            val softContext = LocalContext.current
-            LaunchedEffect(artworkUrl) {
-                // Ready before the rows come up over it, but after everything seen first.
-                delay(600)
-                if (!artworkUrl.isNullOrBlank()) {
-                    softContext.imageLoader.enqueue(softBackdropRequest(softContext, artworkUrl, light = true))
-                }
-            }
-            if (rowsShown || isScrolledPastHero) {
-                val context = LocalContext.current
-                // A lighter blur, so the backdrop (AIOMetadata's while it is used everywhere) shows through.
-                val soft = remember(artworkUrl) { softBackdropRequest(context, artworkUrl, light = true) }
-                AsyncImage(
-                    model = soft,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = motion.low.value }
-                        .background(Color(0xFF0B0C0C))
-                )
-            }
         } else Box(
             modifier = Modifier
                 .fillMaxSize()

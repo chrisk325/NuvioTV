@@ -256,6 +256,8 @@ fun HeroContentSection(
                     // In a slide the words leave with their card.
                     translationX = 40.dp.toPx() * (1f - page.wide.value) - page.paging.value * framePitch(size.width)
                     alpha = (1f - page.low.value) * (1f - 2f * kotlin.math.abs(page.paging.value)).coerceAtLeast(0f)
+                    // The hero is as large as the screen, and would otherwise fade through a buffer of that size.
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 }
             ),
         verticalArrangement = Arrangement.Bottom
