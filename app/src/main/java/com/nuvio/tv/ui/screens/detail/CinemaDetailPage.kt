@@ -108,9 +108,14 @@ internal class CinemaPageMotion(
     val low: State<Float>,
     /** How far a neighbour has slid in: -1 previous, 1 next. */
     val paging: State<Float>,
-    /** While the page is a card its buttons do not look focused. */
-    val framed: Boolean
+    framed: State<Boolean>
 ) {
+    /**
+     * While the page is a card its buttons do not look focused. Read for itself: were there another motion for
+     * it, all of the page would be composed again at the press that opens the card.
+     */
+    val framed: Boolean by framed
+
     /** The blurred artwork round the card, which the loaded page takes over from the loading one. */
     var surround: ImageRequest? = null
 }
@@ -504,6 +509,8 @@ private class SoftBackdrop(
         )
         canvas.translate(w.toFloat(), 0f)
         canvas.drawRect(-w.toFloat(), 0f, w.toFloat(), h * 2f, paint)
+        // It covers all that is under it, and then needs no blending with that.
+        output.setHasAlpha(false)
         return output
     }
 }
@@ -517,6 +524,44 @@ internal fun softBackdropRequest(context: Context, url: String?, light: Boolean 
         .allowHardware(false)
         .transformations(if (light) SoftBackdrop.Light else SoftBackdrop.Strong)
         .build()
+
+/**
+ * The artwork behind the rows, lightly blurred, which comes up with them over the sharp one. It is there ahead of
+ * that, unseen: only its strength changes as the page scrolls.
+ */
+@Composable
+internal fun CinemaRowsBackdrop(artworkUrl: String?, motion: CinemaPageMotion) {
+    val context = LocalContext.current
+    // A lighter blur, so the backdrop (AIOMetadata's while it is used everywhere) shows through.
+    val request = remember(context, artworkUrl) { softBackdropRequest(context, artworkUrl, light = true) }
+    var ready by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(request, motion) {
+        // Ready before the rows come up, but after everything seen first.
+        kotlinx.coroutines.delay(600)
+        val picture = if (artworkUrl.isNullOrBlank()) null else context.imageLoader.execute(request).image
+        ready = true
+        val bitmap = (picture as? coil3.BitmapImage)?.bitmap ?: return@LaunchedEffect
+        // Handed to the GPU now, and again as the card opens, not in the first frame of the scroll.
+        androidx.compose.runtime.snapshotFlow { motion.framed }.collectLatest { bitmap.prepareToDraw() }
+    }
+    val rowsShown by remember(motion) { androidx.compose.runtime.derivedStateOf { motion.low.value > 0f } }
+    if (!ready && !rowsShown) return
+    var loaded by remember(request) { mutableStateOf(false) }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.FillBounds,
+        onSuccess = { loaded = true },
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = motion.low.value
+                // A single picture needs no screen-sized buffer to fade in.
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            }
+            .drawBehind { if (!loaded) drawRect(Color(0xFF0B0C0C)) }
+    )
+}
 
 /** Centres the pictures of the focused row; the hero and anything asking for nothing stay put. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -556,7 +601,11 @@ internal fun Modifier.cinemaRowAnchor(anchor: Dp, held: Boolean = false): Modifi
 
 /** Fades in as the rows come up over the artwork; used by the first row's title and the season list. */
 internal fun Modifier.showWhenLow(motion: CinemaPageMotion?): Modifier =
-    if (motion == null) this else graphicsLayer { alpha = motion.low.value }
+    if (motion == null) this else graphicsLayer {
+        alpha = motion.low.value
+        // Each thing drawn in it fades for itself, without a buffer for all of them.
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+    }
 
 /** A row of the page: its title, then the cards. */
 @Composable
@@ -949,8 +998,9 @@ internal fun rememberCinemaPageMotion(framed: Boolean, low: () -> Boolean, pagin
             .collectLatest { lowMotion.animateTo(if (it) 1f else 0f, tween(400)) }
     }
     val lowState = remember(lowMotion) { lowMotion.asState() }
-    return remember(framed, wide, lowState, paging) {
-        CinemaPageMotion(wide, lowState, paging.asState(), framed)
+    val framedState = androidx.compose.runtime.rememberUpdatedState(framed)
+    return remember(framedState, wide, lowState, paging) {
+        CinemaPageMotion(wide, lowState, paging.asState(), framedState)
     }
 }
 
