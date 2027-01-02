@@ -3,6 +3,8 @@ package com.nuvio.tv.ui.navigation
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
@@ -19,12 +21,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavBackStackEntry
@@ -36,19 +47,28 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.nuvio.tv.ui.screens.cast.CastDetailScreen
+import com.nuvio.tv.ui.screens.cast.CastDetailViewModel
 import java.util.WeakHashMap
+import kotlinx.coroutines.flow.first
 import com.nuvio.tv.ui.screens.detail.CinemaDetailLook
 import com.nuvio.tv.ui.screens.detail.CinemaShelf
+import com.nuvio.tv.ui.screens.detail.DetailsPrefetch
 import com.nuvio.tv.ui.screens.detail.MetaDetailsScreen
 import com.nuvio.tv.ui.screens.detail.rememberCinemaNeighbours
 import com.nuvio.tv.ui.screens.tmdb.TmdbEntityBrowseScreen
+import com.nuvio.tv.ui.screens.tmdb.TmdbEntityBrowseViewModel
+import com.nuvio.tv.ui.theme.LocalCinemaStyle
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 internal const val DETAIL_CHILD_IDLE = "detail_child_idle"
 
-internal val LocalDetailChildClosedEpoch = staticCompositionLocalOf { 0 }
+// Not static: all of the page beneath would be composed again in the first frame of a page opening and closing.
+internal val LocalDetailChildClosedEpoch = compositionLocalOf { 0 }
 
-internal val LocalDetailChildOverlayVisible = staticCompositionLocalOf { false }
+internal val LocalDetailChildOverlayVisible = compositionLocalOf { false }
+
+/** What opens from a title's page and is not a title itself. */
+private val PersonAndCompanyRoutes = setOf(Screen.CastDetail.route, Screen.TmdbEntityBrowse.route)
 
 private const val DETAIL_CHILD_MAX_NESTED_DEPTH = 8
 
@@ -76,6 +96,25 @@ internal fun DetailChildHost(
         showingChild ||
         (!childRoutesRestored && savedChildRoutes.isNotEmpty()) ||
         rebuildGate.isRebuilding
+
+    // A title grows out of its card here as it does anywhere else, and a person, a network or a studio likewise.
+    val grows = LocalCinemaStyle.current
+    val pageExpand = rememberStreamExpand(childNav, grows, PersonAndCompanyRoutes)
+    val titleExpand = rememberCardExpand(childNav, grows, pageExpand, fromAnyCard = true)
+    fun moves(from: NavBackStackEntry, to: NavBackStackEntry): Boolean =
+        titleExpand.path?.connects(from, to) == true || pageExpand.path?.connects(from, to) == true
+
+    val idleEntry = childBackStack.firstOrNull { it.destination.route == DETAIL_CHILD_IDLE }?.id
+    // The one that is on its way back into its card is still on screen when it is off the stack.
+    val visibleChildren by childNav.visibleEntries.collectAsState()
+    val childOnScreen = overlayVisible || visibleChildren.any { it.destination.route != DETAIL_CHILD_IDLE }
+    fun growsHere(expand: CardExpand): Boolean =
+        idleEntry != null && expand.path?.source == idleEntry && (expand.grown?.value ?: 0f) < 1f
+    // Read for each frame: the page beneath is painted until what opened from it covers all of it.
+    val pageShows = { !overlayVisible || growsHere(titleExpand) || growsHere(pageExpand) }
+    val opening = {
+        listOf(titleExpand, pageExpand).any { !it.closing && (it.grown?.value ?: 1f) < OPENED }
+    }
 
     DisposableEffect(childNav) {
         nestedDetailRebuildGates[childNav] = rebuildGate
@@ -118,9 +157,12 @@ internal fun DetailChildHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .underCard(titleExpand, idleEntry.orEmpty())
                     .drawWithContent {
-                        if (!overlayVisible) drawContent()
+                        if (pageShows()) drawContent()
                     }
+                    // What was pressed keeps the focus until the page it opens is there to take it.
+                    .onPreviewKeyEvent { overlayVisible && it.opensSomething() }
                     .focusRestorer()
                     .focusGroup()
                     .focusProperties {
@@ -133,10 +175,11 @@ internal fun DetailChildHost(
             }
         }
         if (overlayVisible) {
+            val background = NuvioTheme.colors.Background
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(NuvioTheme.colors.Background)
+                    .drawBehind { if (!pageShows()) drawRect(background) }
             )
         }
         // The card the page beneath grew out of is not this one's.
@@ -144,11 +187,16 @@ internal fun DetailChildHost(
             NavHost(
                 navController = childNav,
                 startDestination = DETAIL_CHILD_IDLE,
-                modifier = if (overlayVisible) Modifier.fillMaxSize() else Modifier.size(0.dp),
+                modifier = (if (childOnScreen) Modifier.fillMaxSize() else Modifier.size(0.dp))
+                    .onPreviewKeyEvent { opening() && it.opensSomething() }
+                    // A page that is leaving must not catch the focus on its way.
+                    .focusProperties { onEnter = { if (!overlayVisible) cancelFocusChange() } }
+                    .focusGroup(),
+                // Those that grow out of a card move themselves.
                 enterTransition = { EnterTransition.None },
-                exitTransition = { ExitTransition.None },
+                exitTransition = { if (moves(initialState, targetState)) CardShelfExit else ExitTransition.None },
                 popEnterTransition = { EnterTransition.None },
-                popExitTransition = { ExitTransition.None }
+                popExitTransition = { if (moves(initialState, targetState)) CardPageHold else ExitTransition.None }
             ) {
                 composable(DETAIL_CHILD_IDLE) {}
                 composable(
@@ -161,14 +209,22 @@ internal fun DetailChildHost(
                             defaultValue = false
                         }
                     )
-                ) {
-                    Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
+                ) { entry ->
+                    // Made at once, so that it loads while the page grows.
+                    val viewModel: CastDetailViewModel = hiltViewModel()
+                    val path = pageExpand.path?.takeIf { it.detail == entry.id }
+                    Box(Modifier.fillMaxSize().underCard(titleExpand, entry.id)) {
+                    StreamTransition(pageExpand, path) { settled ->
+                    GrownPage(grows = path != null, settled = settled) {
                         CastDetailScreen(
+                            viewModel = viewModel,
                             onBackPress = { childNav.popBackStack() },
                             onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                                 childNav.navigateNestedDetail(itemId, itemType, addonBaseUrl)
                             }
                         )
+                    }
+                    }
                     }
                 }
                 composable(
@@ -182,14 +238,21 @@ internal fun DetailChildHost(
                             defaultValue = "tv"
                         }
                     )
-                ) {
-                    Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
+                ) { entry ->
+                    val viewModel: TmdbEntityBrowseViewModel = hiltViewModel()
+                    val path = pageExpand.path?.takeIf { it.detail == entry.id }
+                    Box(Modifier.fillMaxSize().underCard(titleExpand, entry.id)) {
+                    StreamTransition(pageExpand, path) { settled ->
+                    GrownPage(grows = path != null, settled = settled) {
                         TmdbEntityBrowseScreen(
+                            viewModel = viewModel,
                             onBackPress = { childNav.popBackStack() },
                             onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                                 childNav.navigateNestedDetail(itemId, itemType, addonBaseUrl)
                             }
                         )
+                    }
+                    }
                     }
                 }
                 composable(
@@ -235,6 +298,13 @@ internal fun DetailChildHost(
                     )
                 ) { nestedEntry ->
                     val nestedArgs = nestedEntry.arguments
+                    val path = titleExpand.path?.takeIf { it.detail == nestedEntry.id }
+                    Box(Modifier.fillMaxSize().underCard(titleExpand, nestedEntry.id)) {
+                    CardTransition(
+                        titleExpand, path, titleExpand.tint,
+                        titleExpand.art.takeIf { titleExpand.artFor == path?.detail },
+                        titleExpand.poster?.takeIf { it.first == path?.source }?.second
+                    ) {
                     val nestedNeighbours = rememberCinemaNeighbours(nestedEntry.id, nestedArgs?.getString("itemId"))
                     CinemaDetailLook {
                     Box(modifier = Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
@@ -290,9 +360,35 @@ internal fun DetailChildHost(
                     )
                     }
                     }
+                    }
+                    }
                 }
             }
         }
+    }
+}
+
+/** How far a page has grown when it is built and takes the focus. */
+private const val OPENED = 0.999f
+
+/** A press that would open something else or move the focus. Back is never held up. */
+private fun KeyEvent.opensSomething(): Boolean =
+    type == KeyEventType.KeyDown && key != Key.Back && key != Key.Escape
+
+/**
+ * A page that [grows] out of a card: a plain one on the way, whose [content] is built and fades in once it has
+ * [settled], as it is too much to build while that moves. Any other page is there at once.
+ */
+@Composable
+private fun GrownPage(grows: Boolean, settled: () -> Boolean, content: @Composable () -> Unit) {
+    var built by rememberSaveable { mutableStateOf(!grows) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { settled() }.first { it }
+        built = true
+    }
+    val shown = animateFloatAsState(if (built) 1f else 0f, tween(180), label = "grownPage")
+    Box(Modifier.fillMaxSize().background(NuvioTheme.colors.Background)) {
+        if (built) Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) { content() }
     }
 }
 
@@ -344,6 +440,8 @@ internal fun NavHostController.navigateNestedDetail(
     itemType: String,
     addonBaseUrl: String? = null
 ) {
+    // On its way while the page grows, which is only built after that.
+    CinemaShelf.titleOf(itemId)?.let(DetailsPrefetch::prefetch)
     val route = Screen.Detail.createRoute(itemId, itemType, addonBaseUrl)
     val detailCount = currentBackStack.value.count { it.destination.route == Screen.Detail.route }
     if (detailCount < DETAIL_CHILD_MAX_NESTED_DEPTH) {

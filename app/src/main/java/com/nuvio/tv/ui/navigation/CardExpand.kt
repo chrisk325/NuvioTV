@@ -235,7 +235,13 @@ private fun average(bitmap: Bitmap): Int {
 
 /** Capture before focus moves. Each detail entry owns its return path, even through playback. */
 @Composable
-internal fun rememberCardExpand(navController: NavHostController, enabled: Boolean, streams: CardExpand? = null): CardExpand {
+internal fun rememberCardExpand(
+    navController: NavHostController,
+    enabled: Boolean,
+    streams: CardExpand? = null,
+    /** Titles also open out of cards that are not Cinema's own, as on the page of a person or a network. */
+    fromAnyCard: Boolean = false
+): CardExpand {
     val expand = remember(navController, enabled, streams) { CardExpand(streams) }
     val view = LocalView.current
     DisposableEffect(expand) {
@@ -262,6 +268,7 @@ internal fun rememberCardExpand(navController: NavHostController, enabled: Boole
                 !ServerCatalog.isCollection(args?.getString("itemId"), args?.getString("itemType"))
             ) {
                 val pressed = CinemaMenuAnchor.current()?.takeIf { it.hasFocus }
+                    ?: if (fromAnyCard) CinemaMenuAnchor.heldIn(view.activityRoot()) else null
                 val card = pressed?.windowBounds()?.takeUnless { it.isEmpty }
                 if (card != null) anchor = pressed
                 // The hero holds focus itself, so no card does while it opens a title.

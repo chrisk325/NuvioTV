@@ -54,6 +54,8 @@ private const val SOURCE = "stream.source"
 private const val BOUNDS = "stream.bounds"
 private const val CORNER = "stream.corner"
 
+private val StreamRoutes = setOf(Screen.Stream.route)
+
 /** Between these the streams page turns into what was pressed, or comes out of it. */
 private const val FACE_GONE = 0.45f
 private const val FACE_WHOLE = 0.08f
@@ -68,7 +70,12 @@ private const val PILL_ASPECT = 1.6f
  * geometry and timing.
  */
 @Composable
-internal fun rememberStreamExpand(navController: NavHostController, enabled: Boolean): CardExpand {
+internal fun rememberStreamExpand(
+    navController: NavHostController,
+    enabled: Boolean,
+    /** The pages that open this way. */
+    routes: Set<String> = StreamRoutes
+): CardExpand {
     val expand = remember(navController, enabled) { CardExpand() }
     val view = LocalView.current
     DisposableEffect(expand) {
@@ -84,7 +91,7 @@ internal fun rememberStreamExpand(navController: NavHostController, enabled: Boo
             // None while a stream plays: the page then stays as it is under the player.
             expand.path = returning
             if (returning != null) CinemaCardRest.until = SystemClock.uptimeMillis() + 350
-            if (!enabled || destination.route != Screen.Stream.route) return@OnDestinationChangedListener
+            if (!enabled || destination.route !in routes) return@OnDestinationChangedListener
             val saved = entry.savedStateHandle
             val below = controller.previousBackStackEntry
             val pushing = from != null && below?.id == from &&
@@ -129,7 +136,7 @@ internal fun rememberStreamExpand(navController: NavHostController, enabled: Boo
     return expand
 }
 
-private fun View.activityRoot(): View? {
+internal fun View.activityRoot(): View? {
     var context = context
     while (context !is Activity && context is ContextWrapper) context = context.baseContext
     return (context as? Activity)?.window?.peekDecorView()
