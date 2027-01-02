@@ -682,7 +682,7 @@ internal fun MetaDetailsScreen(
             .drawBehind {
                 val ownTrailerRendering = (uiState.isTrailerPlaying || uiState.isBackgroundTrailerPlaying) &&
                     rootBackgroundTrailerController?.isRendering(uiState.trailerUrl) == true
-                if (!ownTrailerRendering) drawRect(rootBackgroundColor)
+                if (!ownTrailerRendering && cinemaMotion?.rowsCover != true) drawRect(rootBackgroundColor)
             }
             .onPreviewKeyEvent { keyEvent ->
                 if (currentIsTrailerPlaying) {
@@ -1606,9 +1606,8 @@ private fun MetaDetailsContent(
     }
     // Each list gets its own state and prefetch strategy: these used to share one strategy
     // instance, whose per-list bookkeeping made the lists cancel and skip each other's prefetches.
-    // Under a hero that fills the screen, as on the Cinema home: the next row is there before it is scrolled to.
     val listState = if (cinema) {
-        com.nuvio.tv.ui.components.rememberHomeRowsListState()
+        com.nuvio.tv.ui.components.rememberDetailRowsListState()
     } else {
         com.nuvio.tv.ui.components.rememberRowsListState()
     }
@@ -3222,7 +3221,7 @@ private fun MetaDetailsContent(
                                     restorePersonId = if (!childOverlayVisible && restoreHere) pendingRestoreCastPersonId else null,
                                     restoreFocusToken = if (restoreHere) restoreFocusToken else 0,
                                     blockDefaultRestore = pendingRestoreType != null && !restoreHere,
-                                    lastFocusedPersonKey = if (isCrew) lastFocusedCrewKey else lastFocusedCastKey,
+                                    lastFocusedPersonKey = { if (isCrew) lastFocusedCrewKey else lastFocusedCastKey },
                                     onLastFocusedPersonKeyChange = {
                                         if (isCrew) lastFocusedCrewKey = it else lastFocusedCastKey = it
                                     },
@@ -3259,7 +3258,7 @@ private fun MetaDetailsContent(
                                     restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) pendingRestoreMoreLikeItemId else null,
                                     restoreFocusToken = if (pendingRestoreType == RestoreTarget.MORE_LIKE_THIS) restoreFocusToken else 0,
                                     blockDefaultRestore = pendingRestoreType != null && pendingRestoreType != RestoreTarget.MORE_LIKE_THIS,
-                                    lastFocusedItemId = lastFocusedMoreLikeItemId,
+                                    lastFocusedItemId = { lastFocusedMoreLikeItemId },
                                     onLastFocusedItemIdChange = { lastFocusedMoreLikeItemId = it },
                                     onRestoreFocusHandled = {
                                         clearPendingRestore()
@@ -3297,7 +3296,7 @@ private fun MetaDetailsContent(
                                     sectionFocusRequester = trailerSectionFocusRequester,
                                     restoreTrailerId = if (restoreSharedTrailerFocusToken > 0) selectedSharedTrailer?.playbackKey else null,
                                     restoreFocusToken = restoreSharedTrailerFocusToken,
-                                    lastFocusedTrailerId = lastFocusedTrailerId,
+                                    lastFocusedTrailerId = { lastFocusedTrailerId },
                                     onLastFocusedTrailerIdChange = { lastFocusedTrailerId = it },
                                     onRestoreFocusHandled = onSharedTrailerFocusRestored,
                                     windowResetKey = meta.id,
@@ -3321,7 +3320,7 @@ private fun MetaDetailsContent(
                                     restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COLLECTION) pendingRestoreCollectionItemId else null,
                                     restoreFocusToken = if (pendingRestoreType == RestoreTarget.COLLECTION) restoreFocusToken else 0,
                                     blockDefaultRestore = pendingRestoreType != null && pendingRestoreType != RestoreTarget.COLLECTION,
-                                    lastFocusedItemId = lastFocusedCollectionItemId,
+                                    lastFocusedItemId = { lastFocusedCollectionItemId },
                                     onLastFocusedItemIdChange = { lastFocusedCollectionItemId = it },
                                     onRestoreFocusHandled = {
                                         clearPendingRestore()
@@ -3421,7 +3420,7 @@ private fun MetaDetailsContent(
                         restoreItemId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COLLECTION) pendingRestoreCollectionItemId else null,
                         restoreFocusToken = if (pendingRestoreType == RestoreTarget.COLLECTION) restoreFocusToken else 0,
                         blockDefaultRestore = pendingRestoreType != null && pendingRestoreType != RestoreTarget.COLLECTION,
-                        lastFocusedItemId = lastFocusedCollectionItemId,
+                        lastFocusedItemId = { lastFocusedCollectionItemId },
                         onLastFocusedItemIdChange = { lastFocusedCollectionItemId = it },
                         onRestoreFocusHandled = {
                             clearPendingRestore()
@@ -3485,7 +3484,7 @@ private fun MetaDetailsContent(
                             listState = networkLogosListState,
                             restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
                             restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedNetworkCompanyId,
+                            lastFocusedCompanyId = { lastFocusedNetworkCompanyId },
                             onLastFocusedCompanyIdChange = { lastFocusedNetworkCompanyId = it },
                             onRestoreFocusHandled = { clearPendingRestore() },
                             onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
@@ -3515,7 +3514,7 @@ private fun MetaDetailsContent(
                             listState = productionLogosListState,
                             restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
                             restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedProductionCompanyId,
+                            lastFocusedCompanyId = { lastFocusedProductionCompanyId },
                             onLastFocusedCompanyIdChange = { lastFocusedProductionCompanyId = it },
                             onRestoreFocusHandled = { clearPendingRestore() },
                             onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
@@ -3545,7 +3544,7 @@ private fun MetaDetailsContent(
                             listState = productionLogosListState,
                             restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
                             restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedProductionCompanyId,
+                            lastFocusedCompanyId = { lastFocusedProductionCompanyId },
                             onLastFocusedCompanyIdChange = { lastFocusedProductionCompanyId = it },
                             onRestoreFocusHandled = { clearPendingRestore() },
                             onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
@@ -3575,7 +3574,7 @@ private fun MetaDetailsContent(
                             listState = networkLogosListState,
                             restoreCompanyId = if (!childOverlayVisible && pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) pendingRestoreCompanyId else null,
                             restoreFocusToken = if (pendingRestoreType == RestoreTarget.COMPANY_OR_NETWORK) restoreFocusToken else 0,
-                            lastFocusedCompanyId = lastFocusedNetworkCompanyId,
+                            lastFocusedCompanyId = { lastFocusedNetworkCompanyId },
                             onLastFocusedCompanyIdChange = { lastFocusedNetworkCompanyId = it },
                             onRestoreFocusHandled = { clearPendingRestore() },
                             onCompanyFocused = { overflow -> onCompanyRowFocused(overflow) },
@@ -3792,17 +3791,17 @@ private fun PlaybackHandoffBackdrop(backdropUrl: String?) {
 /** How long the rows wait for the page's words, should those never say that they are in. */
 private const val ROWS_HELD_AT_MOST_MS = 800L
 
-/** Taller than any screen, so that nothing after a row that is still to come is made either. */
-private val HeldRowHeight = 2000.dp
-
-/** An item of the page below its hero, which is only made once the rows are [built]. */
+/**
+ * An item of the page below its hero, which is only there once the rows are [built]. Until then the list has none
+ * of them, as it makes those ahead in idle time when it gets more items, and not when one of them changes.
+ */
 private fun androidx.compose.foundation.lazy.LazyListScope.rowItem(
     built: State<Boolean>,
     key: Any,
     contentType: Any,
     content: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit
-) = item(key = key, contentType = contentType) {
-    if (built.value) content() else Spacer(Modifier.height(HeldRowHeight))
+) {
+    if (built.value) item(key = key, contentType = contentType, content = content)
 }
 
 /**
@@ -3866,7 +3865,9 @@ private fun BackdropLayer(
         mutableStateOf(heroBackdropRequest != null)
     }
     val isBackgroundTrailerPaused =
-        isBackgroundTrailerPlaying && pauseBackgroundTrailerOnScroll && isScrolledPastHero
+        isBackgroundTrailerPlaying && isScrolledPastHero &&
+            // Cinema's rows hide all of it. Without its sound there is nothing left to play it for.
+            (pauseBackgroundTrailerOnScroll || (motion != null && isTrailerMuted))
     val isBackgroundTrailerVisible = isBackgroundTrailerPlaying && !isBackgroundTrailerPaused
     // Keep the backdrop until the trailer has a frame to show; the request alone can be many
     // seconds ahead of it while the stream is fetched and buffered.

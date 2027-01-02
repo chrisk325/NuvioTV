@@ -116,6 +116,12 @@ internal class CinemaPageMotion(
      */
     val framed: Boolean by framed
 
+    /** The blurred artwork behind the rows has been loaded. */
+    var rowsPicture by mutableStateOf(false)
+
+    /** That artwork hides all that is under it, which then needn't be painted. */
+    val rowsCover: Boolean get() = rowsPicture && low.value >= 1f
+
     /** The blurred artwork round the card, which the loaded page takes over from the loading one. */
     var surround: ImageRequest? = null
 }
@@ -467,8 +473,8 @@ private class SoftBackdrop(
 
     companion object {
         val Strong = SoftBackdrop(96, 54, 9, 0.62f, 0.72f, "cinemaSoftBackdrop1")
-        /** Behind the detail page's rows: a gentle blur that leaves the artwork easy to make out. */
-        val Light = SoftBackdrop(480, 270, 3, 0.8f, 0.3f, "cinemaSoftBackdropLight2", zoom = 1f)
+        /** Behind the detail page's rows: a faint blur that leaves the artwork easy to make out. */
+        val Light = SoftBackdrop(480, 270, 2, 0.8f, 0.3f, "cinemaSoftBackdropLight3", zoom = 1f)
     }
 
     override suspend fun transform(input: Bitmap, size: coil3.size.Size): Bitmap {
@@ -547,11 +553,15 @@ internal fun CinemaRowsBackdrop(artworkUrl: String?, motion: CinemaPageMotion) {
     val rowsShown by remember(motion) { androidx.compose.runtime.derivedStateOf { motion.low.value > 0f } }
     if (!ready && !rowsShown) return
     var loaded by remember(request) { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(request, motion) { onDispose { motion.rowsPicture = false } }
     AsyncImage(
         model = request,
         contentDescription = null,
         contentScale = ContentScale.FillBounds,
-        onSuccess = { loaded = true },
+        onSuccess = {
+            loaded = true
+            motion.rowsPicture = true
+        },
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -797,11 +807,7 @@ internal fun CinemaTextPanel(
     content: @Composable () -> Unit
 ) {
     val focused = remember { mutableStateOf(false) }
-    val selected = focused.value
-    val lift = animateFloatAsState(
-        if (selected) 1f else 0f,
-        CinemaTokens.cardFocus(selected), label = "textPanel"
-    )
+    val lift = rememberFocusMotion(1f, CinemaTokens::cardFocus) { focused.value }
     LightweightBoxCard(
         onClick = onClick,
         shape = RoundedCornerShape(if (episode) 10.dp else 15.dp),
