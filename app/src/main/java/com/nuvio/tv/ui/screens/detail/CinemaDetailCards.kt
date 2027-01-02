@@ -1,6 +1,5 @@
 package com.nuvio.tv.ui.screens.detail
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,11 +13,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -67,14 +72,15 @@ import com.nuvio.tv.ui.theme.CinemaTokens
 import com.nuvio.tv.ui.glass.BlurTransformation
 import com.nuvio.tv.ui.util.localizeEpisodeTitle
 import java.util.Locale
+import kotlinx.coroutines.flow.collectLatest
 
 private val EpisodeShape = RoundedCornerShape(10.dp)
 private val TimeStyle = cinemaText(10.5f, 13f)
 private val TimeShade = Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))
 
 @Composable
-private fun TimeLabel(text: String, focused: Boolean, modifier: Modifier) {
-    val ink = if (focused) Color.White else Color.White.copy(alpha = 0.72f)
+private fun TimeLabel(text: String, focused: () -> Boolean, modifier: Modifier) {
+    val ink = if (focused()) Color.White else Color.White.copy(alpha = 0.72f)
     Row(modifier, Arrangement.spacedBy(4.5.dp), Alignment.CenterVertically) {
         Icon(CinemaIcons.Play, null, tint = ink, modifier = Modifier.size(8.dp))
         if (text.isNotEmpty()) Text(text, style = TimeStyle, color = ink, maxLines = 1)
@@ -151,7 +157,7 @@ internal fun CinemaEpisode(
                 else -> episode.runtime?.takeIf { it > 0 }?.let { minutes(it.toLong()) }.orEmpty()
             }
             Column(Modifier.align(Alignment.BottomStart).padding(start = 9.dp, end = 9.dp, bottom = 7.dp)) {
-                TimeLabel(time, pictureFocused, Modifier)
+                TimeLabel(time, { pictureFocused }, Modifier)
                 if (started && progress != null) {
                     val played = progress.progressPercentage
                     Box(
@@ -172,10 +178,7 @@ internal fun CinemaEpisode(
         }
         // Keep the row height fixed. Only the actual description moves and
         // highlights, with clearance for the zoomed image or the zoomed text.
-        val active = pictureFocused || textFocused
-        val separation = animateFloatAsState(
-            if (active) 9f else 0f, CinemaTokens.cardFocus(active), label = "episodeSeparation"
-        )
+        val separation = rememberFocusMotion(9f, CinemaTokens::cardFocus) { pictureFocused || textFocused }
         Box(Modifier.size(CinemaDetailSize.EpisodeWidth, CinemaDetailSize.EpisodeTextHeight + 11.dp)) {
             CinemaTextPanel(
                 onClick = onOptions,
@@ -295,7 +298,7 @@ internal fun CinemaTrailer(
                 item.name, style = cinemaText(13f, 16f, FontWeight.SemiBold), color = Color.White,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
-            TimeLabel(item.releaseInfo.orEmpty(), focused, Modifier.padding(top = 3.dp))
+            TimeLabel(item.releaseInfo.orEmpty(), { focused }, Modifier.padding(top = 3.dp))
         }
     }
 }
@@ -312,7 +315,7 @@ internal fun CinemaPerson(
     val context = LocalContext.current
     val density = LocalDensity.current
     var focused by remember { mutableStateOf(false) }
-    val drop = animateFloatAsState(if (focused) 1f else 0f, CinemaTokens.cardLift, label = "personName")
+    val drop = rememberFocusMotion(1f, { CinemaTokens.cardLift }) { focused }
     val request = remember(member.photo, density) {
         val side = with(density) { CinemaDetailSize.Person.roundToPx() }
         cardArtRequest(context, member.photo, side, side)
@@ -354,14 +357,39 @@ internal fun CinemaPerson(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             if (!role.isNullOrBlank()) {
-                Text(
-                    role, style = cinemaText(12f, 15f),
-                    color = if (focused) Color.White else Color.White.copy(alpha = 0.5f),
-                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+                PersonRole(role) { focused }
             }
         }
     }
+}
+
+/** Looks for the focus itself, so that nothing else of the card is composed again for it. */
+@Composable
+private fun PersonRole(role: String, focused: () -> Boolean) = Text(
+    role, style = cinemaText(12f, 15f),
+    color = if (focused()) Color.White else Color.White.copy(alpha = 0.5f),
+    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis
+)
+
+/**
+ * From 0 to [lifted] while [focused] says so, and back. That is followed from here instead of being read by the
+ * card, which would be composed again each time the focus comes and goes.
+ */
+@Composable
+internal fun rememberFocusMotion(
+    lifted: Float,
+    spec: (Boolean) -> AnimationSpec<Float>,
+    focused: () -> Boolean
+): State<Float> {
+    val motion = remember { Animatable(0f) }
+    val latest = rememberUpdatedState(focused)
+    LaunchedEffect(motion) {
+        snapshotFlow { latest.value() }.collectLatest { now ->
+            val target = if (now) lifted else 0f
+            if (motion.value != target) motion.animateTo(target, spec(now))
+        }
+    }
+    return remember(motion) { motion.asState() }
 }
 
 /** Posters on the title page are the same size as on Home. */

@@ -150,6 +150,7 @@ fun CommentsSection(
     val commentsScrollResetKey = "${commentsMode.name}:${selectedEpisode?.id.orEmpty()}"
     val commentWindowIds = remember(comments) { comments.map { it.id.toString() } }
     val anchoredCommentId = listState.keepDetailRowWindow(
+        follow = true,
         itemIds = commentWindowIds,
         lazyKeyAt = { index -> comments.getOrNull(index)?.id },
         resetKey = "${windowResetKey.orEmpty()}:$commentsScrollResetKey"

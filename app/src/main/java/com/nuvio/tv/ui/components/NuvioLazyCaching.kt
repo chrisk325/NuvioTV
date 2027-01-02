@@ -42,6 +42,13 @@ object NuvioLazyCaching {
     internal val HomeRowsWindow: LazyLayoutCacheWindow =
         LazyLayoutCacheWindow(aheadFraction = 1.5f, behindFraction = 1f)
 
+    /**
+     * The rows of a title's page. There are only a few, so they are all made in the idle time after it has opened,
+     * with their pictures: scrolling then finds everything there, and nothing is made while it moves.
+     */
+    internal val DetailRowsWindow: LazyLayoutCacheWindow =
+        LazyLayoutCacheWindow(aheadFraction = 3f, behindFraction = 2f)
+
     /** Horizontal poster / card rows: about half a screen of cards prepared ahead. */
     internal val CardRowWindow: LazyLayoutCacheWindow =
         LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.25f)
@@ -88,6 +95,11 @@ fun rememberHomeRowsListState(
     initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
     initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
 )
+
+/** [rememberLazyListState] for the rows of a title's page, with [NuvioLazyCaching.DetailRowsWindow]. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberDetailRowsListState(): LazyListState = rememberLazyListState(cacheWindow = NuvioLazyCaching.DetailRowsWindow)
 
 /** [rememberLazyListState] for a list of plain rows, with [NuvioLazyCaching.PlainListWindow]. */
 @OptIn(ExperimentalFoundationApi::class)

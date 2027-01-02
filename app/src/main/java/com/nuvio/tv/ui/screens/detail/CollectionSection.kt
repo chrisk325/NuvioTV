@@ -57,7 +57,8 @@ fun CollectionSection(
     restoreItemId: String? = null,
     restoreFocusToken: Int = 0,
     blockDefaultRestore: Boolean = false,
-    lastFocusedItemId: String? = null,
+    /** Asked for when focus comes to the row, and not read while composing it. */
+    lastFocusedItemId: () -> String? = { null },
     onLastFocusedItemIdChange: (String) -> Unit = {},
     onRestoreFocusHandled: () -> Unit = {},
     onItemFocused: (MetaPreview) -> Unit = {},
@@ -80,12 +81,13 @@ fun CollectionSection(
     val firstItemFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    val lastFocusedRequester = remember(lastFocusedItemId, items, restoreItemId) {
+    val lastFocusedRequester: () -> FocusRequester = {
+        val last = lastFocusedItemId()
         when {
-            lastFocusedItemId == null -> firstItemFocusRequester
-            lastFocusedItemId == restoreItemId -> restoreFocusRequester
-            lastFocusedItemId == items.firstOrNull()?.id -> firstItemFocusRequester
-            else -> itemFocusRequesters.getOrPut(lastFocusedItemId) { FocusRequester() }
+            last == null -> firstItemFocusRequester
+            last == restoreItemId -> restoreFocusRequester
+            last == items.firstOrNull()?.id -> firstItemFocusRequester
+            else -> itemFocusRequesters.getOrPut(last) { FocusRequester() }
         }
     }
 
@@ -162,7 +164,7 @@ fun CollectionSection(
                     when {
                         restorePending -> restoreFocusRequester
                         blockDefaultRestore -> FocusRequester.Cancel
-                        else -> lastFocusedRequester
+                        else -> lastFocusedRequester()
                     }
                 }
                 .focusGroup(),

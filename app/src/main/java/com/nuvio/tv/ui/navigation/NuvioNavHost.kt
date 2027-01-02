@@ -1879,8 +1879,8 @@ private const val TITLE_BLEND_DELAY_MS = 40
 private const val TITLE_BLEND_OUT_MS = 300
 private const val TITLE_RETURN_MS = 420
 
-private val CardShelfExit: ExitTransition = fadeOut(tween(durationMillis = 1, delayMillis = 360))
-private val CardPageHold: ExitTransition = fadeOut(tween(450), targetAlpha = 1f)
+internal val CardShelfExit: ExitTransition = fadeOut(tween(durationMillis = 1, delayMillis = 360))
+internal val CardPageHold: ExitTransition = fadeOut(tween(450), targetAlpha = 1f)
 
 private val LibraryFadeIn: EnterTransition = fadeIn(CinemaTokens.libraryFade)
 private val LibraryFadeOut: ExitTransition = fadeOut(CinemaTokens.libraryFade)

@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 
 internal fun previewRowLazyKey(index: Int, id: String, name: String): String =
     "$id|$name|$index"
@@ -19,6 +20,8 @@ fun LazyListState.keepDetailRowWindow(
     itemIds: List<String>,
     lazyKeyAt: (Int) -> Any?,
     resetKey: String? = null,
+    /** Whether the caller is composed again with each item that the row comes to start with, for what this returns. */
+    follow: Boolean = false,
 ): String? {
     var anchorId by rememberSaveable(resetKey) { mutableStateOf<String?>(null) }
     var appliedReset by rememberSaveable { mutableStateOf(resetKey) }
@@ -48,11 +51,13 @@ fun LazyListState.keepDetailRowWindow(
     }
 
     if (itemIds.isNotEmpty()) {
-        val index = firstVisibleItemIndex
+        // Neither is observed, or the whole row would be composed again for every card it scrolls by.
+        val index = Snapshot.withoutReadObservation { firstVisibleItemIndex }
+        val anchor = Snapshot.withoutReadObservation { anchorId }
         val idsChanged = handledInitial && seenIds != itemIds
         if (!handledInitial || idsChanged) {
-            if (handledInitial || anchorId != null) {
-                val target = anchorId?.let { id -> itemIds.indexOf(id).takeIf { it >= 0 } }
+            if (handledInitial || anchor != null) {
+                val target = anchor?.let { id -> itemIds.indexOf(id).takeIf { it >= 0 } }
                 if (target != null && target != index) {
                     requestScrollToItem(target)
                 } else if (target == null) {
@@ -64,5 +69,6 @@ fun LazyListState.keepDetailRowWindow(
         }
     }
 
+    if (!follow) return null
     return anchorId?.takeIf { id -> itemIds.contains(id) }
 }

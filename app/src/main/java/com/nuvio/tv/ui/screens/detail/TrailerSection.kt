@@ -142,7 +142,8 @@ fun TrailerSection(
     sectionFocusRequester: FocusRequester? = null,
     restoreTrailerId: String? = null,
     restoreFocusToken: Int = 0,
-    lastFocusedTrailerId: String? = null,
+    /** Asked for when focus comes to the row, and not read while composing it. */
+    lastFocusedTrailerId: () -> String? = { null },
     onLastFocusedTrailerIdChange: (String) -> Unit = {},
     onRestoreFocusHandled: () -> Unit = {},
     onTrailerFocused: (MetaTrailer) -> Unit = {},
@@ -214,14 +215,15 @@ fun TrailerSection(
     val firstItemFocusRequester = remember { FocusRequester() }
     val restoreFocusRequester = remember { FocusRequester() }
     val itemFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-    val lastFocusedRequester = remember(lastFocusedTrailerId, trailerItems, restoreTrailerId) {
+    val lastFocusedRequester: () -> FocusRequester = {
+        val last = lastFocusedTrailerId()
         when {
-            lastFocusedTrailerId == null -> firstItemFocusRequester
+            last == null -> firstItemFocusRequester
             // The last one may be of a type that is not shown now.
-            trailerItems.none { it.preview.id == lastFocusedTrailerId } -> firstItemFocusRequester
-            lastFocusedTrailerId == restoreTrailerId -> restoreFocusRequester
-            lastFocusedTrailerId == trailerItems.firstOrNull()?.preview?.id -> firstItemFocusRequester
-            else -> itemFocusRequesters.getOrPut(lastFocusedTrailerId) { FocusRequester() }
+            trailerItems.none { it.preview.id == last } -> firstItemFocusRequester
+            last == restoreTrailerId -> restoreFocusRequester
+            last == trailerItems.firstOrNull()?.preview?.id -> firstItemFocusRequester
+            else -> itemFocusRequesters.getOrPut(last) { FocusRequester() }
         }
     }
 
@@ -321,7 +323,7 @@ fun TrailerSection(
                 .focusRestorer {
                     when {
                         restorePending -> restoreFocusRequester
-                        else -> lastFocusedRequester
+                        else -> lastFocusedRequester()
                     }
                 }
                 .focusGroup(),
