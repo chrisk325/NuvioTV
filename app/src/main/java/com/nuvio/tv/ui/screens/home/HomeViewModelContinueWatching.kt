@@ -2193,6 +2193,9 @@ private suspend fun HomeViewModel.enrichNextUpItem(
     val settings = currentTmdbSettings
     val landscapePoster = meta.landscapePoster ?: aioLandscapePoster("series", item.info.contentId)
     rememberAddonLandscapePoster(item.info.contentId, landscapePoster)
+    // An upcoming episode shows the meta addon's picture of it, unless that only repeats the title's background.
+    val ownUpcomingThumbnail = video?.thumbnail.normalizeImageUrl()
+        ?.takeIf { !hasAired && it != meta.background.normalizeImageUrl() }
     val enrichedInfo = item.info.copy(
         name = if (settings.useBasicInfo) tmdbData?.name ?: meta.name else meta.name,
         // The meta addon's poster wins over the one stored with the progress entry.
@@ -2210,7 +2213,7 @@ private suspend fun HomeViewModel.enrichNextUpItem(
             ?: video?.overview?.takeIf { it.isNotBlank() }
             ?: item.info.episodeDescription
         else video?.overview?.takeIf { it.isNotBlank() } ?: item.info.episodeDescription,
-        thumbnail = if (settings.useEpisodes) tmdbData?.thumbnail ?: video?.thumbnail.normalizeImageUrl() ?: item.info.thumbnail else video?.thumbnail.normalizeImageUrl() ?: item.info.thumbnail,
+        thumbnail = ownUpcomingThumbnail ?: if (settings.useEpisodes) tmdbData?.thumbnail ?: video?.thumbnail.normalizeImageUrl() ?: item.info.thumbnail else video?.thumbnail.normalizeImageUrl() ?: item.info.thumbnail,
         released = released,
         hasAired = hasAired,
         airDateLabel = if (hasAired || releaseDate == null) null else formatEpisodeAirDateLabel(releaseDate),

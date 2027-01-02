@@ -3,7 +3,10 @@ package com.nuvio.tv.data.local
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
+import com.nuvio.tv.core.cache.ImageCache
 import com.nuvio.tv.core.profile.ProfileManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +95,10 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
     /** Incremented when cache is cleared; observers can collect to trigger refresh. */
     private val _cacheCleared = kotlinx.coroutines.flow.MutableStateFlow(0)
     val cacheCleared: kotlinx.coroutines.flow.StateFlow<Int> = _cacheCleared
+
+    /** Incremented when only the Upcoming row's part is cleared. */
+    private val _upcomingCleared = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val upcomingCleared: kotlinx.coroutines.flow.StateFlow<Int> = _upcomingCleared
 
     /** Incremented on every successful snapshot write; channel sync observes this. */
     private val _snapshotVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -242,6 +249,53 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
             }
         }
         _cacheCleared.value++
+    }
+
+    /** What was found to be released of library titles; written by Home. */
+    fun libraryUpcomingFile(profileId: Int): File =
+        File(File(context.filesDir, "cw_enrichment").apply { mkdirs() }, "library_upcoming_$profileId.json")
+
+    /**
+     * Deletes the Upcoming row's episodes and artwork for the active profile. The other rows keep theirs.
+     */
+    suspend fun clearUpcoming() = withContext(Dispatchers.IO) {
+        val imageUrls = mutableSetOf<String>()
+        mutex.withLock {
+            try {
+                val nextUp = nextUpFile()
+                if (nextUp.exists()) {
+                    val items =
+                        gson.fromJson<List<CachedNextUpItem>>(nextUp.readText(), object : TypeToken<List<CachedNextUpItem>>() {}.type)
+                            ?: emptyList()
+                    val (aired, upcoming) = items.partition { it.hasAired }
+                    gson.toJsonTree(upcoming).collectUrls(imageUrls)
+                    atomicWrite(nextUp, gson.toJson(aired))
+                    lastNextUpHash = 0
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to clear upcoming episodes: ${e.message}")
+            }
+            try {
+                val library = libraryUpcomingFile(profileManager.activeProfileId.value)
+                if (library.exists()) {
+                    JsonParser.parseString(library.readText()).collectUrls(imageUrls)
+                    library.delete()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to clear library upcoming cache: ${e.message}")
+            }
+        }
+        _upcomingCleared.value++
+        ImageCache.remove(imageUrls, context)
+    }
+
+    private fun JsonElement.collectUrls(into: MutableSet<String>) {
+        when {
+            isJsonArray -> asJsonArray.forEach { it.collectUrls(into) }
+            isJsonObject -> asJsonObject.entrySet().forEach { (_, value) -> value.collectUrls(into) }
+            isJsonPrimitive && asJsonPrimitive.isString ->
+                asString.trim().takeIf { it.startsWith("http", ignoreCase = true) }?.let(into::add)
+        }
     }
 
     private fun atomicWrite(target: File, content: String) {

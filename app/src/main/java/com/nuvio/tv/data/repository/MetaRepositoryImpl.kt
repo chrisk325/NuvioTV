@@ -9,6 +9,7 @@ import com.nuvio.tv.data.mediaserver.ServerItemRef
 import com.nuvio.tv.data.mediaserver.messageRes
 import com.nuvio.tv.data.mediaserver.serverFailure
 import com.nuvio.tv.data.remote.api.AddonApi
+import com.nuvio.tv.data.remote.dto.MetaResponseDto
 import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.AddonResource
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.CacheControl
+import retrofit2.Response
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -131,6 +133,9 @@ class MetaRepositoryImpl @Inject constructor(
     private val primaryAddonMetaCache = createLruCacheMap<String, CachedMeta>(MAX_PRIMARY_META_CACHE_ENTRIES)
     private val serverMetaCache = createLruCacheMap<String, CachedMeta>(MAX_META_CACHE_ENTRIES)
 
+    // Titles whose next lookup goes past the HTTP caches
+    private val refetchIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     // In-flight deduplication: prevents concurrent coroutines from firing duplicate requests
     private val inFlightMeta = ConcurrentHashMap<String, Deferred<Meta?>>()
     private val inFlightAddonMeta = ConcurrentHashMap<String, Deferred<MetaLookupResult>>()
@@ -204,7 +209,7 @@ class MetaRepositoryImpl @Inject constructor(
         val deferred = inFlightMeta.getOrPut(cacheKey) {
             repositoryScope.async {
                 try {
-                    val response = api.getMeta(url)
+                    val response = requestMeta(url, id)
                     if (response.isSuccessful) {
                         val metaDto = response.body()?.meta ?: return@async null
                         val meta = metaDto.toDomain(context.getString(R.string.episodes_episode))
@@ -340,7 +345,7 @@ class MetaRepositoryImpl @Inject constructor(
                 attemptedAddonNames += addon.displayName
                 val url = buildMetaUrl(addon.baseUrl, requestedType, id)
                 try {
-                    val response = api.getMeta(url)
+                    val response = requestMeta(url, id)
                     if (response.isSuccessful) {
                         val metaDto = response.body()?.meta
                         if (metaDto != null) {
@@ -428,7 +433,7 @@ class MetaRepositoryImpl @Inject constructor(
                         loopAddonNames += addon.displayName
                         attempted++
                         try {
-                            val response = api.getMeta(url)
+                            val response = requestMeta(url, id)
                             if (response.isSuccessful) {
                                 val metaDto = response.body()?.meta
                                 if (metaDto != null) {
@@ -550,7 +555,7 @@ class MetaRepositoryImpl @Inject constructor(
         val deferred = inFlightPrimaryMeta.getOrPut(cacheKey) {
             repositoryScope.async {
                 try {
-                    val response = api.getMeta(url)
+                    val response = requestMeta(url, id)
                     if (response.isSuccessful) {
                         val metaDto = response.body()?.meta ?: return@async null
                         val meta = metaDto.toDomain(context.getString(R.string.episodes_episode))
@@ -784,6 +789,25 @@ class MetaRepositoryImpl @Inject constructor(
         val maxAgeSec = parsed.maxAgeSeconds
         val ttlMs = if (maxAgeSec >= 0) maxAgeSec * 1000L else DEFAULT_TTL_MS
         return maxOf(ttlMs, MIN_META_TTL_MS)
+    }
+
+    override fun refetchMeta(ids: Set<String>) {
+        refetchIds += ids
+        listOf(metaCache, addonMetaCache, primaryAddonMetaCache).forEach { cache ->
+            synchronized(cache) {
+                cache.keys.removeAll { key -> ids.any { id -> key.endsWith(":$id") } }
+            }
+        }
+    }
+
+    /** The addon's answer at [url], past the HTTP caches while [id] is in [refetchIds]. */
+    private suspend fun requestMeta(url: String, id: String): Response<MetaResponseDto> {
+        if (id !in refetchIds) return api.getMeta(url)
+        return api.getMetaFresh(url).also { response ->
+            if (response.isSuccessful && response.body()?.meta != null) {
+                refetchIds.remove(id)
+            }
+        }
     }
 
     override fun clearCache() {

@@ -64,6 +64,7 @@ fun GridContinueWatchingSection(
     rowFocusRequester: FocusRequester = remember { FocusRequester() },
     blurUnwatchedEpisodes: Boolean = false,
     useEpisodeThumbnails: Boolean = true,
+    isUpcomingRow: Boolean = false,
     cardStyle: ContinueWatchingCardStyle = ContinueWatchingCardStyle.CARD,
     cornerRadius: Dp = NuvioTheme.radii.md,
     posterCardWidth: Dp? = null,
@@ -154,6 +155,7 @@ fun GridContinueWatchingSection(
                         onLongPress = stableOnLongPress,
                         blurUnwatchedEpisodes = blurUnwatchedEpisodes,
                         useEpisodeThumbnails = useEpisodeThumbnails,
+                        isUpcomingRow = isUpcomingRow,
                         cardStyle = cardStyle,
                         cornerRadius = cornerRadius,
                         // Not read here for those: it would compose all of the card again as focus moves on.

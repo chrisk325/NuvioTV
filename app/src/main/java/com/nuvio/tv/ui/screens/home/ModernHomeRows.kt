@@ -231,6 +231,7 @@ private fun ModernContinueWatchingRowItem(
         focusedScale = if (!com.nuvio.tv.ui.theme.LocalCinemaStyle.current && LocalFastScrollActive.current.value) 1f
             else MODERN_CARD_FOCUSED_SCALE,
         // Upcoming shows the episode that is about to air.
+        isUpcomingRow = rowKey == MODERN_UPCOMING_ROW_KEY,
         preferLandscapePoster = rowKey != MODERN_UPCOMING_ROW_KEY &&
             com.nuvio.tv.ui.theme.LocalCinemaStyle.current &&
             com.nuvio.tv.core.aiometadata.rememberAioMetadataEverywhere(),
@@ -809,11 +810,11 @@ internal fun ModernRowSection(
                     is ModernPayload.ContinueWatching -> {
                         // Use the same model and cache key the card computes so the prefetch warms the entry the card actually reads.
                         val model = continueWatchingImageModel(
-                            payload.item, continueWatchingUsesEpisodeThumbnails(continueWatchingCardStyle, useEpisodeThumbnails),
+                            payload.item, continueWatchingUsesEpisodeThumbnails(continueWatchingCardStyle, useEpisodeThumbnails, row.key == MODERN_UPCOMING_ROW_KEY),
                             continueWatchingCardStyle != ContinueWatchingCardStyle.CARD
                         ) ?: return null
                         val blur = continueWatchingShouldBlur(
-                            payload.item, blurUnwatchedEpisodes, continueWatchingUsesEpisodeThumbnails(continueWatchingCardStyle, useEpisodeThumbnails),
+                            payload.item, blurUnwatchedEpisodes, continueWatchingUsesEpisodeThumbnails(continueWatchingCardStyle, useEpisodeThumbnails, row.key == MODERN_UPCOMING_ROW_KEY),
                             continueWatchingCardStyle != ContinueWatchingCardStyle.CARD
                         )
                         model to MemoryCache.Key(continueWatchingImageCacheKey(model, cwWidthPx, cwHeightPx, blur))
@@ -827,7 +828,7 @@ internal fun ModernRowSection(
                 val payload = item.payload
                 val blur = payload is ModernPayload.ContinueWatching &&
                     continueWatchingShouldBlur(
-                        payload.item, blurUnwatchedEpisodes, continueWatchingUsesEpisodeThumbnails(continueWatchingCardStyle, useEpisodeThumbnails),
+                        payload.item, blurUnwatchedEpisodes, continueWatchingUsesEpisodeThumbnails(continueWatchingCardStyle, useEpisodeThumbnails, row.key == MODERN_UPCOMING_ROW_KEY),
                             continueWatchingCardStyle != ContinueWatchingCardStyle.CARD
                     )
                 imageLoader.enqueue(

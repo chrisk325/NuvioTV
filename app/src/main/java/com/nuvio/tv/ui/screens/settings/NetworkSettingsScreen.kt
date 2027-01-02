@@ -818,6 +818,28 @@ fun AdvancedSettingsContent(
                         }
                     }
                 )
+                var upcomingCleared by remember { mutableStateOf(false) }
+                SettingsActionRow(
+                    title = stringResource(R.string.advanced_clear_upcoming_cache),
+                    subtitle = if (upcomingCleared) {
+                        stringResource(R.string.advanced_clear_cw_cache_done)
+                    } else {
+                        stringResource(R.string.advanced_clear_upcoming_cache_subtitle)
+                    },
+                    onClick = {
+                        if (!upcomingCleared) {
+                            scope.launch {
+                                val entryPoint = dagger.hilt.android.EntryPointAccessors
+                                    .fromApplication(
+                                        context.applicationContext,
+                                        ClearCwCacheEntryPoint::class.java
+                                    )
+                                entryPoint.cwEnrichmentCache().clearUpcoming()
+                                upcomingCleared = true
+                            }
+                        }
+                    }
+                )
             }
         }
 

@@ -188,6 +188,31 @@ object ImageCache {
         SingletonImageLoader.get(context).memoryCache?.clear()
     }
 
+    /** Deletes the images at [urls] from every image cache, on disk and in memory. */
+    suspend fun remove(urls: Collection<String>, context: Context) {
+        if (urls.isEmpty()) return
+        val removed = urls.toSet()
+        withContext(Dispatchers.IO) {
+            val appLoader = SingletonImageLoader.get(context)
+            val caches = listOfNotNull(
+                runCatching { appLoader.diskCache }.getOrNull(),
+                runCatching { diskCache(CacheType.Posters) }.getOrNull(),
+                runCatching { diskCache(CacheType.Backgrounds) }.getOrNull(),
+            )
+            caches.forEach { cache -> removed.forEach { url -> runCatching { cache.remove(url) } } }
+            appLoader.memoryCache?.let { memory ->
+                // Cards add their size to the address in their keys.
+                memory.keys
+                    .filter { key -> removed.any { url -> key.key.startsWith(url) } }
+                    .forEach { key -> memory.remove(key) }
+            }
+        }
+        // Let them be downloaded ahead again.
+        synchronized(prefetchLock) {
+            prefetchedAt.keys.removeAll { key -> removed.any { url -> key.endsWith("|$url") } }
+        }
+    }
+
     internal fun resetPrefetchHistory() {
         synchronized(prefetchLock) { prefetchedAt.clear() }
     }

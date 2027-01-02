@@ -127,6 +127,23 @@ class ContinueWatchingImageModelTest {
     }
 
     @Test
+    fun `the upcoming row shows the episode thumbnail in every style`() {
+        val item = nextUp(poster = "poster.jpg", backdrop = "backdrop.jpg", thumbnail = "thumb.jpg", hasAired = false)
+        ContinueWatchingCardStyle.entries.forEach { style ->
+            val thumbnails = continueWatchingUsesEpisodeThumbnails(style, useEpisodeThumbnails = false, isUpcomingRow = true)
+            assertEquals(
+                "thumb.jpg",
+                continueWatchingImageModel(item, thumbnails, preferPosterArtwork = style != ContinueWatchingCardStyle.CARD)
+            )
+        }
+        val repeated = nextUp(poster = "poster.jpg", backdrop = "backdrop.jpg", thumbnail = "backdrop.jpg", hasAired = false)
+        assertEquals(
+            "poster.jpg",
+            continueWatchingImageModel(repeated, useEpisodeThumbnails = true, preferPosterArtwork = true)
+        )
+    }
+
+    @Test
     fun `thumbnails on still outrank poster art`() {
         val item = inProgress(poster = "poster.jpg", backdrop = "backdrop.jpg", thumbnail = "thumb.jpg")
 

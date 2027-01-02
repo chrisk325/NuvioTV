@@ -27,6 +27,11 @@ interface AddonApi {
     @GET
     suspend fun getMeta(@Url metaUrl: String): Response<MetaResponseDto>
 
+    /** [getMeta] past every HTTP cache. */
+    @GET
+    @Headers("Cache-Control: no-cache")
+    suspend fun getMetaFresh(@Url metaUrl: String): Response<MetaResponseDto>
+
     @GET
     suspend fun getStreams(@Url streamUrl: String): Response<StreamResponseDto>
 
